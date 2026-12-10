@@ -1,0 +1,41 @@
+# In-game check
+
+Setup: build, `./pack.sh macos`, `samples/pack-sample.sh`; unpack `dist/celestine-macos.zip` into the game folder and copy `dist/mods/SampleMod` into the game's `Mods` folder.
+
+Paths below are relative to the game folder. LOG is `celestine/Logs/latest.log`, SET is `celestine/Settings/sample.json`, REPORT is `celestine/load-report.json`.
+
+Result column: write `pass` or `fail`, then the measured value or a short note (for example `pass, 11.9 s` or `fail, menu did not open`).
+
+Run the rows in order within one launch unless a row says "restart". Defaults of the sample: toggle true, count 3, key F6, mode B, greeting "hello", tint cyan. The sample logs its settings values once at load: `sample: settings enabledFeature=... count=... key=... mode=... greeting=... tint=...`.
+
+| # | Procedure | Expected observation | Result |
+|---|-----------|----------------------|--------|
+| 1 | Launch the game natively (arm64). Open REPORT. | Sample Mod (`sample`) has state `loaded`. | pass, `sample` `loaded` |
+| 2 | In REPORT, find the owner's ML and UMM mods. | Each has state `unsupported`. | not exercised: `Mods/` held no ML or UMM mods on this install. The owner's 7 UMM mods live in `UMMMods/` (run by ML's UMMBridge), which discovery does not scan, so REPORT listed only `sample` |
+| 3 | Search LOG for `patching backend`. | A line `Loaded N of M mods; patching backend: arm64-jit`. | pass, `Loaded 1 of 1 mods; patching backend: arm64-jit (9.16 s after process start)` |
+| 4 | Open any level once (or the level-select scene: `scrController.Awake` fires on entering either). Search LOG. | A line `sample: scrController.Awake` appears. | pass, logged on the first scene and on each later scene load |
+| 5 | Press Ctrl+F10 in game. | The Celestine menu opens, listing Sample Mod. | pass, lists Sample Mod 0.1.0 `loaded` with all six controls and the custom section |
+| 6 | Toggle "Enabled feature": expect true, set it to false. Restart the game; check SET and the `sample: settings` line in LOG. | SET has `enabledFeature` false and the LOG line shows `enabledFeature=False`. | pass, SET `false`, LOG `enabledFeature=False` |
+| 7 | Slider "Count": expect 3, set it to 7. Restart; check SET and LOG. | SET has `count` 7 and LOG shows `count=7`. | pass, SET `7`, LOG `count=7` |
+| 8 | Keybind "Key": expect F6, click it and press F7. Restart; check SET and LOG. | SET has `key` "F7" and LOG shows `key=F7`. | pass, SET `"F7"`, LOG `key=F7` |
+| 9 | Dropdown "Mode": expect B, choose C. Restart; check SET and LOG. | SET has `mode` "C" and LOG shows `mode=C`. | pass, SET `"C"`, LOG `mode=C` |
+| 10 | Text "Greeting": expect "hello", change it to `hi there`. Restart; check SET and LOG. | SET has `greeting` "hi there" and LOG shows `greeting=hi there`. | pass, SET `"hi there"`, LOG `greeting=hi there` |
+| 11 | Color "Tint": expect cyan, set alpha to 0.5. Restart; check SET and LOG. | SET has `tint` near `#00FFFF80` (alpha about 0x80) and LOG shows the same color as `tint=RGBA(0.000, 1.000, 1.000, 0.5xx)`. | pass, SET `#00FFFF7E` (slider dragged by hand), LOG `RGBA(0.000, 1.000, 1.000, 0.494)` |
+| 12 | In the menu, switch Sample Mod's on/off control off. Load a level. Search LOG for new `sample: scrController.Awake` lines. | No new `sample: scrController.Awake` line for that level load. | pass, level 1-X loaded with the mod off and logged nothing; the same level logged one line with it on (row 13) |
+| 13 | Switch Sample Mod's on/off control back on (same session). Load a level. | `sample: scrController.Awake` is logged exactly once for that load, not twice. | pass, one line for the level 1-X load |
+| 14 | Switch Sample Mod off in the menu, then quit the game. Relaunch and open any level. | The session toggle is not persisted: REPORT says `loaded`, the menu shows Sample Mod on, and `sample: scrController.Awake` is logged. | pass, REPORT `loaded`, menu shows "Enabled (this session)", Awake logged |
+| 15 | Startup time. Launch natively with no menu use. In LOG, read `first scrController.Awake` (written by the loader's startup patch, with the elapsed time since process start). | Record the seconds. Pass if at most 12.87 s. Baselines (`docs/spike-findings.md`): arm64 with no mods 10.46 s; ML with the owner's mods 12.87 s. | pass, 10.00 s (first launch), 8.56 s (second launch) |
+| 16 | Search the game's Player.log (`~/Library/Logs/7th Beat Games/A Dance of Fire and Ice/Player.log`; if absent, the `Player.log` under `~/Library/Logs/`) for `Getting control`, after opening and closing the menu. | No "Getting control N's position" errors. | pass, none in any of the three launches |
+| 17 | Open the menu (Ctrl+F10). Click the sample's Keybind button to start a capture. Press Ctrl+F10. | The menu closes; the key is still F7 (or whatever it was before); SET is unchanged. | pass, menu closed, key still F7, SET byte-identical |
+| 18 | Repeat rows 1, 3, 4 and 5 from a Rosetta (x64) launch. This needs a Rosetta launch: the controller supplies the launcher at check time. | Same results as the arm64 launch, except that row 3 names backend `stock`; the first LOG line says `started by Doorstop` and names `X64` as the process architecture. | pass, `X64`, `Loaded 1 of 1 mods; patching backend: stock`, `sample` `loaded`, Awake logged (first Awake 13.79 s), menu opens |
+
+## Run of 2026-12-10
+
+Celestine 0.1.0 at 6ee62c0 on an Apple Silicon Mac (macOS, Darwin 24.6), ADOFAI 3.4.0 (Unity 6000.3.25f1), launched through Steam with `run.sh` as the launch option. There were two arm64 launches and one Rosetta launch. The Rosetta launch used a throwaway copy of `run.sh` with `archpreference="x86_64"`, which is not shipped.
+
+Seen during the run, not covered by a row:
+
+- The Mode dropdown does not mark the chosen option. A, B and C look the same whether B or C is selected.
+- Input given to the menu also reaches the game. Typing `hi there` into Greeting while the level editor was open started editor playback, probably from the space.
+- Player.log has one `NullReferenceException` in `PlayerSelect.Choose`, called from `PauseMenu.Update`, after scripted clicks on the pause menu. The stack is all game code with no loader frames.
+- Player.log has `Mods detected! Disabling exception capturing`. The game sees Celestine as a mod.

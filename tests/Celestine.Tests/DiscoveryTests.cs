@@ -1,0 +1,161 @@
+using System;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+
+namespace Celestine.Tests;
+
+public class DiscoveryTests
+{
+    string _root = "";
+    GamePaths _paths = null!;
+    ListLog _log = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _root = Path.Combine(Path.GetTempPath(), "A Dance 얼불춤 " + Guid.NewGuid().ToString("N"));
+        _paths = new GamePaths(_root);
+        _log = new ListLog();
+        Directory.CreateDirectory(_paths.ModsDir);
+    }
+
+    [TearDown]
+    public void TearDown() => Directory.Delete(_root, true);
+
+    string Mod(string folder, string file, string json)
+    {
+        var d = Path.Combine(_paths.ModsDir, folder);
+        Directory.CreateDirectory(d);
+        File.WriteAllText(Path.Combine(d, file), json);
+        return d;
+    }
+
+    [Test]
+    public void Native_manifest_is_read()
+    {
+        Mod("N", "mod.json", """
+            {"id":"nat","name":"Native Mod","version":"1.2.3","author":"me","gameVersion":"2.9",
+             "requires":{"core":">=1.2.0 <2.0.0"},"loadAfter":["x","y"],
+             "entry":{"assembly":"X.dll","type":"Ns.Type"},"unknown":1}
+            """);
+        var m = Discovery.Scan(_paths, _log).Single();
+        Assert.That(m.Kind, Is.EqualTo(ModKind.Native));
+        Assert.That((m.Id, m.Name, m.Version, m.Author), Is.EqualTo(("nat", "Native Mod", "1.2.3", "me")));
+        Assert.That(m.Requires.Single().Id, Is.EqualTo("core"));
+        Assert.That(m.Requires.Single().Range.ToString(), Is.EqualTo(">=1.2.0 <2.0.0"));
+        Assert.That(m.LoadAfter, Is.EqualTo(new[] { "x", "y" }));
+        Assert.That(m.Problem, Is.Null);
+    }
+
+    [Test]
+    public void Native_entry_and_gameVersion_are_read()
+    {
+        var d = Mod("N", "mod.json", """{"id":"nat","version":"1.0.0","gameVersion":"2.9","entry":{"assembly":"X.dll","type":"Ns.Type"}}""");
+        var e = NativeManifest.ReadEntry(d)!;
+        Assert.That((e.Assembly, e.Type, e.GameVersion), Is.EqualTo(("X.dll", "Ns.Type", "2.9")));
+    }
+
+    [Test]
+    public void Native_without_entry_has_problem()
+    {
+        var d = Mod("N", "mod.json", """{"id":"nat","version":"1.0.0","entry":{"assembly":"X.dll"}}""");
+        Assert.That(NativeManifest.ReadEntry(d), Is.Null);
+        Assert.That(Discovery.Scan(_paths, _log).Single().Problem, Is.EqualTo("mod.json has no entry"));
+    }
+
+    [Test]
+    public void Bad_versions_become_problems_without_throwing()
+    {
+        Mod("A", "mod.json", """{"id":"a","version":"final","entry":{"assembly":"X.dll","type":"T"}}""");
+        Mod("B", "Info.json", """{"Id":"b","Version":"1.0.0a"}""");
+        Mod("C", "mod.json", """{"id":"c","version":"20230101123456","entry":{"assembly":"X.dll","type":"T"}}""");
+        var r = Discovery.Scan(_paths, _log).ToDictionary(m => m.Id);
+        Assert.That(r["a"].Problem, Is.EqualTo("unreadable version 'final'"));
+        Assert.That(r["b"].Problem, Is.EqualTo("unreadable version '1.0.0a'"));
+        Assert.That(r["c"].Problem, Is.EqualTo("unreadable version '20230101123456'"));
+    }
+
+    [Test]
+    public void Bad_requirement_range_becomes_problem()
+    {
+        Mod("N", "mod.json", """{"id":"n","version":"1.0.0","requires":{"core":"~1.2"},"entry":{"assembly":"X.dll","type":"T"}}""");
+        Assert.That(Discovery.Scan(_paths, _log).Single().Problem, Is.Not.Null);
+    }
+
+    [Test]
+    public void Umm_info_is_read()
+    {
+        Mod("U", "Info.json", """{"Id":"umm","DisplayName":"Umm Mod","Version":"1.0.0.2","Author":"a","Requirements":["JALib-1.0.2","Other"],"LoadAfter":["z"],"AssemblyName":"U.dll","EntryMethod":"U.Main.Setup"}""");
+        var m = Discovery.Scan(_paths, _log).Single();
+        Assert.That(m.Kind, Is.EqualTo(ModKind.Umm));
+        Assert.That((m.Id, m.Name, m.Version), Is.EqualTo(("umm", "Umm Mod", "1.0.0.2")));
+        Assert.That(m.Requires.Select(r => (r.Id, r.Range.ToString())), Is.EqualTo(new[] { ("JALib", ">=1.0.2"), ("Other", "*") }));
+        Assert.That(m.LoadAfter, Is.EqualTo(new[] { "z" }));
+    }
+
+    [Test]
+    public void Melon_dll_is_read_without_loading()
+    {
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Fixtures.Melon.dll"), Path.Combine(_paths.ModsDir, "Fixtures.Melon.dll"));
+        var m = Discovery.Scan(_paths, _log).Single();
+        Assert.That(m.Kind, Is.EqualTo(ModKind.Melon));
+        Assert.That((m.Id, m.Version, m.Author, m.Priority), Is.EqualTo(("FixtureMelon", "1.2.3", "Tester", -5)));
+        Assert.That(m.Requires.Select(r => r.Id), Is.EqualTo(new[] { "DepA", "DepB" }));
+        Assert.That(m.Requires.All(r => r.Range.ToString() == "*"));
+        Assert.That(AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "Fixtures.Melon"), Is.False);
+    }
+
+    [Test]
+    public void Folder_with_both_manifests_is_native_with_warning()
+    {
+        Mod("B", "mod.json", """{"id":"both","version":"1.0.0"}""");
+        Mod("B", "Info.json", """{"Id":"both","Version":"1.0.0"}""");
+        var m = Discovery.Scan(_paths, _log).Single();
+        Assert.That(m.Kind, Is.EqualTo(ModKind.Native));
+        Assert.That(_log.Lines.Any(l => l.StartsWith("WARN")));
+    }
+
+    [Test]
+    public void Unreadable_manifest_becomes_candidate_with_problem()
+    {
+        Mod("Bad", "mod.json", "{ not json");
+        var m = Discovery.Scan(_paths, _log).Single();
+        Assert.That(m.Problem, Is.Not.Null);
+        Assert.That(m.Id, Is.EqualTo("Bad"));
+    }
+
+    [Test]
+    public void Scan_works_under_path_with_spaces_and_hangul()
+    {
+        Assert.That(_root, Does.Contain(" ").And.Contain("얼불춤"));
+        Mod("한글 mod", "mod.json", """{"id":"h","version":"1.0.0"}""");
+        var m = Discovery.Scan(_paths, _log).Single();
+        Assert.That(m.Id, Is.EqualTo("h"));
+        Assert.That(m.Path, Does.EndWith("한글 mod"));
+    }
+
+    [TestCase("1.0.0.2", ">=1.0.0", true)]
+    [TestCase("2.0.0", ">=1.2.0 <2.0.0", false)]
+    [TestCase("2.0.0", "<2.0.0", false)]
+    [TestCase("1.2.0-beta.1", ">=1.2.0", false)]
+    [TestCase("1.5.0+build7", ">=1.2.0 <2.0.0", true)]
+    [TestCase("1.0", "=1.0.0", true)]
+    [TestCase("0.0.1", "*", true)]
+    public void VersionRange_satisfies(string version, string range, bool expected) =>
+        Assert.That(VersionRange.Parse(range).Satisfies(version), Is.EqualTo(expected));
+
+    [Test]
+    public void Melon_without_name_gets_file_name_id_and_problem()
+    {
+        var dll = Path.Combine(_paths.ModsDir, "Nameless.dll");
+        using (var asm = Mono.Cecil.AssemblyDefinition.ReadAssembly(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Fixtures.Melon.dll")))
+        {
+            var attr = asm.CustomAttributes.First(a => a.AttributeType.Name == "MelonInfoAttribute");
+            attr.ConstructorArguments[1] = new Mono.Cecil.CustomAttributeArgument(attr.ConstructorArguments[1].Type, null);
+            asm.Write(dll);
+        }
+        var m = MelonInfoReader.Read(dll)!;
+        Assert.That((m.Id, m.Name, m.Problem), Is.EqualTo(("Nameless", "Nameless", "MelonInfo has no name")));
+    }
+}

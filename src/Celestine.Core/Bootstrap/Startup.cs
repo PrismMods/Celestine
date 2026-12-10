@@ -1,0 +1,189 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Threading;
+using HarmonyLib;
+using UnityEngine;
+
+namespace Celestine;
+
+/// <summary>The game install's root: the folder holding the .app on macOS, else the exe's folder.</summary>
+internal static class GameRoot
+{
+    // '\' counts as a separator even on Unix, so host tests can feed it any OS's path.
+    internal static string From(string processPath)
+    {
+        var p = processPath;
+        var app = p.IndexOf(".app/Contents/MacOS/", StringComparison.Ordinal);
+        if (app > 0) p = p.Substring(0, app + ".app".Length);
+        return p.Substring(0, p.LastIndexOfAny(new[] { '/', '\\' }));
+    }
+}
+
+/// <summary>
+/// What Doorstop starts: the resolver, paths and log, then a one-shot hook that loads mods from the first
+/// scnSplash.Start, the earliest point where Unity APIs work (docs/spike-findings.md, "In-game result").
+/// Every stage logs its own failure and the next still runs; nothing throws into Doorstop or the game.
+/// </summary>
+internal static class Startup
+{
+    // Nothing Run reaches before the resolver is in may name a Harmony, MonoMod or Cecil type, in a body or a
+    // static field: those assemblies sit in celestine/, which only Resolve knows. StartupPatches holds the Harmony use.
+    static GamePaths _paths = null!;
+    static DateTime? _processStart;
+    static int _hooked;
+    internal static ILog Log = new NullLog();
+
+    internal static void Run()
+    {
+        try
+        {
+            _paths = new GamePaths(FindRoot());
+            AppDomain.CurrentDomain.AssemblyResolve += Resolve;
+        }
+        catch { return; } // No root means no resolver and nowhere to log: stay out of the game's way.
+
+        try { Log = new FileLog(_paths.LogsDir, LoaderInfo.Name); }
+        catch { } // e.g. latest.log locked by another instance: carry on with the no-op log.
+
+        try { _processStart = Process.GetCurrentProcess().StartTime; } catch (Exception e) { Fail("reading the process start time", e); }
+        try { Log.Info($"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} started by Doorstop; root {_paths.Root}; {RuntimeInformation.ProcessArchitecture}{SinceStart()}"); }
+        catch (Exception e) { Fail("start log", e); }
+
+        try
+        {
+            AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoad;
+            var acs = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Assembly-CSharp");
+            if (acs != null) Hook(acs);
+        }
+        catch (Exception e) { Fail("installing the startup hook", e); }
+    }
+
+    // DOORSTOP_PROCESS_PATH is the game executable; without it, assume <root>/celestine/Celestine.Core.dll.
+    static string FindRoot()
+    {
+        var exe = Environment.GetEnvironmentVariable("DOORSTOP_PROCESS_PATH");
+        return string.IsNullOrEmpty(exe)
+            ? Path.GetDirectoryName(Path.GetDirectoryName(typeof(Startup).Assembly.Location))!
+            : GameRoot.From(exe);
+    }
+
+    // By simple name: 0Harmony asks for Mono.Cecil 0.10.4 and nothing redirects it to the shipped 0.11.4 (spike).
+    static Assembly? Resolve(object? sender, ResolveEventArgs e)
+    {
+        try
+        {
+            var file = new AssemblyName(e.Name).Name + ".dll";
+            foreach (var dir in new[] { _paths.LoaderDir, _paths.UserLibsDir })
+            {
+                var path = Path.Combine(dir, file);
+                if (!File.Exists(path)) continue;
+                Log.Info($"resolve {e.Name} -> {path}");
+                return Assembly.LoadFrom(path);
+            }
+        }
+        catch (Exception x) { Fail("resolving " + e.Name, x); }
+        return null;
+    }
+
+    static void OnAssemblyLoad(object? sender, AssemblyLoadEventArgs e)
+    {
+        try { if (e.LoadedAssembly.GetName().Name == "Assembly-CSharp") Hook(e.LoadedAssembly); }
+        catch (Exception x) { Fail("AssemblyLoad handler", x); }
+    }
+
+    // Once, from whichever sees Assembly-CSharp first: the AssemblyLoad event or Run's own check.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void Hook(Assembly acs)
+    {
+        if (Interlocked.Exchange(ref _hooked, 1) == 1) return;
+        AppDomain.CurrentDomain.AssemblyLoad -= OnAssemblyLoad;
+        try { Patching.Init(Log); } catch (Exception e) { Fail("Patching.Init", e); }
+        try { StartupPatches.Install(acs, Log); } catch (Exception e) { Fail("patching scnSplash.Start", e); }
+    }
+
+    // From the first scnSplash.Start. One store serves the mods and the menu.
+    internal static void LoadMods()
+    {
+        IReadOnlyList<ModCandidate> mods = Array.Empty<ModCandidate>();
+        IReadOnlyList<Planned> plan = Array.Empty<Planned>();
+        IReadOnlyList<LoadedMod> loaded = Array.Empty<LoadedMod>();
+        string? gameVersion = null;
+        var report = new LoadReport();
+        var store = new SettingsStore(_paths.SettingsDir, Log);
+
+        try { mods = Discovery.Scan(_paths, Log); } catch (Exception e) { Fail("discovery", e); }
+        try { plan = LoadOrder.Plan(mods); } catch (Exception e) { Fail("load order", e); }
+        try { gameVersion = GameVersion(); } catch (Exception e) { Fail("reading Application.version", e); }
+        try { loaded = NativeLoader.LoadAll(plan, _paths, gameVersion, report, Log, store); } catch (Exception e) { Fail("loading mods", e); }
+        try { report.WriteAtomically(_paths.ReportPath); } catch (Exception e) { Fail("writing " + _paths.ReportPath, e); }
+        try { Log.Info($"Loaded {loaded.Count} of {mods.Count} mods; patching backend: {Patching.Backend}{SinceStart()}"); }
+        catch (Exception e) { Fail("summary log", e); }
+        try { CreateMenu(MenuModel.Build(loaded, report), store); } catch (Exception e) { Fail("creating the menu", e); }
+    }
+
+    // Unity calls get their own methods (spike): a Unity type that will not load fails that call, not LoadMods' JIT.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static string GameVersion() => Application.version;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void CreateMenu(IReadOnlyList<MenuRow> rows, SettingsStore store)
+    {
+        var go = new GameObject(LoaderInfo.Name);
+        UnityEngine.Object.DontDestroyOnLoad(go);
+        go.AddComponent<MenuBehaviour>().Init(rows, store, Log);
+    }
+
+    internal static string SinceStart() => _processStart is { } t
+        ? " (" + (DateTime.Now - t).TotalSeconds.ToString("0.00", CultureInfo.InvariantCulture) + " s after process start)"
+        : "";
+
+    internal static void Fail(string stage, Exception e)
+    {
+        try { Log.Error("startup: " + stage + " failed", e); } catch { }
+    }
+}
+
+/// <summary>Startup's Harmony use, apart from Startup so nothing JIT-compiles a HarmonyLib reference before the resolver is in.</summary>
+internal static class StartupPatches
+{
+    static int _splash, _awake;
+
+    internal static void Install(Assembly acs, ILog log)
+    {
+        var harmony = new Harmony("celestine.loader");
+        harmony.Patch(Method(acs, "scnSplash", "Start"), postfix: new HarmonyMethod(typeof(StartupPatches), nameof(SplashPostfix)));
+        log.Info("startup: patched scnSplash.Start");
+        // Timing marker only: Task 8 compares process start to the first scrController.Awake (level select).
+        try { harmony.Patch(Method(acs, "scrController", "Awake"), postfix: new HarmonyMethod(typeof(StartupPatches), nameof(AwakePostfix))); }
+        catch (Exception e) { log.Warn("startup: no scrController.Awake timing marker: " + e.Message); }
+    }
+
+    static MethodInfo Method(Assembly asm, string type, string name) =>
+        AccessTools.DeclaredMethod(asm.GetType(type, true), name) ?? throw new MissingMethodException(type, name);
+
+    static void SplashPostfix()
+    {
+        if (Interlocked.Exchange(ref _splash, 1) == 1) return;
+        try { Startup.LoadMods(); } catch (Exception e) { Startup.Fail("loading", e); } // e.g. a Unity assembly that will not JIT
+    }
+
+    static void AwakePostfix()
+    {
+        if (Interlocked.Exchange(ref _awake, 1) == 1) return;
+        try { Startup.Log.Info("first scrController.Awake" + Startup.SinceStart()); } catch { }
+    }
+}
+
+sealed class NullLog : ILog
+{
+    public void Info(string m) { }
+    public void Warn(string m) { }
+    public void Error(string m, Exception? e = null) { }
+}

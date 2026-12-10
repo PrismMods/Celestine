@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Celestine.Core/Celestine.Core.csproj" />
+    <ProjectReference Include="../Fixtures.Target/Fixtures.Target.csproj" />
+  </ItemGroup>
+</Project>

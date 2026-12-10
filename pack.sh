@@ -1,0 +1,42 @@
+#!/bin/bash
+# Usage: ./pack.sh macos|linux|windows   (after ./build.sh)
+# Writes dist/celestine-<os>.zip, to unzip into the game folder: celestine/ plus Doorstop's loader and launcher.
+# Deterministic: sorted entries, fixed modes and timestamps, no extra attributes, no .DS_Store or __MACOSX.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+os="${1:-}"
+case "$os" in
+    macos) loader=libdoorstop.dylib; launcher=pack/macos/run.sh ;;
+    linux) loader=libdoorstop.so; launcher=pack/linux/run.sh ;;
+    windows) loader=winhttp.dll; launcher=pack/windows/doorstop_config.ini ;;
+    *) echo "usage: ./pack.sh macos|linux|windows" >&2; exit 2 ;;
+esac
+vendor="vendor/doorstop/$os"
+[ -f "$vendor/$loader" ] || { echo "$vendor missing" >&2; exit 1; }
+
+nuget="$(dotnet nuget locals global-packages -l | sed 's/^global-packages: *//')"
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+mkdir "$stage/celestine"
+
+# The net45/net452/net40 builds the spike proved in game. Never Newtonsoft.Json: the game ships its own.
+cp src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll \
+    "$nuget/harmonyx/2.10.2/lib/net45/0Harmony.dll" \
+    "$nuget/monomod.runtimedetour/22.7.31.1/lib/net452/MonoMod.RuntimeDetour.dll" \
+    "$nuget/monomod.utils/22.7.31.1/lib/net452/MonoMod.Utils.dll" \
+    "$nuget/mono.cecil/0.11.4/lib/net40/"Mono.Cecil{,.Mdb,.Pdb,.Rocks}.dll \
+    THIRD_PARTY_NOTICES.md "$vendor/DOORSTOP-LICENSE" \
+    "$stage/celestine/"
+if [ "$os" = macos ]; then cp native/bin/libcelestine_jit.dylib "$stage/celestine/"; fi
+cp "$vendor/$loader" "$launcher" "$stage/"
+
+find "$stage" -type f -exec chmod 644 {} +
+if [ -f "$stage/run.sh" ]; then chmod 755 "$stage/run.sh"; fi
+TZ=UTC find "$stage" -exec touch -t 202601010000 {} +
+
+mkdir -p dist
+out="$PWD/dist/celestine-$os.zip"
+rm -f "$out"
+(cd "$stage" && find . -type f ! -name .DS_Store | sed 's|^\./||' | LC_ALL=C sort | TZ=UTC zip -q -X -D "$out" -@)
+echo "$out"

@@ -1,0 +1,8 @@
+{
+  "id": "sample",
+  "name": "Sample Mod",
+  "version": "0.1.0",
+  "author": "Celestine",
+  "entry": { "assembly": "SampleMod.dll", "type": "SampleMod.SampleMod" },
+  "gameVersion": ">=3.0.0"
+}

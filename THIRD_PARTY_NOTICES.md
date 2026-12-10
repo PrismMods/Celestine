@@ -1,0 +1,7 @@
+# Third-party notices
+
+- **HarmonyX** 2.10.2, MIT, Copyright (c) 2020 BepInEx, https://github.com/BepInEx/HarmonyX: runtime patching.
+- **MonoMod** (MonoMod.RuntimeDetour, MonoMod.Utils) 22.7.31.1, MIT, Copyright 2022 0x0ade, https://github.com/MonoMod/MonoMod: HarmonyX's detour backend.
+- **Mono.Cecil** 0.11.4, MIT, Copyright (c) 2008 - 2018 Jb Evain, https://github.com/jbevain/cecil: assembly reading.
+- **MelonLoader**, Apache-2.0, https://github.com/LavaGang/MelonLoader: source of the macOS arm64 JIT-write approach (wrap MonoMod's `DetourNativeARMPlatform`, write MAP_JIT code under `pthread_jit_write_protect_np`, then `sys_icache_invalidate`). `Arm64JitPlatform.cs` and `native/celestine_jit.c` reimplement it; no MelonLoader code is copied.
+- **Unity Doorstop** 4.6.0, LGPL-2.1, NeighTools, https://github.com/NeighTools/UnityDoorstop (source for this release: https://github.com/NeighTools/UnityDoorstop/tree/v4.6.0): injects Celestine into the game. `libdoorstop.dylib` is shipped unmodified from `doorstop_macos_release_4.6.0.zip` (sha256 `8282e8ec37abc81bbf736d12c315fdb78b0418654fb57be9e40858649953ccb7`); the license text is in `DOORSTOP-LICENSE` next to this file. `run.sh` is that release's `universal/run.sh`, changed for Celestine (bash, Celestine's target assembly, a relative `%command%` resolved against the caller's folder, an absolute `DYLD_INSERT_LIBRARIES` path; marked `celestine:` in the script).

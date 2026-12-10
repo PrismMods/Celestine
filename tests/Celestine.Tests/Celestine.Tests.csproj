@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="NUnitLite" Version="3.14.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <!-- Plain structs/enums only (Color, KeyCode); no Unity runtime call may run in tests. -->
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManaged)UnityEngine.CoreModule.dll" Private="true" />
+    <PackageReference Include="Mono.Cecil" Version="0.11.4" />
+    <!-- HarmonyX 2.10.2 alone resolves MonoMod.RuntimeDetour 22.3.23.4; pin 22.7.31.1 like Core. -->
+    <PackageReference Include="HarmonyX" Version="2.10.2" />
+    <PackageReference Include="MonoMod.RuntimeDetour" Version="22.7.31.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- net472 cannot ProjectReference netstandard2.1 (NU1201); keep build order, reference the DLL directly. -->
+    <ProjectReference Include="../../src/Celestine.Core/Celestine.Core.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+    <Reference Include="Celestine.Core" HintPath="../../src/Celestine.Core/bin/$(Configuration)/netstandard2.1/Celestine.Core.dll" />
+    <ProjectReference Include="../Fixtures.Melon/Fixtures.Melon.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+    <None Include="../Fixtures.Melon/bin/$(Configuration)/netstandard2.1/Fixtures.Melon.dll" Link="Fixtures/Fixtures.Melon.dll" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../Fixtures.Target/Fixtures.Target.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+    <Reference Include="Fixtures.Target" HintPath="../Fixtures.Target/bin/$(Configuration)/netstandard2.1/Fixtures.Target.dll" />
+    <ProjectReference Include="../Fixtures.Mods/Fixtures.Mods.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+    <None Include="../Fixtures.Mods/bin/$(Configuration)/netstandard2.1/Fixtures.Mods.dll" Link="Fixtures/Fixtures.Mods.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

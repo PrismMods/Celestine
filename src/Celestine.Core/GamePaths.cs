@@ -1,0 +1,25 @@
+using System.IO;
+
+namespace Celestine;
+
+public sealed class GamePaths
+{
+    public string Root { get; }
+    public string LoaderDir { get; }
+    public string ModsDir { get; }
+    public string UserLibsDir { get; }
+    public string SettingsDir { get; }
+    public string LogsDir { get; }
+    public string ReportPath { get; }
+
+    public GamePaths(string gameRoot)
+    {
+        Root = gameRoot;
+        LoaderDir = Path.Combine(Root, LoaderInfo.Folder);
+        ModsDir = Path.Combine(Root, "Mods");
+        UserLibsDir = Path.Combine(Root, "UserLibs");
+        SettingsDir = Path.Combine(LoaderDir, "Settings");
+        LogsDir = Path.Combine(LoaderDir, "Logs");
+        ReportPath = Path.Combine(LoaderDir, "load-report.json");
+    }
+}

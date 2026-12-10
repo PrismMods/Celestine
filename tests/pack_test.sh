@@ -1,0 +1,74 @@
+#!/bin/bash
+# Checks dist/celestine-macos.zip: its exact file list, then a launch through its run.sh like Steam's
+# `run.sh %command%`, from a game root with a space and Hangul, against a fake .app whose
+# executable is a stub script that prints its env and argv.
+# Run ./build.sh && ./pack.sh macos first. Touches only "/tmp/celestine test".
+# DYLD_* is not checked: SIP strips it before the stub's /bin/sh runs, so libdoorstop.dylib never loads here.
+set -euo pipefail
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+zip="$repo/dist/celestine-macos.zip"
+base="/tmp/celestine test"
+root="$base/A Dance 얼불춤"
+app="$root/ADanceOfFireAndIce.app"
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+[ -f "$zip" ] || fail "$zip missing (run ./pack.sh macos)"
+
+# Exactly these, in sorted order; never Newtonsoft.Json (the game ships it).
+expected="$(LC_ALL=C sort <<'EOF'
+celestine/0Harmony.dll
+celestine/Celestine.Core.dll
+celestine/DOORSTOP-LICENSE
+celestine/Mono.Cecil.dll
+celestine/Mono.Cecil.Mdb.dll
+celestine/Mono.Cecil.Pdb.dll
+celestine/Mono.Cecil.Rocks.dll
+celestine/MonoMod.RuntimeDetour.dll
+celestine/MonoMod.Utils.dll
+celestine/THIRD_PARTY_NOTICES.md
+celestine/libcelestine_jit.dylib
+libdoorstop.dylib
+run.sh
+EOF
+)"
+actual="$(zipinfo -1 "$zip")"
+[ "$actual" = "$expected" ] || fail "zip entries differ (< expected, > actual):
+$(diff <(echo "$expected") <(echo "$actual") || true)"
+
+rm -rf "$base"
+mkdir -p "$root"
+unzip -q "$zip" -d "$root"
+[ -x "$root/run.sh" ] || fail "run.sh is not executable after unzip"
+
+mkdir -p "$app/Contents/MacOS"
+cat > "$app/Contents/Info.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleExecutable</key><string>ADanceOfFireAndIce</string></dict></plist>
+EOF
+cat > "$app/Contents/MacOS/ADanceOfFireAndIce" <<'EOF'
+#!/bin/sh
+env
+for a in "$@"; do printf 'ARG<%s>\n' "$a"; done
+EOF
+chmod +x "$app/Contents/MacOS/ADanceOfFireAndIce"
+
+# $1: directory to launch from; $2: the .app as Steam's %command% would pass it.
+launch() {
+    local out target args
+    out="$(cd "$1" && "$root/run.sh" "$2" "a b" "얼불춤")" || fail "run.sh exited non-zero for '$2'"
+    target="$(printf '%s\n' "$out" | sed -n 's/^DOORSTOP_TARGET_ASSEMBLY=//p')"
+    case "$target" in
+        */"A Dance 얼불춤/celestine/Celestine.Core.dll") ;;
+        *) fail "DOORSTOP_TARGET_ASSEMBLY='$target' for '$2'" ;;
+    esac
+    [ -f "$target" ] || fail "DOORSTOP_TARGET_ASSEMBLY '$target' does not exist"
+    args="$(printf '%s\n' "$out" | grep '^ARG<' || true)"
+    [ "$args" = "$(printf 'ARG<a b>\nARG<얼불춤>')" ] || fail "argv for '$2' arrived as:
+$args"
+}
+
+launch "$base" "$app"
+launch "$base" "A Dance 얼불춤/ADanceOfFireAndIce.app"   # relative to the caller's cwd, not run.sh's folder
+
+echo "PASS pack_test: zip entries, DOORSTOP_TARGET_ASSEMBLY and argv"
