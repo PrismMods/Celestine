@@ -109,6 +109,7 @@ public class NativeLoaderTests
         Assert.That(r["b"].State, Is.EqualTo(ModState.Loaded));
         Assert.That(_report.Entries.Select(e => e.Mod.Id), Is.EqualTo(new[] { "a", "b" }));
         Assert.That(Target.Value(), Is.EqualTo("base+B"), "a's OnLoad never ran");
+        Assert.That(_log.Lines, Does.Contain("INFO a: off").And.None.StartsWith("WARN"));
     }
 
     [Test]

@@ -778,4 +778,24 @@ public class ReloadTests
         Assert.That(Native("a").Enabled, Is.False);
         Assert.That(s.NeedsRestart, Is.Empty);
     }
+
+    // A UMM mod toggled off, then unloaded with its lib, comes back running when switched on: UMM's saved Enabled
+    // (false, from before the unload) must not leave the fresh copy inactive.
+    [Test]
+    public void Switch_On_UmmToggledOffThenUnloadedWithLib_Runs()
+    {
+        NativeMod("l", "Plain");
+        var dir = UmmFixture.Write(_paths.ModsDir, "d", "Main.Load", i => i["Requirements"] = new JArray("l")).Path;
+        UmmFixture.Edit(dir, reloadable: true, name: "Rl" + Guid.NewGuid().ToString("N"));
+        var s = Start();
+        s.Switch("d", false);
+        Assert.That(Foreign("d").Enabled, Is.False, "off through its toggle");
+        s.Switch("l", false);
+        Assert.That(ReportState("d"), Is.EqualTo(ModState.Off), "unloaded with l");
+
+        Assert.That(s.Switch("d", true).Live, Is.True);
+        Assert.That(ReportState("d"), Is.EqualTo(ModState.Loaded));
+        Assert.That(Foreign("d").Enabled, Is.True, "the fresh copy runs");
+        Assert.That(s.NeedsRestart, Is.Empty);
+    }
 }

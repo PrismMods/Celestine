@@ -123,6 +123,7 @@ public static class NativeLoader
             if (state != ModState.Loaded) notLoaded.TryAdd(m.Id, state);
             report.Add(m, state, error);
             if (state == ModState.Loaded) log.Info($"Loaded {m.Id} {m.Version}");
+            else if (state == ModState.Off) log.Info($"{m.Id}: off");
             else log.Warn($"{m.Id}: {state.ToString().ToLowerInvariant()}: {error}");
             yield return new ModOutcome(m, state, error, clock.Elapsed.TotalSeconds);
         }

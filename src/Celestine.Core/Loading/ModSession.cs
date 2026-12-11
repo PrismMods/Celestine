@@ -116,7 +116,12 @@ internal sealed class ModSession
         if (preview.Live && on)
         {
             foreach (var p in group) if (HasCopy(p.Mod.Id) && !Running(p.Mod.Id)) SetEnabled(p.Mod, true);
-            if (group.Where(p => StateOf(p.Mod) == ModState.Off).ToList() is { Count: > 0 } start) StartSet(start);
+            if (group.Where(p => StateOf(p.Mod) == ModState.Off).ToList() is { Count: > 0 } start)
+            {
+                StartSet(start);
+                // UMM brings back the Enabled a copy had at its unload: one toggled off before it was unloaded starts inactive.
+                foreach (var p in start) if (HasCopy(p.Mod.Id) && !Running(p.Mod.Id) && OwnToggle(p.Mod.Id)) SetEnabled(p.Mod, true);
+            }
         }
         else if (preview.Live)
         {

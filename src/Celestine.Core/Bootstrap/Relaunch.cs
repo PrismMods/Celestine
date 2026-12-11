@@ -39,7 +39,7 @@ internal static class Relaunch
 
     /// <summary>The non-Steam Unix launch execs run.sh after the game is gone, so a missing one must stop the restart before the quit.</summary>
     internal static string? CheckLauncher(string gameRoot) =>
-        System.IO.File.Exists(gameRoot + "/run.sh") ? null : "Can't restart: " + gameRoot + "/run.sh is missing";
+        System.IO.File.Exists(gameRoot + "/run.sh") ? null : gameRoot + "/run.sh is missing";
 
     internal static bool DropFromEnv(string key) =>
         key.StartsWith("DOORSTOP_", StringComparison.Ordinal) || key == "LD_PRELOAD" || key == "DYLD_INSERT_LIBRARIES" || key == "DYLD_LIBRARY_PATH";
