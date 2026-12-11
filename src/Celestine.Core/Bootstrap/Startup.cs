@@ -126,7 +126,20 @@ internal static class Startup
         try { Log.Info($"Loaded {loaded.Count} of {mods.Count} mods; patching backend: {Patching.Backend}{SinceStart()}"); }
         catch (Exception e) { Fail("summary log", e); }
         try { CreateMenu(MenuModel.Build(loaded, report), store); } catch (Exception e) { Fail("creating the menu", e); }
+        var mine = loaded;
+        try { SubscribeQuit(() => OnQuit(mine)); } catch (Exception e) { Fail("subscribing to quit", e); }
     }
+
+    static Action? _flushMenu;
+
+    static void OnQuit(IReadOnlyList<LoadedMod> loaded)
+    {
+        try { _flushMenu?.Invoke(); } catch (Exception e) { Fail("flushing settings on quit", e); }
+        NativeLoader.UnloadAll(loaded, Log);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void SubscribeQuit(Action handler) => Application.quitting += handler;
 
     // Unity calls get their own methods (spike): a Unity type that will not load fails that call, not LoadMods' JIT.
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -137,7 +150,9 @@ internal static class Startup
     {
         var go = new GameObject(LoaderInfo.Name);
         UnityEngine.Object.DontDestroyOnLoad(go);
-        go.AddComponent<MenuBehaviour>().Init(rows, store, Log);
+        var menu = go.AddComponent<MenuBehaviour>();
+        menu.Init(rows, store, Log);
+        _flushMenu = menu.FlushDirty;
     }
 
     internal static string SinceStart() => _processStart is { } t

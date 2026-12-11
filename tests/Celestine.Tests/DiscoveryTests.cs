@@ -84,6 +84,27 @@ public class DiscoveryTests
     }
 
     [Test]
+    public void Malformed_requires_and_loadAfter_become_problems_naming_the_field()
+    {
+        Mod("A", "mod.json", """{"id":"a","version":"1.0.0","requires":["core"],"entry":{"assembly":"X.dll","type":"T"}}""");
+        Mod("B", "mod.json", """{"id":"b","version":"1.0.0","loadAfter":"x","entry":{"assembly":"X.dll","type":"T"}}""");
+        Mod("C", "mod.json", """{"id":"c","version":"1.0.0","loadAfter":["x",1],"entry":{"assembly":"X.dll","type":"T"}}""");
+        var r = Discovery.Scan(_paths, _log).ToDictionary(m => m.Id);
+        Assert.That(r["a"].Problem, Does.Contain("requires"));
+        Assert.That(r["b"].Problem, Does.Contain("loadAfter"));
+        Assert.That(r["c"].Problem, Does.Contain("loadAfter"));
+    }
+
+    [Test]
+    public void Reserved_id_is_a_problem_for_every_kind()
+    {
+        Mod("A", "mod.json", """{"id":"Celestine","version":"1.0.0","entry":{"assembly":"X.dll","type":"T"}}""");
+        Mod("B", "Info.json", """{"Id":"CELESTINE","Version":"1.0.0"}""");
+        var r = Discovery.Scan(_paths, _log);
+        Assert.That(r.Select(m => m.Problem), Is.EqualTo(new[] { "id is reserved", "id is reserved" }));
+    }
+
+    [Test]
     public void Umm_info_is_read()
     {
         Mod("U", "Info.json", """{"Id":"umm","DisplayName":"Umm Mod","Version":"1.0.0.2","Author":"a","Requirements":["JALib-1.0.2","Other"],"LoadAfter":["z"],"AssemblyName":"U.dll","EntryMethod":"U.Main.Setup"}""");

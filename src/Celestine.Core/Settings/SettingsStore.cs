@@ -65,7 +65,7 @@ public sealed class SettingsStore
     }
 
     /// <summary>Writes every attributed member, defaults included, so the file is complete for hand editing.</summary>
-    public void Save(string id, object settings)
+    public bool Save(string id, object settings)
     {
         var o = new JObject();
         foreach (var f in SettingsModel.Of(settings.GetType()))
@@ -82,9 +82,19 @@ public sealed class SettingsStore
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
         {
             _log.Error($"settings {id}: could not save", e);
-            return;
+            return false;
         }
         Changed?.Invoke(id, settings);
+        return true;
+    }
+
+    /// <summary>Like <see cref="Load{T}"/>, but writes the defaults when there is no file yet, so the file can be found and edited.</summary>
+    public T LoadOrCreate<T>(string id) where T : class, new()
+    {
+        var existed = File.Exists(PathFor(id));
+        var obj = Load<T>(id);
+        if (!existed) Save(id, obj);
+        return obj;
     }
 
     static bool TryRead(SettingField f, JToken t, out object? v, out string why)

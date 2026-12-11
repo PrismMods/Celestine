@@ -1,6 +1,8 @@
 # In-game check
 
-Setup: build, `./pack.sh macos`, `samples/pack-sample.sh`; unpack `dist/celestine-macos.zip` into the game folder and copy `dist/mods/SampleMod` into the game's `Mods` folder.
+Setup: `tools/ingame.sh test` (or `test x64` for Rosetta) builds, packs, installs Celestine and the sample into the game, points Steam's launch option at it, launches, and runs the automatic checks; `tools/ingame.sh restore` puts the launch option, the game's own `libdoorstop.dylib` and the `Mods` folder back. The rows below are the manual part.
+
+By hand instead: build, `./pack.sh macos`, `samples/pack-sample.sh`; unpack `dist/celestine-macos.zip` into the game folder and copy `dist/mods/SampleMod` into the game's `Mods` folder. Before unzipping, back up the game-root `libdoorstop.dylib`, which may be MelonLoader's. With Steam closed, set the launch option to `"<game>/run.sh" %command%`. Afterwards, restore the launch option and the backed-up `libdoorstop.dylib`, and remove `celestine/`, `run.sh` and `Mods/SampleMod`.
 
 Paths below are relative to the game folder. LOG is `celestine/Logs/latest.log`, SET is `celestine/Settings/sample.json`, REPORT is `celestine/load-report.json`.
 
@@ -21,13 +23,21 @@ Run the rows in order within one launch unless a row says "restart". Defaults of
 | 9 | Dropdown "Mode": expect B, choose C. Restart; check SET and LOG. | SET has `mode` "C" and LOG shows `mode=C`. | pass, SET `"C"`, LOG `mode=C` |
 | 10 | Text "Greeting": expect "hello", change it to `hi there`. Restart; check SET and LOG. | SET has `greeting` "hi there" and LOG shows `greeting=hi there`. | pass, SET `"hi there"`, LOG `greeting=hi there` |
 | 11 | Color "Tint": expect cyan, set alpha to 0.5. Restart; check SET and LOG. | SET has `tint` near `#00FFFF80` (alpha about 0x80) and LOG shows the same color as `tint=RGBA(0.000, 1.000, 1.000, 0.5xx)`. | pass, SET `#00FFFF7E` (slider dragged by hand), LOG `RGBA(0.000, 1.000, 1.000, 0.494)` |
-| 12 | In the menu, switch Sample Mod's on/off control off. Load a level. Search LOG for new `sample: scrController.Awake` lines. | No new `sample: scrController.Awake` line for that level load. | pass, level 1-X loaded with the mod off and logged nothing; the same level logged one line with it on (row 13) |
+| 12 | In the menu, click Sample Mod's circle (its on/off control) to turn it off. Load a level. Search LOG for new `sample: scrController.Awake` lines. | No new `sample: scrController.Awake` line for that level load. | pass, level 1-X loaded with the mod off and logged nothing; the same level logged one line with it on (row 13) |
 | 13 | Switch Sample Mod's on/off control back on (same session). Load a level. | `sample: scrController.Awake` is logged exactly once for that load, not twice. | pass, one line for the level 1-X load |
 | 14 | Switch Sample Mod off in the menu, then quit the game. Relaunch and open any level. | The session toggle is not persisted: REPORT says `loaded`, the menu shows Sample Mod on, and `sample: scrController.Awake` is logged. | pass, REPORT `loaded`, menu shows "Enabled (this session)", Awake logged |
-| 15 | Startup time. Launch natively with no menu use. In LOG, read `first scrController.Awake` (written by the loader's startup patch, with the elapsed time since process start). | Record the seconds. Pass if at most 12.87 s. Baselines (`docs/spike-findings.md`): arm64 with no mods 10.46 s; ML with the owner's mods 12.87 s. | pass, 10.00 s (first launch), 8.56 s (second launch) |
+| 15 | Startup time. Launch natively with no menu use. In LOG, read `first scrController.Awake` (written by the loader's startup patch, with the elapsed time since process start). | Record the seconds. Compare with the arm64 no-mod spike baseline, 10.46 s from process start to the first `scrController.Awake` (`docs/spike-findings.md`). Pass if at most 1 s above it (11.46 s). Note: the ML figure of 12.87 s is measured differently (ML's log span, five UMM mods), so it is not a pass line. The same-mods comparison moves to Phase 2. | pass, 10.00 s (first launch), 8.56 s (second launch) |
 | 16 | Search the game's Player.log (`~/Library/Logs/7th Beat Games/A Dance of Fire and Ice/Player.log`; if absent, the `Player.log` under `~/Library/Logs/`) for `Getting control`, after opening and closing the menu. | No "Getting control N's position" errors. | pass, none in any of the three launches |
 | 17 | Open the menu (Ctrl+F10). Click the sample's Keybind button to start a capture. Press Ctrl+F10. | The menu closes; the key is still F7 (or whatever it was before); SET is unchanged. | pass, menu closed, key still F7, SET byte-identical |
 | 18 | Repeat rows 1, 3, 4 and 5 from a Rosetta (x64) launch. This needs a Rosetta launch: the controller supplies the launcher at check time. | Same results as the arm64 launch, except that row 3 names backend `stock`; the first LOG line says `started by Doorstop` and names `X64` as the process architecture. | pass, `X64`, `Loaded 1 of 1 mods; patching backend: stock`, `sample` `loaded`, Awake logged (first Awake 13.79 s), menu opens |
+
+Rows 19-21 were added after the 2026-12-10 run and have not been run.
+
+| # | Procedure | Expected observation | Result |
+|---|-----------|----------------------|--------|
+| 19 | Open the menu. In the sample's Dropdown "Mode", choose C, then B. | The chosen option is outlined in the accent blue and the other two in grey. | |
+| 20 | Open the menu and change any sample setting (for example the Count slider). Release the mouse, then search LOG for `sample: settings changed`. | The line appears once for that change, after the change is saved. | |
+| 21 | Quit the game (menu or Cmd+Q) and search LOG. | A line `sample: unload` appears. | |
 
 ## Run of 2026-12-10
 

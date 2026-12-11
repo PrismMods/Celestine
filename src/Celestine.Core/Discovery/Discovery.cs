@@ -52,6 +52,7 @@ public static class Discovery
     static ModCandidate Validate(ModCandidate m, bool needsEntry)
     {
         if (m.Problem != null) return m;
+        if (m.Id.Equals("celestine", StringComparison.OrdinalIgnoreCase)) return m with { Problem = "id is reserved" };
         if (!VersionRange.IsValidVersion(m.Version)) return m with { Problem = $"unreadable version '{m.Version}'" };
         if (needsEntry && NativeManifest.ReadEntry(m.Path) == null) return m with { Problem = "mod.json has no entry" };
         return m;

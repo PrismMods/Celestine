@@ -49,6 +49,23 @@ public class SettingsTests
     }
 
     [Test]
+    public void LoadOrCreate_writes_defaults_only_when_the_file_is_missing()
+    {
+        var dir = TempDir();
+        try
+        {
+            var st = new SettingsStore(dir, new ListLog());
+            st.LoadOrCreate<Sample>("c");
+            var path = Path.Combine(dir, "c.json");
+            Assert.That(File.ReadAllText(path), Does.Contain("Volume"));
+            File.WriteAllText(path, "{\"Count\": 8}");
+            Assert.That(st.LoadOrCreate<Sample>("c").Count, Is.EqualTo(8));
+            Assert.That(File.ReadAllText(path), Is.EqualTo("{\"Count\": 8}"), "an existing file is left alone");
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Test]
     public void Roundtrip_all_six_kinds()
     {
         var dir = TempDir();

@@ -296,4 +296,13 @@ public class NativeLoaderTests
         Assert.That(File.ReadAllText(Path.Combine(dir, "previous.log")), Does.Contain("one"));
         Assert.That(File.ReadAllText(Path.Combine(dir, "latest.log")), Does.Contain("two").And.Not.Contain("one"));
     }
+
+    [Test]
+    public void A_failed_log_write_is_dropped_not_thrown()
+    {
+        var log = new FileLog(Path.Combine(_root, "Logs"), "celestine");
+        log.Dispose(); // writing to the closed file throws ObjectDisposedException inside
+        Assert.DoesNotThrow(() => log.Info("lost"));
+        Assert.DoesNotThrow(() => log.For("mod").Error("lost", new InvalidOperationException("x")));
+    }
 }

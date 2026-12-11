@@ -39,6 +39,16 @@ public sealed class LoadedMod
 
 public static class NativeLoader
 {
+    /// <summary>Calls OnUnload on each mod in reverse load order; a throwing mod is logged and does not stop the rest.</summary>
+    internal static void UnloadAll(IReadOnlyList<LoadedMod> loaded, ILog log)
+    {
+        for (var i = loaded.Count - 1; i >= 0; i--)
+        {
+            try { loaded[i].Instance.OnUnload(); }
+            catch (Exception e) { log.Error($"{loaded[i].Context.Id}: OnUnload failed", LoadedMod.Unwrap(e)); }
+        }
+    }
+
     /// <param name="store">The store mods save settings through; Startup passes the one its menu uses. Null: a new one on <see cref="GamePaths.SettingsDir"/>.</param>
     public static IReadOnlyList<LoadedMod> LoadAll(IReadOnlyList<Planned> plan, GamePaths paths, string? gameVersion, LoadReport report, ILog log, SettingsStore? store = null)
     {

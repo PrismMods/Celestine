@@ -20,6 +20,9 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/celestine"
 
+stale="$(find src -type f -not -path '*/bin/*' -not -path '*/obj/*' -newer src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll | head -1)"
+[ -z "$stale" ] || { echo "$stale is newer than Celestine.Core.dll; run ./build.sh first" >&2; exit 1; }
+
 # The net45/net452/net40 builds the spike proved in game. Never Newtonsoft.Json: the game ships its own.
 cp src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll \
     "$nuget/harmonyx/2.10.2/lib/net45/0Harmony.dll" \

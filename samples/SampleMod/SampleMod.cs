@@ -44,5 +44,9 @@ public class SampleMod : Mod
 
     static void AwakePostfix() => _log?.Info("sample: scrController.Awake");
 
+    public override void OnSettingsChanged() => _ctx.Log.Info("sample: settings changed");
+
+    public override void OnUnload() => _ctx.Log.Info("sample: unload");
+
     public override void OnCustomGUI() => GUILayout.Label("Sample custom section");
 }

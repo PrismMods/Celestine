@@ -26,9 +26,15 @@ static class NativeManifest
         var version = (string?)o["version"];
         if (string.IsNullOrWhiteSpace(id)) throw new InvalidDataException("mod.json has no 'id'");
         if (string.IsNullOrWhiteSpace(version)) throw new InvalidDataException("mod.json has no 'version'");
-        var requires = (o["requires"] as JObject)?.Properties()
-            .Select(p => new Dependency(p.Name, VersionRange.Parse((string?)p.Value))).ToList() ?? new List<Dependency>();
-        var after = (o["loadAfter"] as JArray)?.Select(t => (string)t!).ToList() ?? new List<string>();
-        return new ModCandidate(id!, (string?)o["name"] ?? id!, version!, (string?)o["author"], ModKind.Native, dir, requires, after, 0, null);
+        string? problem = null;
+        var requires = new List<Dependency>();
+        var req = o["requires"];
+        if (req is JObject ro) requires = ro.Properties().Select(p => new Dependency(p.Name, VersionRange.Parse((string?)p.Value))).ToList();
+        else if (req != null && req.Type != JTokenType.Null) problem = "mod.json 'requires' must be an object";
+        var after = new List<string>();
+        var la = o["loadAfter"];
+        if (la is JArray arr && arr.All(t => t.Type == JTokenType.String)) after = arr.Select(t => (string)t!).ToList();
+        else if (la != null && la.Type != JTokenType.Null) problem ??= "mod.json 'loadAfter' must be an array of strings";
+        return new ModCandidate(id!, (string?)o["name"] ?? id!, version!, (string?)o["author"], ModKind.Native, dir, requires, after, 0, problem);
     }
 }

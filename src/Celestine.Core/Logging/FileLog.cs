@@ -41,6 +41,8 @@ public sealed class FileLog : ILog, IDisposable
     void Write(string level, string m)
     {
         var line = string.Format(CultureInfo.InvariantCulture, "[{0:HH:mm:ss.fff}] [{1}] [{2}] {3}", DateTime.Now, level, _source, m);
-        lock (_gate) _w.WriteLine(line);
+        // A failed log write must never abort loading or a mod's OnLoad: drop the line.
+        try { lock (_gate) _w.WriteLine(line); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ObjectDisposedException) { }
     }
 }
