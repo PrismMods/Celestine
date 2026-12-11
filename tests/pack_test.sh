@@ -17,6 +17,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 # Exactly these, in sorted order; never Newtonsoft.Json (the game ships it).
 expected="$(LC_ALL=C sort <<'EOF'
 celestine/0Harmony.dll
+celestine/0Harmony_UMM.dll
 celestine/Celestine.Core.dll
 celestine/DOORSTOP-LICENSE
 celestine/Mono.Cecil.dll
@@ -26,6 +27,7 @@ celestine/Mono.Cecil.Rocks.dll
 celestine/MonoMod.RuntimeDetour.dll
 celestine/MonoMod.Utils.dll
 celestine/THIRD_PARTY_NOTICES.md
+celestine/UnityModManager.dll
 celestine/libcelestine_jit.dylib
 libdoorstop.dylib
 run.sh

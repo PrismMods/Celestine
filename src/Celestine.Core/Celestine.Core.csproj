@@ -5,11 +5,13 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Celestine.Tests" />
+    <InternalsVisibleTo Include="UnityModManager" />
   </ItemGroup>
   <ItemGroup>
     <!-- The game supplies it at runtime. -->
     <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManaged)UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="UnityEngine.IMGUIModule" HintPath="$(GameManaged)UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(GameManaged)UnityEngine.InputLegacyModule.dll" Private="false" />
     <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(GameManaged)UnityEngine.TextRenderingModule.dll" Private="false" />
   </ItemGroup>
   <ItemGroup>

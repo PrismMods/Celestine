@@ -23,6 +23,7 @@ public class NativeLoaderTests
     ListLog _log = null!;
     LoadReport _report = null!;
     readonly List<LoadedMod> _loaded = new();
+    LoadResult _result = null!;
 
     [SetUp]
     public void SetUp()
@@ -39,6 +40,7 @@ public class NativeLoaderTests
     {
         foreach (var m in _loaded) m.Context.Harmony.UnpatchSelf();
         _loaded.Clear();
+        UnityModManagerNet.UnityModManager.modEntries.Clear();
         Directory.Delete(_root, true);
     }
 
@@ -53,10 +55,11 @@ public class NativeLoaderTests
             $$"""{"id":"{{id}}","version":"1.0.0","entry":{"assembly":"Fixtures.Mods.dll","type":"Fixtures.Mods.{{type}}"}{{extra}}}""");
     }
 
-    Dictionary<string, (ModState State, string? Error)> Run(string? gameVersion = "2.9.0")
+    Dictionary<string, (ModState State, string? Error)> Run(string? gameVersion = "2.9.0", Func<IUmmHost>? umm = null)
     {
         var plan = LoadOrder.Plan(Discovery.Scan(_paths, _log));
-        _loaded.AddRange(NativeLoader.LoadAll(plan, _paths, gameVersion, _report, _log));
+        _result = NativeLoader.LoadAll(plan, _paths, gameVersion, _report, _log, umm: umm);
+        _loaded.AddRange(_result.Native);
         var path = Path.Combine(_root, "r.json");
         _report.WriteAtomically(path);
         var mods = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path))["mods"]!;
@@ -79,7 +82,7 @@ public class NativeLoaderTests
         var store = new SettingsStore(_paths.SettingsDir, _log);
         string? saved = null;
         store.Changed += (id, _) => saved = id;
-        _loaded.AddRange(NativeLoader.LoadAll(LoadOrder.Plan(Discovery.Scan(_paths, _log)), _paths, "2.9.0", _report, _log, store));
+        _loaded.AddRange(NativeLoader.LoadAll(LoadOrder.Plan(Discovery.Scan(_paths, _log)), _paths, "2.9.0", _report, _log, store).Native);
         var ctx = _loaded.Single().Context;
         ctx.Settings<Sample>();
         ctx.SaveSettings();
@@ -148,8 +151,52 @@ public class NativeLoaderTests
         _report.WriteAtomically(path);
         var r = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path))["mods"]!
             .ToDictionary(t => (string)t["id"]!, t => ((string)t["state"]!, (string?)t["error"]));
-        Assert.That(r["umm"], Is.EqualTo(("unsupported", "needs the UMM layer (phase 2)")));
+        Assert.That(r["umm"], Is.EqualTo(("unsupported", "the UMM layer is not available")));
         Assert.That(r["mel"], Is.EqualTo(("unsupported", "needs the ML layer (phase 3)")));
+    }
+
+    [Test]
+    public void Umm_NoUmmMods_FactoryNeverCalled()
+    {
+        NativeMod("good", "Good");
+        var calls = 0;
+        var r = Run(umm: () => { calls++; throw new InvalidOperationException("must not start"); });
+        Assert.That(r["good"].State, Is.EqualTo(ModState.Loaded));
+        Assert.That(calls, Is.Zero);
+    }
+
+    [Test]
+    public void Umm_EntryFails_OthersStillLoad_DependentsSkipped()
+    {
+        UmmFixture.Write(_paths.ModsDir, "bad", "Throws.Load");
+        UmmFixture.Write(_paths.ModsDir, "good", "ReturnsVoid.Load", i => i["LoadAfter"] = new Newtonsoft.Json.Linq.JArray("zlast"));
+        UmmFixture.Write(_paths.ModsDir, "dep", "ReturnsVoid.Load", i => i["Requirements"] = new Newtonsoft.Json.Linq.JArray("bad"));
+        UmmFixture.Write(_paths.ModsDir, "zlast", "ReturnsVoid.Load");
+        NativeMod("native", "Plain", ",\"requires\":{\"good\":\"*\"}");
+        var calls = 0;
+        var r = Run(umm: () => { calls++; return new CelestineHost(_paths, _log); });
+
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(r["bad"].State, Is.EqualTo(ModState.Failed));
+        Assert.That(r["bad"].Error, Does.Contain("fixture entry threw"));
+        Assert.That(r["dep"], Is.EqualTo((ModState.Skipped, "needs bad, which failed")));
+        Assert.That(r["good"].State, Is.EqualTo(ModState.Loaded));
+        Assert.That(r["native"].State, Is.EqualTo(ModState.Loaded));
+        Assert.That(_result.Foreign.Select(f => f.Id), Is.EqualTo(new[] { "zlast", "good" }), "LoadAfter orders UMM mods");
+    }
+
+    [Test]
+    public void Umm_HostFails_UmmModsFail_FactoryCalledOnce()
+    {
+        UmmFixture.Write(_paths.ModsDir, "a", "ReturnsVoid.Load");
+        UmmFixture.Write(_paths.ModsDir, "b", "ReturnsVoid.Load");
+        NativeMod("native", "Plain");
+        var calls = 0;
+        var r = Run(umm: () => { calls++; throw new FileNotFoundException("no UnityModManager.dll"); });
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(r["a"].State, Is.EqualTo(ModState.Failed));
+        Assert.That(r["b"].Error, Does.Contain("no UnityModManager.dll"));
+        Assert.That(r["native"].State, Is.EqualTo(ModState.Loaded));
     }
 
     [Test]

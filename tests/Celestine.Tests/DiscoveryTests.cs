@@ -72,7 +72,7 @@ public class DiscoveryTests
         Mod("C", "mod.json", """{"id":"c","version":"20230101123456","entry":{"assembly":"X.dll","type":"T"}}""");
         var r = Discovery.Scan(_paths, _log).ToDictionary(m => m.Id);
         Assert.That(r["a"].Problem, Is.EqualTo("unreadable version 'final'"));
-        Assert.That(r["b"].Problem, Is.EqualTo("unreadable version '1.0.0a'"));
+        Assert.That(r["b"].Problem, Is.Null); // UMM reads "1.0.0a" as 1.0.0 (Umm_versions_are_read_like_umm)
         Assert.That(r["c"].Problem, Is.EqualTo("unreadable version '20230101123456'"));
     }
 
@@ -105,6 +105,15 @@ public class DiscoveryTests
     }
 
     [Test]
+    public void ReadEntry_DefaultsAssemblyNameToId()
+    {
+        var d = Mod("E", "Info.json", """{"Id":"Foo","EntryMethod":"Foo.Main.Load","GameVersion":"2.9","ManagerVersion":"0.27"}""");
+        var e = UmmInfo.ReadEntry(d)!;
+        Assert.That((e.AssemblyName, e.EntryMethod, e.GameVersion, e.ManagerVersion), Is.EqualTo(("Foo.dll", "Foo.Main.Load", "2.9", "0.27")));
+        Assert.That(UmmInfo.ReadEntry(Path.Combine(_root, "nowhere")), Is.Null);
+    }
+
+    [Test]
     public void Umm_info_is_read()
     {
         Mod("U", "Info.json", """{"Id":"umm","DisplayName":"Umm Mod","Version":"1.0.0.2","Author":"a","Requirements":["JALib-1.0.2","Other"],"LoadAfter":["z"],"AssemblyName":"U.dll","EntryMethod":"U.Main.Setup"}""");
@@ -113,6 +122,20 @@ public class DiscoveryTests
         Assert.That((m.Id, m.Name, m.Version), Is.EqualTo(("umm", "Umm Mod", "1.0.0.2")));
         Assert.That(m.Requires.Select(r => (r.Id, r.Range.ToString())), Is.EqualTo(new[] { ("JALib", ">=1.0.2"), ("Other", "*") }));
         Assert.That(m.LoadAfter, Is.EqualTo(new[] { "z" }));
+    }
+
+    [Test]
+    public void Umm_versions_are_read_like_umm()
+    {
+        // UMM cuts at '-' or '+', keeps up to four parts and takes each part's first run of digits; it never refuses a version.
+        Mod("J", "Info.json", """{"Id":"JALib","Version":"1.0.0.45 beta45","Requirements":["Base-2.1a"]}""");
+        Mod("K", "Info.json", """{"Id":"k","Version":"v3.2-beta+7"}""");
+        Mod("L", "Info.json", """{"Id":"l","Version":"final"}""");
+        Mod("M", "Info.json", """{"Id":"m","Version":"1.2.3.4.5"}""");
+        var r = Discovery.Scan(_paths, _log).ToDictionary(m => m.Id);
+        Assert.That(r.Values.Select(m => m.Problem), Is.All.Null);
+        Assert.That((r["JALib"].Version, r["k"].Version, r["l"].Version, r["m"].Version), Is.EqualTo(("1.0.0.45", "3.2", "0", "1.2.3.4")));
+        Assert.That(r["JALib"].Requires.Single().Range.ToString(), Is.EqualTo(">=2.1"));
     }
 
     [Test]

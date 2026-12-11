@@ -14,35 +14,71 @@ public sealed class MenuRow
     public ModState State { get; }
     public string? Error { get; }
     /// <summary>Loaded and the mod allows a session on/off toggle.</summary>
-    public bool CanToggleNow { get; }
+    // A UMM mod's are read live, as UMM does per draw: JALib sets OnToggle/OnGUI after its entry method returns.
+    public bool CanToggleNow => Foreign != null ? State == ModState.Loaded && Foreign.CanToggle : _canToggle;
     public IReadOnlyList<SettingField> Fields { get; }
-    public bool HasCustomSection { get; }
+    public bool HasCustomSection => Foreign?.HasGUI ?? _custom;
+    readonly bool _canToggle, _custom;
     /// <summary>Null unless the mod loaded.</summary>
     public LoadedMod? Mod { get; }
+    /// <summary>Null unless a UMM mod loaded.</summary>
+    public IForeignMod? Foreign { get; }
 
-    internal MenuRow(string id, string name, string version, ModState state, string? error, LoadedMod? mod)
+    internal MenuRow(string id, string name, string version, ModState state, string? error, LoadedMod? mod, IForeignMod? foreign = null)
     {
-        Id = id; Name = name; Version = version; State = state; Error = error; Mod = mod;
+        Id = id; Name = name; Version = version; State = state; Error = error; Mod = mod; Foreign = foreign;
         Fields = Array.Empty<SettingField>();
-        if (mod == null) return;
-        CanToggleNow = state == ModState.Loaded && mod.Instance.CanToggle;
+        // UMM: the switch only with OnToggle (spec §6), the custom section is its OnGUI.
+        if (foreign != null || mod == null) return;
+        _canToggle = state == ModState.Loaded && mod.Instance.CanToggle;
         if (mod.Context.SettingsObject is { } o) Fields = SettingsModel.Of(o.GetType());
-        HasCustomSection = mod.Instance.GetType().GetMethod("OnCustomGUI", Type.EmptyTypes)!.DeclaringType != typeof(Mod);
+        _custom = mod.Instance.GetType().GetMethod("OnCustomGUI", Type.EmptyTypes)!.DeclaringType != typeof(Mod);
+    }
+
+    /// <summary>Loaded and switched off this session.</summary>
+    internal bool Off => Mod != null ? !Mod.Enabled : Foreign != null && !Foreign.Enabled;
+
+    internal void SetEnabled(bool on)
+    {
+        if (Foreign != null) Foreign.SetEnabled(on);
+        else if (on) Mod?.Enable();
+        else Mod?.Disable();
+    }
+
+    internal void DrawCustom()
+    {
+        if (Foreign != null) Foreign.OnGUI();
+        else Mod?.Instance.OnCustomGUI();
     }
 }
 
 static class MenuModel
 {
-    /// <summary>One row per report entry, in report order; loaded ones are matched to their <see cref="LoadedMod"/> by id.</summary>
-    public static IReadOnlyList<MenuRow> Build(IReadOnlyList<LoadedMod> mods, LoadReport report)
+    /// <summary>One row per report entry, in report order; loaded ones are matched to their <see cref="LoadedMod"/> or UMM mod by id.</summary>
+    public static IReadOnlyList<MenuRow> Build(LoadResult mods, LoadReport report)
     {
         var byId = new Dictionary<string, LoadedMod>(StringComparer.OrdinalIgnoreCase);
-        foreach (var m in mods) byId.TryAdd(m.Context.Id, m);
+        foreach (var m in mods.Native) byId.TryAdd(m.Context.Id, m);
+        var foreign = new Dictionary<string, IForeignMod>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in mods.Foreign) foreign.TryAdd(f.Id, f);
         return report.Entries.Select(e =>
         {
+            var loaded = e.State == ModState.Loaded;
             byId.TryGetValue(e.Mod.Id, out var lm);
-            return new MenuRow(e.Mod.Id, e.Mod.Name, e.Mod.Version, e.State, e.Error, e.State == ModState.Loaded ? lm : null);
+            foreign.TryGetValue(e.Mod.Id, out var fm);
+            return new MenuRow(e.Mod.Id, e.Mod.Name, e.Mod.Version, e.State, e.Error, loaded ? lm : null, loaded ? fm : null);
         }).ToList();
+    }
+
+    /// <summary>Tells each UMM row the menu opened (OnShowGUI) or closed (OnHideGUI, then OnSaveGUI); a throwing mod goes to <paramref name="fail"/> for its row only.</summary>
+    internal static void Notify(IReadOnlyList<MenuRow> rows, bool shown, Action<MenuRow, Exception> fail)
+    {
+        foreach (var row in rows)
+        {
+            if (row.Foreign == null) continue;
+            try { if (shown) row.Foreign.OnMenuShown(); else row.Foreign.OnMenuHidden(); }
+            catch (Exception ex) { fail(row, ex); }
+        }
     }
 }
 
@@ -76,4 +112,80 @@ static class MenuKeys
             or KeyCode.LeftAlt or KeyCode.RightAlt or KeyCode.LeftCommand or KeyCode.RightCommand => false,
         _ => true,
     };
+}
+
+// Kept apart from MenuBehaviour so tests can call it without loading the IMGUI assembly.
+static class MenuWindow
+{
+    /// <summary>
+    /// <paramref name="r"/> fully on screen: at least <paramref name="min"/> in each size (the whole screen when that is
+    /// smaller), at most the screen, moved back inside any edge it crosses.
+    /// </summary>
+    internal static Rect Clamp(Rect r, Vector2 screen, Vector2 min)
+    {
+        float w = Mathf.Clamp(r.width, Mathf.Min(min.x, screen.x), screen.x);
+        float h = Mathf.Clamp(r.height, Mathf.Min(min.y, screen.y), screen.y);
+        return new Rect(Mathf.Clamp(r.x, 0, screen.x - w), Mathf.Clamp(r.y, 0, screen.y - h), w, h);
+    }
+
+    /// <summary>The mod list's width: at least <paramref name="min"/>, and never so wide the pane gets under <paramref name="paneMin"/>.</summary>
+    internal static float Sidebar(float want, float windowW, float min, float paneMin) =>
+        Mathf.Clamp(want, min, Mathf.Max(min, windowW - paneMin));
+}
+
+// Kept apart from MenuBehaviour so tests can call it without loading the IMGUI assembly.
+static class MenuOverview
+{
+    /// <summary>"2 loaded · 1 off · 1 failed": how many mods are in each state, zeros left out; a mod off this session counts as off.</summary>
+    internal static string Counts(IEnumerable<(ModState State, bool Off)> rows)
+    {
+        int loaded = 0, off = 0, failed = 0, skipped = 0, unsupported = 0;
+        foreach (var (state, isOff) in rows)
+        {
+            if (isOff) { off++; continue; }
+            switch (state)
+            {
+                case ModState.Loaded: loaded++; break;
+                case ModState.Failed: failed++; break;
+                case ModState.Skipped: skipped++; break;
+                case ModState.Unsupported: unsupported++; break;
+            }
+        }
+        var parts = new List<string>();
+        void Add(int n, string what) { if (n > 0) parts.Add($"{n} {what}"); }
+        Add(loaded, "loaded"); Add(off, "off"); Add(failed, "failed"); Add(skipped, "skipped"); Add(unsupported, "unsupported");
+        return parts.Count == 0 ? "No mods" : string.Join(" · ", parts);
+    }
+}
+
+/// <summary>
+/// A mod's settings section that throws: the first error is logged, the rest counted. One failure (a bad click on a
+/// tweak that can't patch this game version) keeps the section, as UMM does; three failing calls in a row hide it.
+/// </summary>
+sealed class MenuErrors
+{
+    const int HideAfter = 3;
+    readonly Dictionary<string, (int Total, int Streak)> _byRow = new(StringComparer.OrdinalIgnoreCase);
+    public readonly HashSet<string> Hidden = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _pendingHide = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Records a failure; true when it's the row's first, so the caller logs it.</summary>
+    public bool Failed(string id)
+    {
+        _byRow.TryGetValue(id, out var c);
+        c = (c.Total + 1, c.Streak + 1);
+        _byRow[id] = c;
+        if (c.Streak >= HideAfter) _pendingHide.Add(id);
+        return c.Total == 1;
+    }
+
+    public void Succeeded(string id)
+    {
+        if (_byRow.TryGetValue(id, out var c) && c.Streak > 0) _byRow[id] = (c.Total, 0);
+    }
+
+    public int Count(string id) => _byRow.TryGetValue(id, out var c) ? c.Total : 0;
+
+    /// <summary>Call at each Layout event: a section disappears only then, so Layout and Repaint of one frame see the same controls.</summary>
+    public void AtLayout() { if (_pendingHide.Count == 0) return; Hidden.UnionWith(_pendingHide); _pendingHide.Clear(); }
 }

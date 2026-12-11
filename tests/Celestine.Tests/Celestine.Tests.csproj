@@ -18,11 +18,18 @@
     <!-- net472 cannot ProjectReference netstandard2.1 (NU1201); keep build order, reference the DLL directly. -->
     <ProjectReference Include="../../src/Celestine.Core/Celestine.Core.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <Reference Include="Celestine.Core" HintPath="../../src/Celestine.Core/bin/$(Configuration)/netstandard2.1/Celestine.Core.dll" />
+    <!-- Celestine's facade, never the game's UnityModManager.dll (Fixtures.UmmMod compiles against that one, Private=false). -->
+    <ProjectReference Include="../../src/UnityModManager/UnityModManager.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+    <Reference Include="UnityModManager" HintPath="../../src/UnityModManager/bin/$(Configuration)/netstandard2.1/UnityModManager.dll" />
     <ProjectReference Include="../Fixtures.Melon/Fixtures.Melon.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <None Include="../Fixtures.Melon/bin/$(Configuration)/netstandard2.1/Fixtures.Melon.dll" Link="Fixtures/Fixtures.Melon.dll" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Fixtures.Target/Fixtures.Target.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <Reference Include="Fixtures.Target" HintPath="../Fixtures.Target/bin/$(Configuration)/netstandard2.1/Fixtures.Target.dll" />
     <ProjectReference Include="../Fixtures.Mods/Fixtures.Mods.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <None Include="../Fixtures.Mods/bin/$(Configuration)/netstandard2.1/Fixtures.Mods.dll" Link="Fixtures/Fixtures.Mods.dll" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../Fixtures.UmmMod/Fixtures.UmmMod.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+    <None Include="../Fixtures.UmmMod/bin/$(Configuration)/net472/Fixtures.UmmMod.dll" Link="Fixtures/Fixtures.UmmMod.dll" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../../tools/Inventory/Inventory.csproj" />
+    <None Update="data/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

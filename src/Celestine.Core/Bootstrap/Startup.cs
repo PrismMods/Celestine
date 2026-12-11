@@ -113,7 +113,7 @@ internal static class Startup
     {
         IReadOnlyList<ModCandidate> mods = Array.Empty<ModCandidate>();
         IReadOnlyList<Planned> plan = Array.Empty<Planned>();
-        IReadOnlyList<LoadedMod> loaded = Array.Empty<LoadedMod>();
+        var loaded = new LoadResult(Array.Empty<LoadedMod>(), Array.Empty<IForeignMod>());
         string? gameVersion = null;
         var report = new LoadReport();
         var store = new SettingsStore(_paths.SettingsDir, Log);
@@ -121,21 +121,33 @@ internal static class Startup
         try { mods = Discovery.Scan(_paths, Log); } catch (Exception e) { Fail("discovery", e); }
         try { plan = LoadOrder.Plan(mods); } catch (Exception e) { Fail("load order", e); }
         try { gameVersion = GameVersion(); } catch (Exception e) { Fail("reading Application.version", e); }
-        try { loaded = NativeLoader.LoadAll(plan, _paths, gameVersion, report, Log, store); } catch (Exception e) { Fail("loading mods", e); }
+        // LoadAll runs Patching.Init (again; Hook ran it first) before it calls UmmHost, so UMM mods patch on the chosen backend.
+        try { loaded = NativeLoader.LoadAll(plan, _paths, gameVersion, report, Log, store, UmmHost); } catch (Exception e) { Fail("loading mods", e); }
         try { report.WriteAtomically(_paths.ReportPath); } catch (Exception e) { Fail("writing " + _paths.ReportPath, e); }
-        try { Log.Info($"Loaded {loaded.Count} of {mods.Count} mods; patching backend: {Patching.Backend}{SinceStart()}"); }
+        try { Log.Info($"Loaded {loaded.Native.Count + loaded.Foreign.Count} of {mods.Count} mods; patching backend: {Patching.Backend}{SinceStart()}"); }
         catch (Exception e) { Fail("summary log", e); }
-        try { CreateMenu(MenuModel.Build(loaded, report), store); } catch (Exception e) { Fail("creating the menu", e); }
+        try { CreateMenu(MenuModel.Build(loaded, report), store, gameVersion); } catch (Exception e) { Fail("creating the menu", e); }
         var mine = loaded;
         try { SubscribeQuit(() => OnQuit(mine)); } catch (Exception e) { Fail("subscribing to quit", e); }
     }
 
     static Action? _flushMenu;
 
-    static void OnQuit(IReadOnlyList<LoadedMod> loaded)
+    static void OnQuit(LoadResult loaded)
     {
+        // Mods whose menu section is open are saved by the flush (hide, then save); the rest here.
+        try { NativeLoader.SaveAll(loaded, Log); } catch (Exception e) { Fail("saving UMM mods on quit", e); }
         try { _flushMenu?.Invoke(); } catch (Exception e) { Fail("flushing settings on quit", e); }
         NativeLoader.UnloadAll(loaded, Log);
+    }
+
+    // At the first UMM mod only: a launch without one never loads UnityModManager.dll or 0Harmony_UMM.dll.
+    // By reflection, since the facade references Core; LoadFrom matches what Resolve returns for "UnityModManager".
+    static IUmmHost UmmHost()
+    {
+        var asm = Assembly.LoadFrom(Path.Combine(_paths.LoaderDir, "UnityModManager.dll"));
+        var log = Log is FileLog fl ? fl.For("UMM") : Log;
+        return (IUmmHost)Activator.CreateInstance(asm.GetType("Celestine.CelestineHost", true), _paths, log, true)!;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -146,13 +158,13 @@ internal static class Startup
     static string GameVersion() => Application.version;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    static void CreateMenu(IReadOnlyList<MenuRow> rows, SettingsStore store)
+    static void CreateMenu(IReadOnlyList<MenuRow> rows, SettingsStore store, string? gameVersion)
     {
         var go = new GameObject(LoaderInfo.Name);
         UnityEngine.Object.DontDestroyOnLoad(go);
         var menu = go.AddComponent<MenuBehaviour>();
-        menu.Init(rows, store, Log);
-        _flushMenu = menu.FlushDirty;
+        menu.Init(rows, store, Log, _paths, gameVersion);
+        _flushMenu = menu.FlushOnQuit;
     }
 
     internal static string SinceStart() => _processStart is { } t
@@ -178,6 +190,9 @@ internal static class StartupPatches
         // Timing marker only: Task 8 compares process start to the first scrController.Awake (level select).
         try { harmony.Patch(Method(acs, "scrController", "Awake"), postfix: new HarmonyMethod(typeof(StartupPatches), nameof(AwakePostfix))); }
         catch (Exception e) { log.Warn("startup: no scrController.Awake timing marker: " + e.Message); }
+        // Now, before game code is compiled, so no caller holds an inlined copy of an Input method.
+        try { InputBlock.Install(harmony, acs, log); }
+        catch (Exception e) { log.Warn("input block: not installed; the game still gets input while the menu is open: " + e.Message); }
     }
 
     static MethodInfo Method(Assembly asm, string type, string name) =>

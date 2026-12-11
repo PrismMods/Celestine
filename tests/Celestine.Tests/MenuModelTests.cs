@@ -22,6 +22,8 @@ public class MenuModelTests
     static ModCandidate Cand(string id) =>
         new(id, id + " name", "1.0.0", null, ModKind.Native, "/m/" + id, new Dependency[0], new string[0], 0, null);
 
+    static LoadResult Native(params LoadedMod[] mods) => new(mods, Array.Empty<IForeignMod>());
+
     static LoadedMod Load(string id, Mod m)
     {
         var ctx = new ModContext(id, "/m/" + id, new ListLog(), new SettingsStore(Path.Combine(Path.GetTempPath(), "cel-menu-" + Guid.NewGuid().ToString("N")), new ListLog()));
@@ -37,7 +39,7 @@ public class MenuModelTests
         r.Add(Cand("b"), ModState.Failed, "boom\nstack");
         r.Add(Cand("c"), ModState.Skipped, "dup");
         r.Add(Cand("d"), ModState.Unsupported, "x");
-        var rows = MenuModel.Build(new[] { Load("A", new Plain()) }, r);
+        var rows = MenuModel.Build(Native(Load("A", new Plain())), r);
         Assert.That(rows.Select(x => x.Id), Is.EqualTo(new[] { "a", "b", "c", "d" }));
         Assert.That(rows.Select(x => x.State), Is.EqualTo(new[] { ModState.Loaded, ModState.Failed, ModState.Skipped, ModState.Unsupported }));
         Assert.That(rows[0].Mod, Is.Not.Null, "matched by id, ignoring case");
@@ -54,7 +56,7 @@ public class MenuModelTests
         r.Add(Cand("p"), ModState.Loaded, null);
         r.Add(Cand("t"), ModState.Loaded, null);
         r.Add(Cand("f"), ModState.Failed, "x");
-        var rows = MenuModel.Build(new[] { Load("p", new Plain()), Load("t", new Toggleable()) }, r);
+        var rows = MenuModel.Build(Native(Load("p", new Plain()), Load("t", new Toggleable())), r);
         Assert.That(rows.Select(x => x.CanToggleNow), Is.EqualTo(new[] { false, true, false }));
     }
 
@@ -64,7 +66,7 @@ public class MenuModelTests
         var r = new LoadReport();
         r.Add(Cand("p"), ModState.Loaded, null);
         r.Add(Cand("c"), ModState.Loaded, null);
-        var rows = MenuModel.Build(new[] { Load("p", new Plain()), Load("c", new Custom()) }, r);
+        var rows = MenuModel.Build(Native(Load("p", new Plain()), Load("c", new Custom())), r);
         Assert.That(rows.Select(x => x.HasCustomSection), Is.EqualTo(new[] { false, true }));
     }
 
@@ -74,7 +76,7 @@ public class MenuModelTests
         var r = new LoadReport();
         r.Add(Cand("p"), ModState.Loaded, null);
         r.Add(Cand("c"), ModState.Loaded, null);
-        var rows = MenuModel.Build(new[] { Load("p", new Plain()), Load("c", new Custom()) }, r);
+        var rows = MenuModel.Build(Native(Load("p", new Plain()), Load("c", new Custom())), r);
         Assert.That(rows[0].Fields, Is.Empty);
         Assert.That(rows[1].Fields.Select(f => f.Name), Is.EqualTo(new[] { "on", "vol" }));
     }
@@ -91,7 +93,7 @@ public class MenuModelTests
         var r = new LoadReport();
         r.Add(Cand("o"), ModState.Loaded, null);
         r.Add(Cand("p"), ModState.Loaded, null);
-        var rows = MenuModel.Build(new[] { Load("o", new Overloaded()), Load("p", new Plain()) }, r);
+        var rows = MenuModel.Build(Native(Load("o", new Overloaded()), Load("p", new Plain())), r);
         Assert.That(rows.Select(x => x.HasCustomSection), Is.EqualTo(new[] { true, false }));
     }
 
@@ -114,7 +116,7 @@ public class MenuModelTests
         var a = new Notified { Name = "a", Throw = true };
         var b = new Notified { Name = "b" };
         var la = Load("a", a); var lb = Load("b", b);
-        var rows = MenuModel.Build(new[] { la, lb }, r);
+        var rows = MenuModel.Build(Native(la, lb), r);
         var failed = new System.Collections.Generic.List<string>();
         MenuSave.Flush(new[] { "a", "b" }, rows, new ListLog(), (row, ex) => failed.Add(row.Id + ":" + ex.Message));
         Assert.That(Notified.Calls, Is.EqualTo(new[] { "a", "b" }));
@@ -127,7 +129,7 @@ public class MenuModelTests
         Notified.Calls.Clear();
         var r = new LoadReport();
         r.Add(Cand("p"), ModState.Loaded, null);
-        var rows = MenuModel.Build(new[] { Load("p", new Plain()) }, r); // no settings object: SaveSettings is false
+        var rows = MenuModel.Build(Native(Load("p", new Plain())), r); // no settings object: SaveSettings is false
         MenuSave.Flush(new[] { "p" }, rows, new ListLog(), (row, ex) => { });
         Assert.That(Notified.Calls, Is.Empty);
     }
@@ -150,6 +152,124 @@ public class MenuModelTests
         Assert.That(log.Lines.Single(), Does.Contain("b: OnUnload failed").And.Contain("unload boom"));
     }
 
+    sealed class FakeForeign : IForeignMod
+    {
+        public FakeForeign(string id, bool canToggle, bool hasGUI) { Id = id; CanToggle = canToggle; HasGUI = hasGUI; }
+        public string Id { get; }
+        public bool Enabled => true;
+        public bool CanToggle { get; set; }
+        public bool HasGUI { get; set; }
+        public void SetEnabled(bool on) { }
+        public void OnGUI() { }
+        public void OnMenuShown() { }
+        public void OnMenuHidden() { }
+        public void SaveOnQuit() { }
+        public void Unload() { }
+    }
+
+    static ModCandidate UmmCand(string id) =>
+        new(id, id + " name", "1.0.0", null, ModKind.Umm, "/m/" + id, new Dependency[0], new string[0], 0, null);
+
+    [Test]
+    public void MenuRow_UmmWithoutOnToggle_HasNoSwitch()
+    {
+        var r = new LoadReport();
+        r.Add(UmmCand("plain"), ModState.Loaded, null);
+        r.Add(UmmCand("tog"), ModState.Loaded, null);
+        r.Add(UmmCand("bad"), ModState.Failed, "x");
+        var rows = MenuModel.Build(new LoadResult(Array.Empty<LoadedMod>(), new IForeignMod[] { new FakeForeign("plain", false, true), new FakeForeign("tog", true, false) }), r);
+        Assert.That(rows.Select(x => x.CanToggleNow), Is.EqualTo(new[] { false, true, false }));
+        Assert.That(rows.Select(x => x.HasCustomSection), Is.EqualTo(new[] { true, false, false }));
+        Assert.That(rows.Select(x => x.Foreign?.Id), Is.EqualTo(new[] { "plain", "tog", null }));
+        Assert.That(rows.All(x => x.Mod == null));
+    }
+
+    // JALib sets OnToggle/OnGUI after its entry method returns (Task.Run / MainThread.Run): the row reads them live.
+    [Test]
+    public void MenuRow_Umm_ReflectsOnToggleAndOnGUISetAfterBuild()
+    {
+        var r = new LoadReport();
+        r.Add(UmmCand("late"), ModState.Loaded, null);
+        var late = new FakeForeign("late", false, false);
+        var row = MenuModel.Build(new LoadResult(Array.Empty<LoadedMod>(), new IForeignMod[] { late }), r).Single();
+        late.CanToggle = true;
+        late.HasGUI = true;
+        Assert.That(row.CanToggleNow, Is.True);
+        Assert.That(row.HasCustomSection, Is.True);
+    }
+
+    [Test]
+    public void MenuHidden_CallsHideThenSave()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "cel-menu-umm-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var paths = new GamePaths(root);
+            var host = new CelestineHost(paths, new ListLog());
+            var cand = UmmFixture.Write(paths.ModsDir, "gui", "ReturnsVoid.Load");
+            var mod = host.Load(cand, null).Mod!;
+            var calls = new System.Collections.Generic.List<string>();
+            var e = UnityModManagerNet.UnityModManager.FindMod("gui")!;
+            e.OnShowGUI = _ => calls.Add("show");
+            e.OnHideGUI = _ => calls.Add("hide");
+            e.OnSaveGUI = _ => calls.Add("save");
+            var r = new LoadReport();
+            r.Add(cand, ModState.Loaded, null);
+            r.Add(Cand("native"), ModState.Loaded, null);
+            var rows = MenuModel.Build(new LoadResult(new[] { Load("native", new Plain()) }, new[] { mod }), r);
+            var failed = new System.Collections.Generic.List<string>();
+
+            MenuModel.Notify(rows, shown: true, (row, ex) => failed.Add(row.Id));
+            MenuModel.Notify(rows, shown: false, (row, ex) => failed.Add(row.Id));
+
+            Assert.That(calls, Is.EqualTo(new[] { "show", "hide", "save" }));
+            Assert.That(failed, Is.Empty);
+        }
+        finally
+        {
+            UnityModManagerNet.UnityModManager.modEntries.Clear();
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Test]
+    public void Quit_SavesEveryStartedUmmMod_OnceBeforeUnload()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "cel-quit-umm-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var paths = new GamePaths(root);
+            var log = new ListLog();
+            var host = new CelestineHost(paths, log);
+            var calls = new System.Collections.Generic.List<string>();
+            var mods = new System.Collections.Generic.List<IForeignMod>();
+            foreach (var id in new[] { "closed", "open" })
+            {
+                mods.Add(host.Load(UmmFixture.Write(paths.ModsDir, id, "ReturnsVoid.Load"), null).Mod!);
+                var e = UnityModManagerNet.UnityModManager.FindMod(id)!;
+                var n = id;
+                e.OnHideGUI = _ => calls.Add(n + ":hide");
+                e.OnSaveGUI = _ => calls.Add(n + ":save");
+                e.OnUnload = _ => { calls.Add(n + ":unload"); return true; };
+            }
+            // "open" had its menu open at quit: the menu flush (hide, then save) covers it, SaveAll must not repeat it.
+            mods[1].OnMenuShown();
+            var loaded = new LoadResult(Array.Empty<LoadedMod>(), mods);
+
+            NativeLoader.SaveAll(loaded, log);
+            mods[1].OnMenuHidden();
+            NativeLoader.UnloadAll(loaded, log);
+
+            Assert.That(calls, Is.EqualTo(new[] { "closed:save", "open:hide", "open:save", "open:unload", "closed:unload" }));
+            Assert.That(log.Lines, Has.None.StartWith("ERROR"));
+        }
+        finally
+        {
+            UnityModManagerNet.UnityModManager.modEntries.Clear();
+            Directory.Delete(root, true);
+        }
+    }
+
     [Test]
     public void Modifiers_and_escape_are_not_capturable()
     {
@@ -157,5 +277,61 @@ public class MenuModelTests
             Assert.That(MenuKeys.IsCapturable(k), Is.False, k.ToString());
         Assert.That(MenuKeys.IsCapturable(KeyCode.G), Is.True);
         Assert.That(MenuKeys.IsCapturable(KeyCode.F10), Is.True);
+    }
+
+    [Test]
+    public void Window_StaysOnScreen()
+    {
+        var screen = new Vector2(1920, 1080);
+        var min = new Vector2(560, 360);
+        // Dragged past the bottom-right corner: pulled back so the whole window shows.
+        Assert.That(MenuWindow.Clamp(new Rect(1800, 1000, 900, 600), screen, min), Is.EqualTo(new Rect(1020, 480, 900, 600)));
+        // Resized below the minimum, or above the screen.
+        Assert.That(MenuWindow.Clamp(new Rect(10, 10, 100, 100), screen, min), Is.EqualTo(new Rect(10, 10, 560, 360)));
+        Assert.That(MenuWindow.Clamp(new Rect(-50, -50, 4000, 3000), screen, min), Is.EqualTo(new Rect(0, 0, 1920, 1080)));
+        // A screen smaller than the minimum: the window fills it.
+        Assert.That(MenuWindow.Clamp(new Rect(0, 0, 900, 600), new Vector2(400, 300), min), Is.EqualTo(new Rect(0, 0, 400, 300)));
+    }
+
+    [Test]
+    public void Sidebar_KeepsRoomForThePane()
+    {
+        // Within its own bounds it is what was dragged to.
+        Assert.That(MenuWindow.Sidebar(250, windowW: 1000, min: 160, paneMin: 320), Is.EqualTo(250));
+        Assert.That(MenuWindow.Sidebar(40, 1000, 160, 320), Is.EqualTo(160));
+        // Dragged wide, it stops where the pane would get too narrow.
+        Assert.That(MenuWindow.Sidebar(900, 1000, 160, 320), Is.EqualTo(680));
+        // A window too small for both: the sidebar keeps its minimum.
+        Assert.That(MenuWindow.Sidebar(300, 400, 160, 320), Is.EqualTo(160));
+    }
+
+    [Test]
+    public void Overview_CountsEachStateAndSkipsZeros()
+    {
+        var rows = new[]
+        {
+            (ModState.Loaded, false), (ModState.Loaded, false), (ModState.Loaded, true),
+            (ModState.Failed, false), (ModState.Unsupported, false),
+        };
+        // A mod turned off this session counts as off, not loaded.
+        Assert.That(MenuOverview.Counts(rows), Is.EqualTo("2 loaded · 1 off · 1 failed · 1 unsupported"));
+        Assert.That(MenuOverview.Counts(new[] { (ModState.Loaded, false) }), Is.EqualTo("1 loaded"));
+        Assert.That(MenuOverview.Counts(Array.Empty<(ModState, bool)>()), Is.EqualTo("No mods"));
+    }
+
+    [Test]
+    public void Errors_OneFailureIsLoggedAndKept_RepeatedFailuresHide()
+    {
+        var e = new MenuErrors();
+        Assert.That(e.Failed("at"), Is.True, "the first failure is logged");
+        e.Succeeded("at");
+        Assert.That(e.Failed("at"), Is.False, "later failures are counted, not logged again");
+        e.AtLayout();
+        Assert.That(e.Hidden, Is.Empty, "one bad click doesn't hide a mod's settings");
+        e.Failed("at"); e.Failed("at");
+        Assert.That(e.Hidden, Is.Empty, "hidden only from the next Layout event");
+        e.AtLayout();
+        Assert.That(e.Hidden, Is.EquivalentTo(new[] { "at" }), "three failing calls in a row hide them");
+        Assert.That(e.Count("at"), Is.EqualTo(4));
     }
 }

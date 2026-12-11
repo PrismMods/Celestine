@@ -1,0 +1,80 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+using UnityModManagerNet;
+
+namespace Celestine.Tests;
+
+/// <summary>Writes a UMM mod folder around Fixtures.UmmMod.dll.</summary>
+static class UmmFixture
+{
+    public static ModCandidate Write(string modsDir, string id, string entryMethod, Action<JObject>? edit = null)
+    {
+        var dir = Path.Combine(modsDir, id);
+        Directory.CreateDirectory(dir);
+        File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Fixtures", "Fixtures.UmmMod.dll"), Path.Combine(dir, "Fixtures.UmmMod.dll"));
+        var info = new JObject { ["Id"] = id, ["Version"] = "1.0.0", ["AssemblyName"] = "Fixtures.UmmMod.dll", ["EntryMethod"] = "Fixtures.UmmMod." + entryMethod };
+        edit?.Invoke(info);
+        File.WriteAllText(Path.Combine(dir, "Info.json"), info.ToString());
+        return UmmInfo.Read(dir);
+    }
+}
+
+public class UmmRunnerTests
+{
+    string _root = "";
+
+    [SetUp]
+    public void SetUp() => _root = Path.Combine(Path.GetTempPath(), "umm-runner " + Guid.NewGuid().ToString("N"));
+
+    [TearDown]
+    public void TearDown()
+    {
+        UnityModManager.modEntries.Clear();
+        Directory.Delete(_root, true);
+    }
+
+    [Test]
+    public void Runner_ThrowingMod_LoggedOnce_OthersStillCalled()
+    {
+        var paths = new GamePaths(_root);
+        var log = new ListLog();
+        var host = new CelestineHost(paths, log);
+        var thrower = host.Load(UmmFixture.Write(paths.ModsDir, "thrower", "ReturnsVoid.Load"), null).Mod!;
+        host.Load(UmmFixture.Write(paths.ModsDir, "counter", "ReturnsVoid.Load"), null);
+        var dts = new List<float>();
+        UnityModManager.FindMod("thrower")!.OnUpdate = (_, _) => throw new InvalidOperationException("update boom");
+        UnityModManager.FindMod("counter")!.OnUpdate = (_, dt) => dts.Add(dt);
+
+        for (var i = 0; i < 3; i++) Runner.Tick("OnUpdate", e => e.OnUpdate, 0.25f);
+
+        Assert.That(dts, Is.EqualTo(new[] { 0.25f, 0.25f, 0.25f }));
+        Assert.That(log.Lines.Where(l => l.Contains("thrower: OnUpdate threw")),
+            Is.EqualTo(new[] { "ERROR thrower: OnUpdate threw (further errors counted) update boom" }));
+
+        thrower.Unload();
+        Assert.That(log.Lines.Last(), Is.EqualTo("WARN thrower: OnUpdate threw 3 times this session"));
+    }
+
+    [Test]
+    public void Runner_SkipsInactiveEntries()
+    {
+        var paths = new GamePaths(_root);
+        var host = new CelestineHost(paths, new ListLog());
+        var mod = host.Load(UmmFixture.Write(paths.ModsDir, "toggler", "ReturnsVoid.Load"), null).Mod!;
+        var calls = 0;
+        var entry = UnityModManager.FindMod("toggler")!;
+        entry.OnToggle = (_, _) => true;
+        entry.OnLateUpdate = (_, _) => calls++;
+
+        mod.SetEnabled(false);
+        Runner.Tick("OnLateUpdate", e => e.OnLateUpdate, 0f);
+        Assert.That(calls, Is.Zero);
+        mod.SetEnabled(true);
+        Runner.Tick("OnLateUpdate", e => e.OnLateUpdate, 0f);
+        Assert.That(calls, Is.EqualTo(1));
+    }
+}

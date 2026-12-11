@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <!-- Mods reference "UnityModManager" by simple name; namespace and type names match the game's UnityModManager.dll. -->
+    <AssemblyName>UnityModManager</AssemblyName>
+    <RootNamespace>UnityModManagerNet</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Celestine.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Celestine.Core/Celestine.Core.csproj" Private="false" />
+    <!-- Compile-only, like Core: the game ships Newtonsoft 13.0.0.0. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" ExcludeAssets="runtime" />
+    <!-- The game supplies it at runtime; the Runner is a MonoBehaviour. -->
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManaged)UnityEngine.CoreModule.dll" Private="false" />
+  </ItemGroup>
+</Project>

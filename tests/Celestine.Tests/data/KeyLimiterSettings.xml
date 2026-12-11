@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<KeyLimiterSettings xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <IsEnabled>false</IsEnabled>
+  <IsExpanded>true</IsExpanded>
+  <ActiveKeys />
+  <ActiveAsyncKeys />
+  <ShowKeyViewer>false</ShowKeyViewer>
+  <ViewerOnlyGameplay>false</ViewerOnlyGameplay>
+  <AnimateKeys>true</AnimateKeys>
+  <KeyViewerSize>100</KeyViewerSize>
+  <KeyViewerXPos>0.89</KeyViewerXPos>
+  <KeyViewerYPos>0.03</KeyViewerYPos>
+  <LimitKeyOnCLS>false</LimitKeyOnCLS>
+  <LimitKeyOnMainScreen>false</LimitKeyOnMainScreen>
+  <PressedOutlineColor>
+    <r>0</r>
+    <g>0</g>
+    <b>0</b>
+    <a>1</a>
+  </PressedOutlineColor>
+  <ReleasedOutlineColor>
+    <r>0</r>
+    <g>0</g>
+    <b>0</b>
+    <a>1</a>
+  </ReleasedOutlineColor>
+  <PressedBackgroundColor>
+    <r>0</r>
+    <g>0</g>
+    <b>0</b>
+    <a>1</a>
+  </PressedBackgroundColor>
+  <ReleasedBackgroundColor>
+    <r>0</r>
+    <g>0</g>
+    <b>0</b>
+    <a>1</a>
+  </ReleasedBackgroundColor>
+  <PressedTextColor>
+    <r>0</r>
+    <g>0</g>
+    <b>0</b>
+    <a>1</a>
+  </PressedTextColor>
+  <ReleasedTextColor>
+    <r>0</r>
+    <g>0</g>
+    <b>0</b>
+    <a>1</a>
+  </ReleasedTextColor>
+</KeyLimiterSettings>

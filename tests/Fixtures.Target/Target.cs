@@ -7,3 +7,25 @@ public static class Target
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static string Value() => "base";
 }
+
+/// <summary>One method per UmmHarmonyTests case, so no patch state leaks between them.</summary>
+public static class UmmTargets
+{
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string Stacked() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string UmmUnpatched() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HxUnpatched() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string Transpiled() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string Ordered() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string Listed() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string Claimed() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string ILManipulated() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string BadPatched() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string LoadedFrom() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HostClaimed() => "base";
+}
+
+/// <summary>A [JAPatch(".ctor")] target for the host's up-front JALib claim.</summary>
+public class UmmCtorTarget
+{
+    [MethodImpl(MethodImplOptions.NoInlining)] public UmmCtorTarget() { }
+}

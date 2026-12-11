@@ -37,8 +37,32 @@ public sealed class LoadedMod
     internal static Exception Unwrap(Exception e) => e is TargetInvocationException { InnerException: { } i } ? i : e;
 }
 
+/// <summary>What loaded: native mods and, through the UMM layer, foreign ones; each in load order.</summary>
+public sealed record LoadResult(IReadOnlyList<LoadedMod> Native, IReadOnlyList<IForeignMod> Foreign);
+
 public static class NativeLoader
 {
+    /// <summary>Quit-time save of every UMM mod (before <see cref="UnloadAll(LoadResult, ILog)"/>), each isolated.</summary>
+    internal static void SaveAll(LoadResult loaded, ILog log)
+    {
+        foreach (var f in loaded.Foreign)
+        {
+            try { f.SaveOnQuit(); }
+            catch (Exception e) { log.Error($"{f.Id}: OnSaveGUI failed", LoadedMod.Unwrap(e)); }
+        }
+    }
+
+    /// <summary>Unloads UMM mods, then native ones, each in reverse load order; a throwing mod is logged and does not stop the rest.</summary>
+    internal static void UnloadAll(LoadResult loaded, ILog log)
+    {
+        for (var i = loaded.Foreign.Count - 1; i >= 0; i--)
+        {
+            try { loaded.Foreign[i].Unload(); }
+            catch (Exception e) { log.Error($"{loaded.Foreign[i].Id}: OnUnload failed", LoadedMod.Unwrap(e)); }
+        }
+        UnloadAll(loaded.Native, log);
+    }
+
     /// <summary>Calls OnUnload on each mod in reverse load order; a throwing mod is logged and does not stop the rest.</summary>
     internal static void UnloadAll(IReadOnlyList<LoadedMod> loaded, ILog log)
     {
@@ -50,7 +74,8 @@ public static class NativeLoader
     }
 
     /// <param name="store">The store mods save settings through; Startup passes the one its menu uses. Null: a new one on <see cref="GamePaths.SettingsDir"/>.</param>
-    public static IReadOnlyList<LoadedMod> LoadAll(IReadOnlyList<Planned> plan, GamePaths paths, string? gameVersion, LoadReport report, ILog log, SettingsStore? store = null)
+    /// <param name="umm">Makes the UMM layer; called once, at the first UMM mod, so a launch without UMM mods loads none of it. Null: UMM mods are unsupported.</param>
+    public static LoadResult LoadAll(IReadOnlyList<Planned> plan, GamePaths paths, string? gameVersion, LoadReport report, ILog log, SettingsStore? store = null, Func<IUmmHost>? umm = null)
     {
         // Before any HarmonyLib type: its static constructor installs detours.
         Patching.Init(log);
@@ -64,29 +89,33 @@ public static class NativeLoader
 
         var settings = store ?? new SettingsStore(paths.SettingsDir, log);
         var loaded = new List<LoadedMod>();
+        var foreign = new List<IForeignMod>();
+        // Lazy caches a throwing factory's exception too: one attempt per launch.
+        var host = umm == null ? null : new Lazy<IUmmHost>(umm);
         var notLoaded = new Dictionary<string, ModState>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in plan)
         {
             var m = p.Mod;
-            var (state, error, mod) = Decide(p, notLoaded, gameVersion, log, settings);
+            var (state, error, mod) = Decide(p, notLoaded, gameVersion, log, settings, host, foreign);
             if (mod != null) loaded.Add(mod);
-            else notLoaded.TryAdd(m.Id, state);
+            if (state != ModState.Loaded) notLoaded.TryAdd(m.Id, state);
             report.Add(m, state, error);
             if (state == ModState.Loaded) log.Info($"Loaded {m.Id} {m.Version}");
             else log.Warn($"{m.Id}: {state.ToString().ToLowerInvariant()}: {error}");
         }
-        return loaded;
+        return new LoadResult(loaded, foreign);
     }
 
-    static (ModState, string?, LoadedMod?) Decide(Planned p, Dictionary<string, ModState> notLoaded, string? gameVersion, ILog log, SettingsStore settings)
+    static (ModState, string?, LoadedMod?) Decide(Planned p, Dictionary<string, ModState> notLoaded, string? gameVersion, ILog log, SettingsStore settings,
+        Lazy<IUmmHost>? umm, List<IForeignMod> foreign)
     {
         var m = p.Mod;
         if (p.SkipReason != null) return (ModState.Skipped, p.SkipReason, null);
-        if (m.Kind == ModKind.Umm) return (ModState.Unsupported, "needs the UMM layer (phase 2)", null);
         if (m.Kind == ModKind.Melon) return (ModState.Unsupported, "needs the ML layer (phase 3)", null);
         foreach (var d in m.Requires)
             if (notLoaded.TryGetValue(d.Id, out var s))
                 return (ModState.Skipped, $"needs {d.Id}, which {(s == ModState.Failed ? "failed" : "was skipped")}", null);
+        if (m.Kind == ModKind.Umm) return LoadUmm(m, gameVersion, umm, foreign);
 
         ModContext? ctx = null;
         try
@@ -119,5 +148,17 @@ public static class NativeLoader
             try { ctx?.Harmony.UnpatchSelf(); } catch (Exception u) { log.Error($"{m.Id}: could not undo patches", u); }
             return (ModState.Failed, e.ToString(), null);
         }
+    }
+
+    static (ModState, string?, LoadedMod?) LoadUmm(ModCandidate m, string? gameVersion, Lazy<IUmmHost>? umm, List<IForeignMod> foreign)
+    {
+        if (umm == null) return (ModState.Unsupported, "the UMM layer is not available", null);
+        try
+        {
+            var (state, error, mod) = umm.Value.Load(m, gameVersion);
+            if (mod != null) foreign.Add(mod);
+            return (state, error, null);
+        }
+        catch (Exception e) { return (ModState.Failed, "UMM layer: " + LoadedMod.Unwrap(e), null); }
     }
 }

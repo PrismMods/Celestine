@@ -24,7 +24,7 @@ public class SampleModTests
             var log = new ListLog();
             var report = new LoadReport();
             var plan = LoadOrder.Plan(Discovery.Scan(paths, log));
-            loaded = NativeLoader.LoadAll(plan, paths, "3.0.0", report, log).ToArray();
+            loaded = NativeLoader.LoadAll(plan, paths, "3.0.0", report, log).Native.ToArray();
 
             Assert.That(loaded.Select(m => m.Context.Id), Is.EqualTo(new[] { "sample" }));
             Assert.That(loaded[0].Instance.CanToggle, Is.True);

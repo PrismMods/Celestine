@@ -20,16 +20,20 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/celestine"
 
-stale="$(find src -type f -not -path '*/bin/*' -not -path '*/obj/*' -newer src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll | head -1)"
-[ -z "$stale" ] || { echo "$stale is newer than Celestine.Core.dll; run ./build.sh first" >&2; exit 1; }
+for p in Celestine.Core UnityModManager; do
+    stale="$(find "src/$p" -type f -not -path '*/bin/*' -not -path '*/obj/*' -newer "src/$p/bin/Debug/netstandard2.1/$p.dll" | head -1)"
+    [ -z "$stale" ] || { echo "$stale is newer than $p.dll; run ./build.sh first" >&2; exit 1; }
+done
+[ dist/0Harmony_UMM.dll -nt src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll ] || { echo "dist/0Harmony_UMM.dll is missing or older than Celestine.Core.dll; run ./build.sh first" >&2; exit 1; }
 
 # The net45/net452/net40 builds the spike proved in game. Never Newtonsoft.Json: the game ships its own.
 cp src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll \
+    src/UnityModManager/bin/Debug/netstandard2.1/UnityModManager.dll \
     "$nuget/harmonyx/2.10.2/lib/net45/0Harmony.dll" \
     "$nuget/monomod.runtimedetour/22.7.31.1/lib/net452/MonoMod.RuntimeDetour.dll" \
     "$nuget/monomod.utils/22.7.31.1/lib/net452/MonoMod.Utils.dll" \
     "$nuget/mono.cecil/0.11.4/lib/net40/"Mono.Cecil{,.Mdb,.Pdb,.Rocks}.dll \
-    THIRD_PARTY_NOTICES.md "$vendor/DOORSTOP-LICENSE" \
+    dist/0Harmony_UMM.dll THIRD_PARTY_NOTICES.md "$vendor/DOORSTOP-LICENSE" \
     "$stage/celestine/"
 if [ "$os" = macos ]; then cp native/bin/libcelestine_jit.dylib "$stage/celestine/"; fi
 cp "$vendor/$loader" "$launcher" "$stage/"

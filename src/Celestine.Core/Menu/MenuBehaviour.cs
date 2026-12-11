@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using UnityEngine;
 
@@ -10,10 +11,18 @@ namespace Celestine;
 internal sealed class CelestineSettings
 {
     [Keybind("Menu key")] public KeyCode menuKey = KeyCode.F10;
+    // Where the window was last left, in 1080p pixels (scaled with the screen); a width of -1 means centred at the default size.
+    [Slider("Window x", -1, 100000, 1)] public float windowX = -1;
+    [Slider("Window y", -1, 100000, 1)] public float windowY = -1;
+    [Slider("Window width", -1, 100000, 1)] public float windowW = -1;
+    [Slider("Window height", -1, 100000, 1)] public float windowH = -1;
+    [Slider("Mod list width", 1, 100000, 1)] public float sidebarW = 220;
 }
 
 /// <summary>
-/// The Ctrl+F10 menu. Pure IMGUI with its own styles (<see cref="MenuStyles"/>).
+/// The Ctrl+F10 menu: a window you can drag by its bar and resize from its corner, the mods listed on the left and the
+/// chosen one's settings on the right. Pure IMGUI with its own styles (<see cref="MenuStyles"/>); while it is open the
+/// game gets no input (<see cref="InputBlock"/>).
 /// It draws itself once offscreen right after startup, during the splash, so the first open does not pay for
 /// JIT-compiling the IMGUI paths, building textures and rasterising glyphs.
 /// </summary>
@@ -23,27 +32,41 @@ public sealed class MenuBehaviour : MonoBehaviour
     static readonly string[] StateNames = Enum.GetNames(typeof(ModState)); // Loaded, Failed, ... as FINAL's tags read
     static GUIContent? _close, _on, _off, _fieldOn, _fieldOff;
 
+    enum Drag { None, Move, Resize, Split }
+    const string OverviewId = "\0overview"; // the Overview row's id: no mod id has a NUL in it
+
     IReadOnlyList<MenuRow> _rows = Array.Empty<MenuRow>();
     ILog _log = null!;
+    SettingsStore? _store;
+    GamePaths? _paths;
+    MenuRow[] _attention = Array.Empty<MenuRow>(); // mods that didn't load, for the overview
+    string _versions = "", _counts = "";
+    int _countsOff = -1; // the off count _counts was built for
     CelestineSettings _cfg = new();
     bool _visible, _warmup, _openLogged;
-    Vector2 _scroll;
+    Vector2 _listScroll, _paneScroll;
+    string? _selected;
+    Rect _rect; // screen pixels; empty until first drawn
+    Drag _drag;
+    Vector2 _grab; // pointer offset from the window's corner while dragging
+    float _barH; // measured on Repaint: the bar is the drag handle
     (string Row, string Field)? _capturing;
     readonly HashSet<string> _dirty = new(StringComparer.OrdinalIgnoreCase);
-    // A failure is logged once (_failed) but the section only disappears on the next Layout event (_hidden),
-    // so Layout and Repaint of the failing frame see the same controls.
-    readonly HashSet<string> _failed = new(StringComparer.OrdinalIgnoreCase);
-    readonly HashSet<string> _hidden = new(StringComparer.OrdinalIgnoreCase);
+    readonly MenuErrors _errors = new();
     readonly Dictionary<SettingField, string[]> _options = new();
     readonly Dictionary<SettingField, GUIContent> _labels = new();
     MenuStyles? _s;
-    float _contentH, _chromeH; // measured on Repaint; the panel shrinks to its content, up to the screen height
     readonly Stopwatch _drawTime = new(); // draw work only, for the warm-up and first-open log lines
     string _summary = "", _hint = "", _section = "";
+    static readonly Vector2 MinSize = new(560, 360), DefaultSize = new(1000, 660); // 1080p pixels
+    const float SidebarMin = 160, PaneMin = 320; // 1080p pixels
 
-    public void Init(IReadOnlyList<MenuRow> rows, SettingsStore store, ILog log)
+    public void Init(IReadOnlyList<MenuRow> rows, SettingsStore store, ILog log, GamePaths? paths = null, string? gameVersion = null)
     {
-        _rows = rows; _log = log;
+        _rows = rows; _log = log; _store = store; _paths = paths;
+        _selected = OverviewId; // the menu opens on the overview
+        _attention = rows.Where(r => r.State != ModState.Loaded).ToArray();
+        _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} · ADOFAI {gameVersion ?? "unknown"}";
         try { _cfg = store.LoadOrCreate<CelestineSettings>("celestine"); }
         catch (Exception e) { log.Error("menu: could not load celestine settings", e); }
         var loaded = rows.Count(r => r.State == ModState.Loaded);
@@ -59,7 +82,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         var e = Event.current;
         var type = e.type; // controls Use() the event, so read it first
-        if (type == EventType.Layout && _failed.Count > 0) _hidden.UnionWith(_failed);
+        if (type == EventType.Layout) _errors.AtLayout();
 
         // The hotkey wins over a capture in progress (Toggle cancels it), so Ctrl+menuKey never rebinds a field to Control.
         if (type == EventType.KeyDown && e.keyCode == _cfg.menuKey && e.control) { Toggle(); e.Use(); return; }
@@ -77,10 +100,11 @@ public sealed class MenuBehaviour : MonoBehaviour
         catch (Exception ex) when (ex is not ExitGUIException)
         {
             _log.Error("menu: drawing failed; closing the menu", ex);
-            _visible = _warmup = false; useGUILayout = false;
+            _visible = _warmup = false; useGUILayout = false; InputBlock.On = false;
             return;
         }
         finally { if (timed) _drawTime.Stop(); }
+        if (_visible) MoveOrResize(e);
 
         if (timed && type == EventType.Repaint) LogDrawTime();
         if (_visible && (type == EventType.MouseUp || type == EventType.KeyUp)) FlushDirty();
@@ -98,8 +122,18 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         _visible = !_visible;
         useGUILayout = _visible || _warmup;
-        _capturing = null;
+        _capturing = null; _drag = Drag.None;
+        InputBlock.On = _visible;
         if (!_visible) FlushDirty();
+        var what = _visible ? "OnShowGUI" : "OnHideGUI/OnSaveGUI";
+        MenuModel.Notify(_rows, _visible, (row, ex) => Fail(row, what, ex));
+    }
+
+    /// <summary>On quit: saves pending changes, and closes the menu if open so UMM mods get OnHideGUI and OnSaveGUI.</summary>
+    internal void FlushOnQuit()
+    {
+        if (_visible) Toggle();
+        else FlushDirty();
     }
 
     internal void FlushDirty()
@@ -113,45 +147,102 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         if (ex is ExitGUIException) throw ex;
         ex = LoadedMod.Unwrap(ex);
-        if (_failed.Add(row.Id)) _log.Error($"menu: {what} of {row.Id} failed; hiding its section for this session", ex);
+        if (_errors.Failed(row.Id)) _log.Error($"menu: {what} of {row.Id} failed (further errors counted; hidden if it keeps failing)", ex);
     }
 
-    void OnDestroy() => _s?.Destroy();
+    void OnDestroy() { _s?.Destroy(); InputBlock.On = false; }
 
-    // ---- layout (FINAL's window: a bar, a list of rows, a footer) ----
+    // ---- window: drag by the bar, resize from the corner (after drawing, so the bar's Close button wins its clicks) ----
+    void MoveOrResize(Event e)
+    {
+        var s = _s!;
+        var m = e.mousePosition;
+        if (e.type == EventType.MouseDown && e.button == 0)
+        {
+            var grip = new Rect(_rect.xMax - s.Grip * 1.5f, _rect.yMax - s.Grip * 1.5f, s.Grip * 1.5f, s.Grip * 1.5f);
+            // The divider: a few pixels either side of the list's right edge, below the bar.
+            var edge = _rect.x + SidebarPx(s);
+            var split = new Rect(edge - s.Px(4), _rect.y + _barH, s.Px(8), _rect.height - _barH);
+            if (grip.Contains(m)) { _drag = Drag.Resize; _grab = _rect.size - m; e.Use(); }
+            else if (split.Contains(m)) { _drag = Drag.Split; _grab = new Vector2(_cfg.sidebarW * s.Scale - m.x, 0); e.Use(); }
+            else if (new Rect(_rect.x, _rect.y, _rect.width, _barH).Contains(m)) { _drag = Drag.Move; _grab = _rect.position - m; e.Use(); }
+        }
+        else if (e.type == EventType.MouseDrag && _drag != Drag.None)
+        {
+            if (_drag == Drag.Move) _rect.position = m + _grab;
+            else if (_drag == Drag.Split) _cfg.sidebarW = (m.x + _grab.x) / s.Scale;
+            else _rect.size = m + _grab;
+            _rect = Clamped(s);
+            e.Use();
+        }
+        else if (e.rawType == EventType.MouseUp && _drag != Drag.None)
+        {
+            _drag = Drag.None;
+            _cfg.windowX = _rect.x / s.Scale; _cfg.windowY = _rect.y / s.Scale;
+            _cfg.windowW = _rect.width / s.Scale; _cfg.windowH = _rect.height / s.Scale;
+            _cfg.sidebarW = SidebarPx(s) / s.Scale; // saved as it shows, after the window's own limits
+            try { _store?.Save("celestine", _cfg); } catch (Exception ex) { _log.Error("menu: could not save the window's place", ex); }
+            e.Use();
+        }
+    }
+
+    float SidebarPx(MenuStyles s) => MenuWindow.Sidebar(_cfg.sidebarW * s.Scale, _rect.width, s.Px(SidebarMin), s.Px(PaneMin));
+
+    Rect Clamped(MenuStyles s) => MenuWindow.Clamp(_rect, new Vector2(Screen.width, Screen.height), MinSize * s.Scale);
+
+    void PlaceWindow(MenuStyles s)
+    {
+        if (_rect.width <= 0)
+        {
+            var size = _cfg.windowW > 0 ? new Vector2(_cfg.windowW, _cfg.windowH) * s.Scale : DefaultSize * s.Scale;
+            var pos = _cfg.windowW > 0 ? new Vector2(_cfg.windowX, _cfg.windowY) * s.Scale
+                : new Vector2((Screen.width - size.x) / 2f, (Screen.height - size.y) / 2f);
+            _rect = new Rect(pos, size);
+        }
+        _rect = Clamped(s); // also after the game window shrinks
+    }
+
+    // ---- layout (FINAL's window: a bar; the mods on the left, the chosen one's pane on the right; a footer) ----
     void DrawMenu(bool offscreen)
     {
         var scale = MenuStyles.ScaleFor(Screen.height);
-        if (_s == null || _s.Scale != scale) { _s?.Destroy(); _s = new MenuStyles(scale); }
+        if (_s == null || _s.Scale != scale) { _s?.Destroy(); _s = new MenuStyles(scale); _rect = default; }
         var s = _s;
         _close ??= new GUIContent("Close");
         _on ??= new GUIContent("", "On: click to turn this mod off for this session");
         _off ??= new GUIContent("", "Off: click to turn this mod on for this session");
         _fieldOn ??= new GUIContent("On"); _fieldOff ??= new GUIContent("Off");
 
-        float w = Mathf.Min(s.Px(720), Screen.width - s.Px(32)), maxH = Screen.height - s.Px(80);
-        float x = offscreen ? -w - 1000f : (Screen.width - w) / 2f;
-        float min = s.Px(60), room = Mathf.Max(min, maxH - _chromeH);
-        float scrollH = _contentH > 0 ? Mathf.Clamp(_contentH, min, room) : room;
+        PlaceWindow(s);
+        var area = offscreen ? new Rect(-_rect.width - 1000f, 0, _rect.width, _rect.height) : _rect;
+        float listW = SidebarPx(s);
 
-        GUILayout.BeginArea(new Rect(x, s.Px(40), w, maxH));
+        GUILayout.BeginArea(area);
         try
         {
-            GUILayout.BeginVertical(s.Window);
+            GUILayout.BeginVertical(s.Window, GUILayout.Height(area.height));
             try
             {
                 DrawHeader(s);
-                GUILayout.BeginVertical(s.Body);
+                if (Event.current.type == EventType.Repaint) _barH = GUILayoutUtility.GetLastRect().yMax;
+                GUILayout.BeginHorizontal(GUILayout.ExpandHeight(true));
                 try
                 {
-                    _scroll = GUILayout.BeginScrollView(_scroll, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none, GUILayout.Height(scrollH));
+                    GUILayout.BeginVertical(s.Side, GUILayout.Width(listW), GUILayout.ExpandHeight(true));
                     try
                     {
-                        GUILayout.BeginVertical();
+                        GUILayout.BeginVertical(s.List);
+                        GUILayout.BeginHorizontal(_selected == OverviewId ? s.RowSel : s.Row);
+                        GUILayout.Label("Overview", s.Name);
+                        GUILayout.EndHorizontal();
+                        Selectable(s, OverviewId, _selected == OverviewId);
+                        GUILayout.EndVertical();
+                        GUILayout.Space(s.Px(16));
+                        GUILayout.Label(_section, s.Section);
+                        _listScroll = GUILayout.BeginScrollView(_listScroll, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none);
                         try
                         {
-                            GUILayout.Label(_section, s.Section);
-                            if (_rows.Count == 0) GUILayout.Label("Put mods in the game's Mods folder, each with a mod.json.", s.Small);
+                            if (_rows.Count == 0) GUILayout.Label("Put mods in the game's Mods folder, each with a mod.json.", s.Note);
                             else
                             {
                                 GUILayout.BeginVertical(s.List);
@@ -159,19 +250,36 @@ public sealed class MenuBehaviour : MonoBehaviour
                                 finally { GUILayout.EndVertical(); }
                             }
                         }
+                        finally { GUILayout.EndScrollView(); }
+                    }
+                    finally { GUILayout.EndVertical(); }
+
+                    _paneScroll = GUILayout.BeginScrollView(_paneScroll, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none);
+                    try
+                    {
+                        GUILayout.BeginVertical(s.Pane);
+                        try
+                        {
+                            // The warm-up draws the overview and every mod's settings, so each is compiled before the first open.
+                            if (offscreen || _selected == OverviewId) DrawOverview(s);
+                            foreach (var row in _rows)
+                                if (offscreen || row.Id == _selected) DrawPane(s, row);
+                        }
                         finally { GUILayout.EndVertical(); }
-                        if (Event.current.type == EventType.Repaint) _contentH = GUILayoutUtility.GetLastRect().height;
                     }
                     finally { GUILayout.EndScrollView(); }
                 }
-                finally { GUILayout.EndVertical(); }
+                finally { GUILayout.EndHorizontal(); }
+
                 var tip = GUI.tooltip;
                 GUILayout.BeginHorizontal(s.Foot);
                 GUILayout.Label(string.IsNullOrEmpty(tip) ? _hint : tip, s.Hint);
+                GUILayout.Space(s.Grip);
                 GUILayout.EndHorizontal();
             }
             finally { GUILayout.EndVertical(); }
-            if (Event.current.type == EventType.Repaint) _chromeH = GUILayoutUtility.GetLastRect().height - scrollH;
+            if (Event.current.type == EventType.Repaint)
+                GUI.DrawTexture(new Rect(area.width - s.Grip - s.Px(3), area.height - s.Grip - s.Px(3), s.Grip, s.Grip), s.GripTex);
         }
         finally { GUILayout.EndArea(); }
     }
@@ -180,78 +288,165 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         GUILayout.BeginHorizontal(s.Bar);
         GUILayout.Label("Celestine", s.Title, GUILayout.ExpandWidth(false));
-        GUILayout.Label("for ADOFAI", s.TitleDim, GUILayout.ExpandWidth(false));
         GUILayout.FlexibleSpace();
         GUILayout.Label(_summary, s.Summary, GUILayout.ExpandWidth(false));
         if (GUILayout.Button(_close, s.Button, GUILayout.ExpandWidth(false))) Toggle();
         GUILayout.EndHorizontal();
     }
 
-    // ---- rows ----
+    // ---- the list: one row per mod; its circle switches it, the rest of it opens its pane ----
     void DrawRow(MenuStyles s, MenuRow row)
     {
-        GUILayout.BeginVertical(s.Row);
-        try
+        var chosen = row.Id == _selected;
+        var off = row.Off;
+        GUILayout.BeginHorizontal(chosen ? s.RowSel : s.Row);
+        // The row's circle is its session on/off switch, as on FINAL's Installed tab.
+        if (row.CanToggleNow)
         {
-            var off = row.Mod != null && !row.Mod.Enabled;
-            GUILayout.BeginHorizontal();
-            // The row's circle is its session on/off switch, as on FINAL's Installed tab.
-            if (row.Mod != null && row.CanToggleNow)
+            var on = GUILayout.Toggle(!off, off ? _off : _on, s.Dot);
+            if (on == off)
             {
-                var on = GUILayout.Toggle(row.Mod.Enabled, row.Mod.Enabled ? _on : _off, s.Dot);
-                if (on != row.Mod.Enabled)
-                {
-                    try { if (on) row.Mod.Enable(); else row.Mod.Disable(); }
-                    catch (Exception ex) { Fail(row, "enable/disable", ex); }
-                }
+                try { row.SetEnabled(on); }
+                catch (Exception ex) { Fail(row, "enable/disable", ex); }
             }
-            else GUILayout.Space(s.DotSize + s.Dot.margin.right);
-            GUILayout.Label(row.Name, s.Name, GUILayout.ExpandWidth(false));
-            GUILayout.Label(row.Version, s.Version, GUILayout.ExpandWidth(false));
-            GUILayout.FlexibleSpace();
-            GUILayout.Label(off ? "Off" : StateNames[(int)row.State], s.TagFor(row.State, off), GUILayout.ExpandWidth(false));
-            GUILayout.EndHorizontal();
-
-            // Details line up under the name, past the circle.
-            GUILayout.BeginHorizontal();
-            GUILayout.Space(s.DotSize + s.Dot.margin.right);
-            GUILayout.BeginVertical();
-            try { DrawDetails(s, row); }
-            finally { GUILayout.EndVertical(); GUILayout.EndHorizontal(); }
         }
-        finally { GUILayout.EndVertical(); }
+        else GUILayout.Space(s.DotSize + s.Dot.margin.right);
+        GUILayout.Label(row.Name, s.Name);
+        GUILayout.Label(off ? "Off" : StateNames[(int)row.State], s.TagFor(row.State, off), GUILayout.ExpandWidth(false));
+        GUILayout.EndHorizontal();
+
+        Selectable(s, row.Id, chosen);
+    }
+
+    /// <summary>Makes the group just drawn open <paramref name="id"/>'s pane on a click, with FINAL's accent strip when chosen.</summary>
+    void Selectable(MenuStyles s, string id, bool chosen)
+    {
+        var r = GUILayoutUtility.GetLastRect();
+        var e = Event.current;
+        if (chosen && e.type == EventType.Repaint) GUI.DrawTexture(new Rect(r.x, r.y, s.Px(3), r.height), s.Accent);
+        // A control inside (the on/off circle) Use()s its own clicks, so a click that gets here is on the row.
+        if (e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition))
+        {
+            if (!chosen) { _selected = id; _paneScroll = Vector2.zero; _capturing = null; }
+            e.Use();
+        }
+    }
+
+    // ---- the overview: versions, counts, what needs attention, shortcuts, Celestine's own setting ----
+    void DrawOverview(MenuStyles s)
+    {
+        GUILayout.Label("Overview", s.PaneTitle);
+        GUILayout.Label(_versions, s.Note);
+        var off = 0;
+        foreach (var r in _rows) if (r.Off) off++;
+        if (off != _countsOff) { _countsOff = off; _counts = MenuOverview.Counts(_rows.Select(r => (r.State, r.Off))); }
+        GUILayout.Label(_counts, s.Note);
+
+        GUILayout.Space(s.Px(22));
+        GUILayout.Label("Needs attention", s.Section);
+        if (_attention.Length == 0) GUILayout.Label("Every mod loaded.", s.Small);
+        else
+        {
+            GUILayout.BeginVertical(s.List);
+            foreach (var row in _attention)
+            {
+                GUILayout.BeginHorizontal(s.Row);
+                GUILayout.Label(row.Name, s.Name, GUILayout.ExpandWidth(false));
+                GUILayout.Label(FirstLine(row.Error) ?? StateNames[(int)row.State], row.State == ModState.Failed ? s.Reason : s.ReasonDim);
+                GUILayout.EndHorizontal();
+                Selectable(s, row.Id, false);
+            }
+            GUILayout.EndVertical();
+        }
+
+        if (_paths != null)
+        {
+            GUILayout.Space(s.Px(22));
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Open Mods folder", s.Button, GUILayout.ExpandWidth(false))) Open(_paths.ModsDir);
+            if (GUILayout.Button("Open log", s.Button, GUILayout.ExpandWidth(false))) Open(Path.Combine(_paths.LogsDir, "latest.log"));
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+        }
+
+        GUILayout.Space(s.Px(22));
+        GUILayout.Label(LoaderInfo.Name, s.Section);
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("Menu key (with Ctrl)", s.Label, GUILayout.Width(s.Px(160)));
+        var capturing = _capturing is { } c && c.Row == OverviewId;
+        if (GUILayout.Button(capturing ? "Press a key… (Esc cancels)" : _cfg.menuKey.ToString(), capturing ? s.Primary : s.Button, GUILayout.Width(s.Px(220))))
+            _capturing = (OverviewId, nameof(CelestineSettings.menuKey));
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+    }
+
+    static string? FirstLine(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        var nl = text!.IndexOfAny(Newlines);
+        return nl < 0 ? text : text.Substring(0, nl);
+    }
+
+    void Open(string path)
+    {
+        try { Application.OpenURL(new Uri(path).AbsoluteUri); }
+        catch (Exception e) { _log.Error($"menu: could not open {path}", e); }
+    }
+
+    // ---- the pane: the chosen mod's name, what happened to it, and its settings ----
+    void DrawPane(MenuStyles s, MenuRow row)
+    {
+        var off = row.Off;
+        GUILayout.BeginHorizontal();
+        GUILayout.Label(row.Name, s.PaneTitle, GUILayout.ExpandWidth(false));
+        GUILayout.Label(row.Version, s.Version, GUILayout.ExpandWidth(false));
+        GUILayout.FlexibleSpace();
+        GUILayout.Label(off ? "Off" : StateNames[(int)row.State], s.TagFor(row.State, off), GUILayout.ExpandWidth(false));
+        GUILayout.EndHorizontal();
+        DrawDetails(s, row);
     }
 
     void DrawDetails(MenuStyles s, MenuRow row)
     {
-        if (row.Mod == null)
+        if (row.Mod == null && row.Foreign == null)
         {
             var err = row.Error ?? "";
             var nl = err.IndexOfAny(Newlines);
-            if (err.Length > 0) GUILayout.Label(nl < 0 ? err : err.Substring(0, nl), row.State == ModState.Failed ? s.Error : s.Small);
+            GUILayout.Label(err.Length == 0 ? "Not loaded." : nl < 0 ? err : err.Substring(0, nl), row.State == ModState.Failed ? s.Error : s.Note);
             return;
         }
 
-        if (_hidden.Contains(row.Id)) { GUILayout.Label("Section hidden after an error; see celestine/Logs/latest.log", s.Error); return; }
-        var obj = row.Mod.Context.SettingsObject;
+        if (_errors.Hidden.Contains(row.Id)) { GUILayout.Label("Settings hidden after an error; see celestine/Logs/latest.log", s.Error); return; }
+        var obj = row.Mod?.Context.SettingsObject;
         var hasFields = obj != null && row.Fields.Count > 0;
-        if (hasFields || row.HasCustomSection) GUILayout.Space(s.Px(6));
+        if (!hasFields && !row.HasCustomSection) { GUILayout.Label("This mod has no settings.", s.Note); return; }
+        GUILayout.Space(s.Px(14));
 
         // Our own group around the mod's code. A mod that leaves its own groups open on throw can still upset Unity's layout stack for that frame.
         if (hasFields)
         {
             GUILayout.BeginVertical();
-            try { foreach (var f in row.Fields) DrawField(s, row, obj!, f); }
+            try
+            {
+                for (var i = 0; i < row.Fields.Count; i++)
+                {
+                    if (i > 0) GUILayout.Space(s.Px(8));
+                    DrawField(s, row, obj!, row.Fields[i]);
+                }
+            }
             catch (Exception ex) { Fail(row, "settings", ex); }
             finally { GUILayout.EndVertical(); }
         }
         // Not during the offscreen warm-up: mods may read game state that doesn't exist yet at the splash.
         if (row.HasCustomSection && _visible)
         {
+            if (hasFields) GUILayout.Space(s.Px(14));
             GUILayout.BeginVertical();
-            try { row.Mod.Instance.OnCustomGUI(); }
-            catch (Exception ex) { Fail(row, "OnCustomGUI", ex); }
-            finally { GUILayout.EndVertical(); }
+            var skin = GUI.skin;
+            GUI.skin = s.ModSkin(skin);
+            try { row.DrawCustom(); _errors.Succeeded(row.Id); }
+            catch (Exception ex) { Fail(row, row.Foreign != null ? "OnGUI" : "OnCustomGUI", ex); }
+            finally { GUI.skin = skin; GUILayout.EndVertical(); }
         }
     }
 
@@ -265,6 +460,13 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         var (id, name) = _capturing!.Value;
         _capturing = null;
+        if (id == OverviewId)
+        {
+            _cfg.menuKey = k;
+            _hint = $"Changes save automatically · Ctrl+{_cfg.menuKey} closes";
+            try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the menu key", e); }
+            return;
+        }
         var row = _rows.FirstOrDefault(r => r.Id == id);
         var obj = row?.Mod?.Context.SettingsObject;
         var f = row?.Fields.FirstOrDefault(x => x.Name == name);
@@ -282,15 +484,15 @@ public sealed class MenuBehaviour : MonoBehaviour
             switch (f.Kind)
             {
                 case SettingKind.Toggle:
-                    var b = GUILayout.Toggle(cur is true, GUIContent.none, s.Dot);
-                    GUILayout.Label(cur is true ? _fieldOn : _fieldOff, s.Small, GUILayout.ExpandWidth(false));
+                    var b = GUILayout.Toggle(cur is true, GUIContent.none, s.FieldDot);
+                    GUILayout.Label(cur is true ? _fieldOn : _fieldOff, s.Value, GUILayout.ExpandWidth(false));
                     GUILayout.FlexibleSpace();
                     if (b != (cur is true)) Apply(row, obj, f, b);
                     break;
                 case SettingKind.Slider:
                     var cv = Convert.ToSingle(cur, CultureInfo.InvariantCulture);
                     var nv = GUILayout.HorizontalSlider(cv, f.Min, f.Max, s.Slider, s.Thumb);
-                    GUILayout.Label(cv.ToString("0.##", CultureInfo.InvariantCulture), s.Small, GUILayout.Width(s.Px(48)));
+                    GUILayout.Label(cv.ToString("0.##", CultureInfo.InvariantCulture), s.Value, GUILayout.Width(s.Px(48)));
                     if (nv != cv) Apply(row, obj, f, nv);
                     break;
                 case SettingKind.Dropdown:
@@ -319,7 +521,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                     var old = GUI.color; GUI.color = col;
                     GUILayout.Box(GUIContent.none, s.Swatch);
                     GUI.color = old;
-                    GUILayout.Label("#" + ColorUtility.ToHtmlStringRGBA(col), s.Small);
+                    GUILayout.Label("#" + ColorUtility.ToHtmlStringRGBA(col), s.Value);
                     GUILayout.EndVertical();
                     var nc = new Color(r, g, bl, a);
                     if (nc != col) Apply(row, obj, f, nc);
@@ -332,9 +534,9 @@ public sealed class MenuBehaviour : MonoBehaviour
     static float Channel(MenuStyles s, string name, float v)
     {
         GUILayout.BeginHorizontal();
-        GUILayout.Label(name, s.Small, GUILayout.Width(s.Px(16)));
+        GUILayout.Label(name, s.Value, GUILayout.Width(s.Px(16)));
         var nv = GUILayout.HorizontalSlider(v, 0f, 1f, s.Slider, s.Thumb);
-        GUILayout.Label(Mathf.RoundToInt(v * 255).ToString(CultureInfo.InvariantCulture), s.Small, GUILayout.Width(s.Px(32)));
+        GUILayout.Label(Mathf.RoundToInt(v * 255).ToString(CultureInfo.InvariantCulture), s.Value, GUILayout.Width(s.Px(32)));
         GUILayout.EndHorizontal();
         return nv;
     }
