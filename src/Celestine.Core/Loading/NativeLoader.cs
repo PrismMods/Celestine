@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -40,6 +41,9 @@ public sealed class LoadedMod
 /// <summary>What loaded: native mods and, through the UMM and ML layers, foreign ones; each in load order.</summary>
 public sealed record LoadResult(IReadOnlyList<LoadedMod> Native, IReadOnlyList<IForeignMod> Foreign);
 
+/// <summary>What became of one planned mod at launch, and how long it took.</summary>
+public sealed record ModOutcome(ModCandidate Mod, ModState State, string? Error, double Seconds);
+
 public static class NativeLoader
 {
     /// <summary>Quit-time save of every UMM and ML mod (before <see cref="UnloadAll(LoadResult, ILog)"/>), each isolated.</summary>
@@ -79,6 +83,20 @@ public static class NativeLoader
     public static LoadResult LoadAll(IReadOnlyList<Planned> plan, GamePaths paths, string? gameVersion, LoadReport report, ILog log, SettingsStore? store = null,
         Func<IForeignHost>? umm = null, Func<IForeignHost>? melon = null)
     {
+        var loaded = new List<LoadedMod>();
+        var foreign = new List<IForeignMod>();
+        foreach (var _ in LoadEach(plan, paths, gameVersion, report, log, store, umm, melon, loaded, foreign)) { }
+        return new LoadResult(loaded, foreign);
+    }
+
+    /// <summary>
+    /// LoadAll one mod at a time: each step starts the next planned mod and yields what became of it, so the loading
+    /// screen draws between mods. Nothing runs before the first step. <paramref name="loaded"/> and
+    /// <paramref name="foreign"/> fill as it goes.
+    /// </summary>
+    internal static IEnumerable<ModOutcome> LoadEach(IReadOnlyList<Planned> plan, GamePaths paths, string? gameVersion, LoadReport report, ILog log,
+        SettingsStore? store, Func<IForeignHost>? umm, Func<IForeignHost>? melon, List<LoadedMod> loaded, List<IForeignMod> foreign)
+    {
         // Before any HarmonyLib type: its static constructor installs detours.
         Patching.Init(log);
         ModAssemblies.Init(Path.Combine(paths.LoaderDir, "Cache"), log);
@@ -91,8 +109,6 @@ public static class NativeLoader
         }
 
         var settings = store ?? new SettingsStore(paths.SettingsDir, log);
-        var loaded = new List<LoadedMod>();
-        var foreign = new List<IForeignMod>();
         // Lazy caches a throwing factory's exception too: one attempt per launch.
         var ummHost = umm == null ? null : new Lazy<IForeignHost>(umm);
         var mlHost = melon == null ? null : new Lazy<IForeignHost>(melon);
@@ -100,14 +116,15 @@ public static class NativeLoader
         foreach (var p in plan)
         {
             var m = p.Mod;
+            var clock = Stopwatch.StartNew();
             var (state, error, mod) = Decide(p, notLoaded, gameVersion, log, settings, ummHost, mlHost, foreign);
             if (mod != null) loaded.Add(mod);
             if (state != ModState.Loaded) notLoaded.TryAdd(m.Id, state);
             report.Add(m, state, error);
             if (state == ModState.Loaded) log.Info($"Loaded {m.Id} {m.Version}");
             else log.Warn($"{m.Id}: {state.ToString().ToLowerInvariant()}: {error}");
+            yield return new ModOutcome(m, state, error, clock.Elapsed.TotalSeconds);
         }
-        return new LoadResult(loaded, foreign);
     }
 
     /// <summary>Starts one planned mod as at launch (a reload starts its mods through here too); a foreign one is added to <paramref name="foreign"/>.</summary>

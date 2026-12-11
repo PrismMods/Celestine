@@ -70,6 +70,36 @@ public class NativeLoaderTests
     }
 
     [Test]
+    public void LoadEach_YieldsOnePerPlannedMod_InPlanOrder()
+    {
+        NativeMod("a", "Good");
+        NativeMod("b", "GoodB");
+        var plan = LoadOrder.Plan(Discovery.Scan(_paths, _log));
+        var loaded = new List<LoadedMod>();
+        using var e = NativeLoader.LoadEach(plan, _paths, "2.9.0", _report, _log, null, null, null, loaded, new List<IForeignMod>()).GetEnumerator();
+        Assert.That(_log.Lines.Any(l => l.Contains("Loaded ")), Is.False, "nothing loads before the first step");
+        var outcomes = new List<ModOutcome>();
+        while (e.MoveNext()) outcomes.Add(e.Current);
+        _loaded.AddRange(loaded);
+        Assert.That(outcomes.Select(o => o.Mod.Id), Is.EqualTo(plan.Select(p => p.Mod.Id)));
+        Assert.That(outcomes.Select(o => o.State), Is.All.EqualTo(ModState.Loaded));
+        Assert.That(outcomes.Select(o => o.Seconds), Is.All.GreaterThanOrEqualTo(0));
+    }
+
+    [Test]
+    public void LoadEach_GoesOnAfterAFailure()
+    {
+        NativeMod("a", "ThrowsInOnLoad");
+        NativeMod("good", "Good");
+        var plan = LoadOrder.Plan(Discovery.Scan(_paths, _log));
+        var loaded = new List<LoadedMod>();
+        var outcomes = NativeLoader.LoadEach(plan, _paths, "2.9.0", _report, _log, null, null, null, loaded, new List<IForeignMod>()).ToList();
+        _loaded.AddRange(loaded);
+        Assert.That(outcomes.Select(o => (o.Mod.Id, o.State)), Is.EqualTo(new[] { ("a", ModState.Failed), ("good", ModState.Loaded) }));
+        Assert.That(_log.Lines, Has.Some.Contains("Loaded good"));
+    }
+
+    [Test]
     public void Good_mod_loads_and_its_postfix_applies()
     {
         NativeMod("good", "Good");

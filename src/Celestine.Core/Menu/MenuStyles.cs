@@ -193,6 +193,16 @@ internal sealed class MenuStyles
         }
     }
 
+    /// <summary>A plain text style in SUIT (bold: SUIT Bold), for the loading screen.</summary>
+    public GUIStyle TextOf(int size, Color c, bool bold = false)
+    {
+        var st = TextStyle(size, c);
+        st.font = bold ? _bold : _regular;
+        return st;
+    }
+
+    public Texture2D DotTex(MenuDot d) => _dots[(int)d].normal.background;
+
     /// <summary>The list row's status dot, its top margin centring it on <paramref name="lineH"/> (the row's text line).</summary>
     public GUIStyle DotFor(MenuDot d, float lineH)
     {

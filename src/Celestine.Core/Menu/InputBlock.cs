@@ -18,6 +18,16 @@ internal static class InputBlock
     static volatile bool _on;
     static Action? _clearAsync;
 
+    static volatile bool _screen;
+    static bool Blocking => _on || _screen;
+
+    /// <summary>The loading screen is up: the game gets no input, as while the menu is open.</summary>
+    internal static bool Screen
+    {
+        get => _screen;
+        set { _screen = value; try { _clearAsync?.Invoke(); } catch { } }
+    }
+
     internal static bool On
     {
         get => _on;
@@ -63,16 +73,16 @@ internal static class InputBlock
     }
 
     // Prefixes: when blocked, answer "nothing pressed" and skip the original.
-    static bool False(ref bool __result) { if (!_on) return true; __result = false; return false; }
-    static bool Zero(ref float __result) { if (!_on) return true; __result = 0f; return false; }
-    static bool ZeroInt(ref int __result) { if (!_on) return true; __result = 0; return false; }
-    static bool NoScroll(ref Vector2 __result) { if (!_on) return true; __result = Vector2.zero; return false; }
-    static bool NoText(ref string __result) { if (!_on) return true; __result = ""; return false; }
-    static bool Skip() => !_on;
+    static bool False(ref bool __result) { if (!Blocking) return true; __result = false; return false; }
+    static bool Zero(ref float __result) { if (!Blocking) return true; __result = 0f; return false; }
+    static bool ZeroInt(ref int __result) { if (!Blocking) return true; __result = 0; return false; }
+    static bool NoScroll(ref Vector2 __result) { if (!Blocking) return true; __result = Vector2.zero; return false; }
+    static bool NoText(ref string __result) { if (!Blocking) return true; __result = ""; return false; }
+    static bool Skip() => !Blocking;
 
     static bool SkipAsync()
     {
-        if (!_on) return true;
+        if (!Blocking) return true;
         try { _clearAsync?.Invoke(); } catch { }
         return false;
     }

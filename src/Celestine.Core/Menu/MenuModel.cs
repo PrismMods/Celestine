@@ -173,6 +173,27 @@ static class MenuKeys
             or KeyCode.LeftAlt or KeyCode.RightAlt or KeyCode.LeftCommand or KeyCode.RightCommand => false,
         _ => true,
     };
+
+    const EventModifiers Held = EventModifiers.Control | EventModifiers.Alt | EventModifiers.Shift | EventModifiers.Command;
+
+    /// <summary>"Ctrl + Shift + F10": the held modifiers (not Fn, Caps Lock or the keypad flag), then the key.</summary>
+    internal static string Name(KeyCode k, EventModifiers m)
+    {
+        var s = "";
+        if ((m & EventModifiers.Control) != 0) s += "Ctrl + ";
+        if ((m & EventModifiers.Alt) != 0) s += "Alt + ";
+        if ((m & EventModifiers.Shift) != 0) s += "Shift + ";
+        if ((m & EventModifiers.Command) != 0) s += "Cmd + ";
+        return s + k;
+    }
+
+    /// <summary>The menu key fires, except a bare key (no modifier) while a text field is being typed in.</summary>
+    internal static bool Fires(KeyCode pressed, EventModifiers with, KeyCode key, EventModifiers mods, bool typing) =>
+        Matches(pressed, with, key, mods) && !(typing && (mods & Held) == 0);
+
+    /// <summary>The key pressed with exactly these held modifiers.</summary>
+    internal static bool Matches(KeyCode pressed, EventModifiers with, KeyCode key, EventModifiers mods) =>
+        pressed == key && (with & Held) == (mods & Held);
 }
 
 // Kept apart from MenuBehaviour so tests can call it without loading the IMGUI assembly.

@@ -29,6 +29,9 @@ public class SettingsTests
     static string TempDir() => Path.Combine(Path.GetTempPath(), "celestine-settings-" + Guid.NewGuid().ToString("N"));
 
     [Test]
+    public void TheLoadingScreen_IsOnByDefault() => Assert.That(new CelestineSettings().loadingScreen, Is.True);
+
+    [Test]
     public void Model_lists_fields_in_declaration_order_with_kinds()
     {
         var f = SettingsModel.Of(typeof(Sample));
@@ -46,6 +49,22 @@ public class SettingsTests
         var s = new Sample();
         f[1].Set(s, 0.75f);
         Assert.That(f[1].Get(s), Is.EqualTo(0.75f));
+    }
+
+    [Test]
+    public void TheMenuKeysModifiers_SurviveARestart()
+    {
+        var dir = TempDir();
+        try
+        {
+            var st = new SettingsStore(dir, new ListLog());
+            var cfg = new CelestineSettings { menuKey = UnityEngine.KeyCode.M };
+            cfg.menuMods = (UnityEngine.EventModifiers.Shift | UnityEngine.EventModifiers.Alt);
+            st.Save("celestine", cfg);
+            var back = new SettingsStore(dir, new ListLog()).LoadOrCreate<CelestineSettings>("celestine");
+            Assert.That((back.menuKey, back.menuMods), Is.EqualTo((UnityEngine.KeyCode.M, UnityEngine.EventModifiers.Shift | UnityEngine.EventModifiers.Alt)));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
 
     [Test]

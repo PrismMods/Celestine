@@ -312,6 +312,37 @@ public class MenuModelTests
     }
 
     [Test]
+    public void MenuKey_NamesItsModifiers()
+    {
+        Assert.That(MenuKeys.Name(KeyCode.F10, EventModifiers.Control), Is.EqualTo("Ctrl + F10"));
+        Assert.That(MenuKeys.Name(KeyCode.F10, EventModifiers.None), Is.EqualTo("F10"));
+        Assert.That(MenuKeys.Name(KeyCode.M, EventModifiers.Shift | EventModifiers.Control | EventModifiers.Alt | EventModifiers.Command),
+            Is.EqualTo("Ctrl + Alt + Shift + Cmd + M"));
+    }
+
+    [Test]
+    public void MenuKey_MatchesExactModifiers_IgnoringFunctionAndCapsLock()
+    {
+        Assert.That(MenuKeys.Matches(KeyCode.F10, EventModifiers.Control | EventModifiers.FunctionKey | EventModifiers.CapsLock, KeyCode.F10, EventModifiers.Control), Is.True);
+        Assert.That(MenuKeys.Matches(KeyCode.F10, EventModifiers.Control | EventModifiers.Shift, KeyCode.F10, EventModifiers.Control), Is.False);
+        Assert.That(MenuKeys.Matches(KeyCode.F10, EventModifiers.None, KeyCode.F10, EventModifiers.Control), Is.False);
+        Assert.That(MenuKeys.Matches(KeyCode.F10, EventModifiers.FunctionKey, KeyCode.F10, EventModifiers.None), Is.True);
+        Assert.That(MenuKeys.Matches(KeyCode.F9, EventModifiers.Control, KeyCode.F10, EventModifiers.Control), Is.False);
+    }
+
+    [Test]
+    public void ABareMenuKey_WaitsWhileTyping_AComboDoesNot()
+    {
+        Assert.That(MenuKeys.Fires(KeyCode.M, EventModifiers.None, KeyCode.M, EventModifiers.None, typing: true), Is.False);
+        Assert.That(MenuKeys.Fires(KeyCode.M, EventModifiers.None, KeyCode.M, EventModifiers.None, typing: false), Is.True);
+        Assert.That(MenuKeys.Fires(KeyCode.M, EventModifiers.Control, KeyCode.M, EventModifiers.Control, typing: true), Is.True);
+    }
+
+    [Test]
+    public void MenuKey_DefaultsToCtrlF10() =>
+        Assert.That((new CelestineSettings().menuKey, new CelestineSettings().menuMods), Is.EqualTo((KeyCode.F10, EventModifiers.Control)));
+
+    [Test]
     public void Window_StaysOnScreen()
     {
         var screen = new Vector2(1920, 1080);

@@ -12,6 +12,9 @@ namespace Celestine;
 internal sealed class CelestineSettings
 {
     [Keybind("Menu key")] public KeyCode menuKey = KeyCode.F10;
+    // Held with menuKey, saved as EventModifiers bits (Shift 1, Control 2, Alt 4, Command 8): the store saves attributed fields only.
+    [Slider("Menu key modifiers", 0, 15, 1)] public int menuModBits = (int)EventModifiers.Control;
+    public EventModifiers menuMods { get => (EventModifiers)menuModBits; set => menuModBits = (int)value; }
     // Where the window was last left, in 1080p pixels (scaled with the screen); a width of -1 means centred at the default size.
     [Slider("Window x", -1, 100000, 1)] public float windowX = -1;
     [Slider("Window y", -1, 100000, 1)] public float windowY = -1;
@@ -24,6 +27,8 @@ internal sealed class CelestineSettings
     [Slider("Menu size", 0.75f, 2f, 0.05f)] public float menuSize = 1.25f;
     // Opens the menu once the warm-up has drawn it, at the splash; off in the overview.
     [Toggle("Open on startup")] public bool openOnStart = true;
+    // Covers ADOFAI's startup while mods load one per frame (LoadingScreen); off loads them in one block, as before.
+    [Toggle("Loading screen")] public bool loadingScreen = true;
 }
 
 /// <summary>
@@ -53,7 +58,12 @@ public sealed class MenuBehaviour : MonoBehaviour
     string _versions = "", _counts = "";
     int _countsOff = -1; // the off count _counts was built for
     CelestineSettings _cfg = new();
-    bool _visible, _warmup, _openLogged, _pageHooks;
+    bool _visible, _warmup, _openLogged, _pageHooks, _openLater;
+
+    internal static MenuBehaviour? Current { get; private set; }
+
+    /// <summary>The offscreen first draw has not run yet: the loading screen waits for it.</summary>
+    internal bool WarmingUp => _warmup;
     string? _pageRow; // the mod whose page record was last taken, in which frame, and that record (from a Layout pass)
     int _pageFrame;
     IReadOnlyList<PageItem> _pageRecord = Array.Empty<PageItem>();
@@ -65,7 +75,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     Vector2 _grab; // pointer offset from the window's corner while dragging; the pointer's start while resizing
     Edge _edges; // which sides a resize moves
     Rect _from; // the window when a resize started
-    float _barH, _paneFree, _paneRight; // measured on Repaint: the bar (the drag handle), and the pane's empty height under its content
+    float _barH, _paneFree, _paneRight, _paneH; // measured on Repaint: the bar (the drag handle), and the pane's empty height under its content
     (string Row, string Field)? _capturing;
     readonly HashSet<string> _dirty = new(StringComparer.OrdinalIgnoreCase);
     readonly MenuErrors _errors = new();
@@ -77,13 +87,14 @@ public sealed class MenuBehaviour : MonoBehaviour
     readonly Dictionary<SettingField, (string Text, Color For)> _hex = new(); // a Color field's hex text, and the value it was last in step with
     MenuStyles? _s;
     readonly Stopwatch _drawTime = new(); // draw work only, for the warm-up and first-open log lines
-    string _summary = "", _hint = "", _section = "";
+    string _summary = "", _hint = "";
     static readonly Vector2 MinSize = new(560, 360), DefaultSize = new(1000, 660); // 1080p pixels
     const float SidebarMin = 160, PaneMin = 320; // 1080p pixels
 
     /// <param name="session">Reloads mods in place; its <see cref="ModSession.Rows"/> is used when given.</param>
     internal void Init(IReadOnlyList<MenuRow> rows, SettingsStore store, ILog log, GamePaths? paths = null, string? gameVersion = null, ModSession? session = null)
     {
+        Current = this;
         _session = session;
         _rows = session?.Rows ?? rows; _log = log; _store = store; _paths = paths;
         if (paths != null) _ownKeys = new OwnMenuKeys(Path.Combine(paths.SettingsDir, "own-menu-keys.txt"));
@@ -93,8 +104,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         try { _cfg = store.LoadOrCreate<CelestineSettings>("celestine"); }
         catch (Exception e) { log.Error("menu: could not load celestine settings", e); }
         Refresh();
-        _section = $"Mods · {_rows.Count}";
-        _hint = $"Ctrl + {_cfg.menuKey} to toggle";
+        _hint = $"{MenuKeys.Name(_cfg.menuKey, _cfg.menuMods)} to toggle";
         _warmup = true;
         useGUILayout = true; // one Layout+Repaint for the warm-up, then only while open
     }
@@ -144,15 +154,21 @@ public sealed class MenuBehaviour : MonoBehaviour
             _errors.AtLayout();
         }
 
-        // The hotkey wins over a capture in progress (Toggle cancels it), so Ctrl+menuKey never rebinds a field to Control.
-        if (type == EventType.KeyDown && e.keyCode == _cfg.menuKey && e.control) { Toggle(); e.Use(); return; }
+        // The hotkey wins over a capture in progress (Toggle cancels it), except while capturing the menu key itself.
+        var menuKeyCapture = _capturing is { } mc && mc.Row == OverviewId;
+        if (type == EventType.KeyDown && !menuKeyCapture && MenuKeys.Fires(e.keyCode, e.modifiers, _cfg.menuKey, _cfg.menuMods, typing: _visible && GUIUtility.keyboardControl != 0)) { Toggle(); e.Use(); return; }
         if (_capturing != null && type == EventType.KeyDown)
         {
             if (e.keyCode == KeyCode.Escape) { _capturing = null; e.Use(); return; }
-            if (MenuKeys.IsCapturable(e.keyCode)) CaptureKey(e.keyCode);
+            if (MenuKeys.IsCapturable(e.keyCode)) CaptureKey(e.keyCode, e.modifiers);
             e.Use(); return; // modifiers and None: keep waiting for a real key
         }
-        if (!_visible && !(_warmup && (type == EventType.Layout || type == EventType.Repaint))) return; // the warm-up never handles input
+        // "Open on startup", once the loading screen is gone; on Layout, so the repaint after it has its layout.
+        // A menu already opened with the hotkey stays open.
+        if (_openLater && !LoadingScreen.Up && type == EventType.Layout) { _openLater = false; if (!_visible) Toggle(); }
+        var closing = !_visible && _slide > 0;
+        // The warm-up and a window sliding out are drawn only: they never handle input.
+        if (!_visible && !((_warmup || closing) && (type == EventType.Layout || type == EventType.Repaint))) return;
 
         var timed = _visible ? !_openLogged : _warmup;
         // Edges before drawing, so a control along the border never takes the press; the corner grip after (see MoveOrResize).
@@ -162,14 +178,22 @@ public sealed class MenuBehaviour : MonoBehaviour
         var typing = _visible && type == EventType.KeyDown && e.character >= ' ' ? _s : null;
         typing?.TypingFont(true);
         if (type == EventType.Repaint) Cursors.Begin();
-        try { DrawMenu(offscreen: !_visible); }
+        var keepMatrix = GUI.matrix; var keepColor = GUI.color;
+        if ((_visible || closing) && _slide < 1)
+        {
+            // Ease out both ways: fast at first, settling at the end.
+            var k = _visible ? 1f - Mathf.Pow(1f - _slide, 3f) : Mathf.Pow(_slide, 3f);
+            GUI.matrix = Matrix4x4.Translate(new Vector3(0, Mathf.Round((1f - k) * Screen.height * 0.04f), 0)) * keepMatrix;
+            GUI.color = new Color(keepColor.r, keepColor.g, keepColor.b, keepColor.a * k);
+        }
+        try { DrawMenu(offscreen: !_visible && !closing); }
         catch (Exception ex) when (ex is not ExitGUIException)
         {
             _log.Error("menu: drawing failed; closing the menu", ex);
-            _visible = _warmup = false; useGUILayout = false; InputBlock.On = false;
+            _visible = _warmup = false; _slide = 0; useGUILayout = false; InputBlock.On = false;
             return;
         }
-        finally { typing?.TypingFont(false); if (timed) _drawTime.Stop(); }
+        finally { GUI.matrix = keepMatrix; GUI.color = keepColor; typing?.TypingFont(false); if (timed) _drawTime.Stop(); }
         if (_visible) MoveOrResize(e);
         if (type == EventType.Repaint && (_visible || !_warmup)) { if (_visible) WindowCursor(_s!, e.mousePosition); Cursors.Apply(_visible); }
 
@@ -186,20 +210,33 @@ public sealed class MenuBehaviour : MonoBehaviour
             _warmup = false; useGUILayout = false; _log.Info($"menu: warmed up in {ms} ms");
             // Patching IMGUI for mod pages takes a moment: during the splash, not on the first mod page opened.
             if (!_pageHooks) InstallPageHooks();
-            if (_cfg.openOnStart) Toggle();
+            // Deferred past the loading screen: the open waits for a Layout event, which Unity sends only with useGUILayout on.
+            if (_cfg.openOnStart) { if (LoadingScreen.Up) { _openLater = true; useGUILayout = true; } else Toggle(); }
         }
         _drawTime.Reset();
     }
 
+    // The window slides up into place as it opens and back down as it closes, fading with it.
+    const float SlideIn = 0.22f, SlideOut = 0.16f;
+    float _slide; // 0 hidden .. 1 in place
+
     void Toggle()
     {
         _visible = !_visible;
-        useGUILayout = _visible || _warmup;
+        useGUILayout = _visible || _warmup || _slide > 0; // a closing window still draws while it slides out
         _capturing = null; _drag = Drag.None;
         InputBlock.On = _visible;
-        if (!_visible) FlushDirty();
-        var what = _visible ? "OnShowGUI" : "OnHideGUI/OnSaveGUI";
-        MenuModel.Notify(_rows, _visible, (row, ex) => Fail(row, what, ex));
+        if (!_visible) { FlushDirty(); _hidePending = true; return; } // mods' pages still draw while it slides out: hidden after
+        if (_hidePending) _hidePending = false; // reopened mid-slide: never hidden, so not shown again
+        else MenuModel.Notify(_rows, true, (row, ex) => Fail(row, "OnShowGUI", ex));
+    }
+
+    bool _hidePending;
+
+    void NotifyHidden()
+    {
+        _hidePending = false;
+        MenuModel.Notify(_rows, false, (row, ex) => Fail(row, "OnHideGUI/OnSaveGUI", ex));
     }
 
     /// <summary>On quit: saves pending changes, and closes the menu if open so UMM mods get OnHideGUI and OnSaveGUI.</summary>
@@ -207,6 +244,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         if (_visible) Toggle();
         else FlushDirty();
+        if (_hidePending) NotifyHidden();
     }
 
     internal void FlushDirty()
@@ -225,6 +263,11 @@ public sealed class MenuBehaviour : MonoBehaviour
 
     void Update()
     {
+        if (_slide > 0 || _visible)
+        {
+            _slide = Mathf.MoveTowards(_slide, _visible ? 1f : 0f, Time.unscaledDeltaTime / (_visible ? SlideIn : SlideOut));
+            if (_slide <= 0 && !_visible) { useGUILayout = _warmup; if (_hidePending) NotifyHidden(); }
+        }
         // A mod's own menu opened from its page: shown, and this menu closed so it takes the input.
         if (_openOwn != null)
         {
@@ -363,14 +406,6 @@ public sealed class MenuBehaviour : MonoBehaviour
                     GUILayout.BeginVertical(s.Side, GUILayout.Width(listW), GUILayout.ExpandHeight(true));
                     try
                     {
-                        GUILayout.BeginVertical(s.List);
-                        GUILayout.BeginHorizontal(_selected == OverviewId ? s.RowSel : s.Row);
-                        GUILayout.Label("Overview", s.Name);
-                        GUILayout.EndHorizontal();
-                        Selectable(s, OverviewId, _selected == OverviewId);
-                        GUILayout.EndVertical();
-                        GUILayout.Space(s.Px(16));
-                        GUILayout.Label(_section, s.Section);
                         _listScroll.Before();
                         _listScroll.Got(GUILayout.BeginScrollView(_listScroll.Pos, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none));
                         float listH = 0;
@@ -415,7 +450,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                         if (Event.current.type == EventType.Repaint)
                         {
                             var pr = GUILayoutUtility.GetLastRect();
-                            contentH = pr.height;
+                            contentH = _paneH = pr.height;
                         }
                         _paneScroll.Wheel(s.Px(24));
                     }
@@ -447,8 +482,12 @@ public sealed class MenuBehaviour : MonoBehaviour
     void DrawHeader(MenuStyles s)
     {
         GUILayout.BeginHorizontal(s.Bar);
+        // The logo and name open the overview and Celestine's settings.
+        GUILayout.BeginHorizontal(GUILayout.ExpandWidth(false));
         if (s.Logo.normal.background != null) { GUILayout.Label(GUIContent.none, s.Logo, GUILayout.ExpandWidth(false)); GUILayout.Space(s.Px(8)); }
         GUILayout.Label("Celestine", s.Title, GUILayout.ExpandWidth(false));
+        GUILayout.EndHorizontal();
+        LogoClick(s);
         GUILayout.FlexibleSpace();
         GUILayout.Label(_summary, s.Summary, GUILayout.ExpandWidth(false));
         if (GUILayout.Button(_close, s.Button, GUILayout.ExpandWidth(false))) Toggle();
@@ -503,8 +542,33 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition))
         {
             // _paneFree was measured under the last pane: a mod page would size its scroll view by it for a frame.
-            if (!chosen) { _selected = id; _paneScroll.Reset(); s.SnapSwitches(); _paneFree = 0; _capturing = null; }
+            if (!chosen) Select(s, id);
             e.Use();
+        }
+    }
+
+    void Select(MenuStyles s, string id) { _selected = id; _paneScroll.Reset(); s.SnapSwitches(); _paneFree = 0; _capturing = null; }
+
+    Vector2? _logoPress;
+
+    /// <summary>
+    /// The logo and name just drawn open the overview on a click, and stay part of the bar's drag handle: the press is
+    /// left for MoveOrResize, and only a release where it began counts as a click.
+    /// </summary>
+    void LogoClick(MenuStyles s)
+    {
+        var r = GUILayoutUtility.GetLastRect();
+        var e = Event.current;
+        Cursors.Hover(r, CursorKind.Hand);
+        if (e.button != 0) return;
+        if (e.type == EventType.MouseDown && r.Contains(e.mousePosition)) _logoPress = GUIUtility.GUIToScreenPoint(e.mousePosition);
+        else if (e.type == EventType.MouseUp && _logoPress is { } p)
+        {
+            _logoPress = null;
+            var slop = s.Px(4);
+            // Measured on screen: in the window's own coordinates a drag moves the window with the mouse and never shows.
+            var moved = GUIUtility.GUIToScreenPoint(e.mousePosition) - p;
+            if (r.Contains(e.mousePosition) && moved.sqrMagnitude <= slop * slop && _selected != OverviewId) Select(s, OverviewId);
         }
     }
 
@@ -545,26 +609,18 @@ public sealed class MenuBehaviour : MonoBehaviour
             GUILayout.EndHorizontal();
         }
 
-        GUILayout.Space(s.Px(22));
-        GUILayout.Label(LoaderInfo.Name, s.Section);
+        GUILayout.Space(s.Px(30));
+        GUILayout.Label("Settings", s.PaneTitle);
         GUILayout.BeginHorizontal();
-        GUILayout.Label("Menu key (with Ctrl)", s.Label, GUILayout.Width(s.Px(160)));
+        GUILayout.Label("Menu key", s.Label, GUILayout.Width(s.Px(160)));
         var capturing = _capturing is { } c && c.Row == OverviewId;
-        if (GUILayout.Button(capturing ? "Press a key… (Esc cancels)" : _cfg.menuKey.ToString(), capturing ? s.Primary : s.Button, GUILayout.Width(s.Px(220))))
+        if (GUILayout.Button(capturing ? "Press keys… (Esc cancels)" : MenuKeys.Name(_cfg.menuKey, _cfg.menuMods), capturing ? s.Primary : s.Button, GUILayout.Width(s.Px(220))))
             _capturing = (OverviewId, nameof(CelestineSettings.menuKey));
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
 
-        GUILayout.Space(s.Px(8));
-        GUILayout.BeginHorizontal();
-        GUILayout.Label("Open on startup", s.Label, GUILayout.Width(s.Px(160)), GUILayout.Height(s.ControlH));
-        if (s.DrawSwitch(_cfg.openOnStart) != _cfg.openOnStart)
-        {
-            _cfg.openOnStart = !_cfg.openOnStart;
-            try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save open on startup", e); }
-        }
-        GUILayout.FlexibleSpace();
-        GUILayout.EndHorizontal();
+        SwitchRow(s, "Open on startup", _cfg.openOnStart, v => _cfg.openOnStart = v);
+        SwitchRow(s, "Loading screen", _cfg.loadingScreen, v => _cfg.loadingScreen = v);
 
         GUILayout.Space(s.Px(8));
         GUILayout.BeginHorizontal();
@@ -577,6 +633,21 @@ public sealed class MenuBehaviour : MonoBehaviour
                 _cfg.menuSize = size; // the next OnGUI rebuilds the styles at the new scale
                 try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the menu size", e); }
             }
+        }
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+    }
+
+    // A label and a switch for one of Celestine's own settings; a flip is saved at once.
+    void SwitchRow(MenuStyles s, string label, bool on, Action<bool> set)
+    {
+        GUILayout.Space(s.Px(8));
+        GUILayout.BeginHorizontal();
+        GUILayout.Label(label, s.Label, GUILayout.Width(s.Px(160)), GUILayout.Height(s.ControlH));
+        if (s.DrawSwitch(on) != on)
+        {
+            set(!on);
+            try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error($"menu: could not save {label.ToLowerInvariant()}", e); }
         }
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
@@ -720,6 +791,9 @@ public sealed class MenuBehaviour : MonoBehaviour
                 GUI.skin = skin; GUILayout.EndVertical();
                 if (layout) TookPageRecord(row.Id, page.Page.Last);
             }
+            // The frame a mod's page changes shape (a foldout opens) still follows the old plan, which hides the rest:
+            // the pane would come up short for that frame and IMGUI would clamp the scroll to the top.
+            if (PageSession.Current.Mismatch) GUILayout.Space(_paneH);
         }
     }
 
@@ -804,14 +878,15 @@ public sealed class MenuBehaviour : MonoBehaviour
         catch (Exception ex) { Fail(row, $"setting '{f.Name}'", ex); }
     }
 
-    void CaptureKey(KeyCode k)
+    void CaptureKey(KeyCode k, EventModifiers mods)
     {
         var (id, name) = _capturing!.Value;
         _capturing = null;
         if (id == OverviewId)
         {
             _cfg.menuKey = k;
-            _hint = $"Ctrl + {_cfg.menuKey} to toggle";
+            _cfg.menuMods = mods & (EventModifiers.Control | EventModifiers.Alt | EventModifiers.Shift | EventModifiers.Command);
+            _hint = $"{MenuKeys.Name(_cfg.menuKey, _cfg.menuMods)} to toggle";
             try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the menu key", e); }
             return;
         }

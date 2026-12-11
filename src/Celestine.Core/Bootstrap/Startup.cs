@@ -108,35 +108,80 @@ internal static class Startup
         try { StartupPatches.Install(acs, Log); } catch (Exception e) { Fail("patching scnSplash.Start", e); }
     }
 
-    // From the first scnSplash.Start. One store serves the mods and the menu.
+    /// <summary>One launch's load: what Begin found, filled by Each, closed by Finish.</summary>
+    internal sealed class LoadRun
+    {
+        internal IReadOnlyList<ModCandidate> Mods = Array.Empty<ModCandidate>();
+        internal IReadOnlyList<Planned> Plan = Array.Empty<Planned>();
+        internal string? GameVersion;
+        internal readonly LoadReport Report = new();
+        internal SettingsStore Store = null!;
+        internal Lazy<IForeignHost> Umm = null!, Ml = null!;
+        internal readonly List<LoadedMod> Native = new();
+        internal readonly List<IForeignMod> Foreign = new();
+    }
+
+    // From the first scnSplash.Start: the loading screen loads mods across frames, or (setting off, or no screen) all now.
     internal static void LoadMods()
     {
-        OwnMenuKeys.TrackLoads(); // before any mod loads, so Quartz.Bootstrap is seen loading Quartz
-        IReadOnlyList<ModCandidate> mods = Array.Empty<ModCandidate>();
-        IReadOnlyList<Planned> plan = Array.Empty<Planned>();
-        var loaded = new LoadResult(Array.Empty<LoadedMod>(), Array.Empty<IForeignMod>());
-        string? gameVersion = null;
-        var report = new LoadReport();
-        var store = new SettingsStore(_paths.SettingsDir, Log);
+        var run = Begin();
+        var screen = true;
+        try { screen = LoadingScreenOn(run.Store); } catch (Exception e) { Fail("reading the loading screen setting", e); }
+        if (screen && SplashGate.Installed)
+        {
+            try { ShowLoadingScreen(run); return; } catch (Exception e) { Fail("showing the loading screen", e); }
+        }
+        try { using var each = Each(run); while (each.MoveNext()) { } } catch (Exception e) { Fail("loading mods", e); }
+        Finish(run);
+    }
 
-        try { mods = Discovery.Scan(_paths, Log); } catch (Exception e) { Fail("discovery", e); }
-        try { plan = LoadOrder.Plan(mods); } catch (Exception e) { Fail("load order", e); }
-        try { gameVersion = GameVersion(); } catch (Exception e) { Fail("reading Application.version", e); }
+    // One store serves the mods and the menu.
+    internal static LoadRun Begin()
+    {
+        OwnMenuKeys.TrackLoads(); // before any mod loads, so Quartz.Bootstrap is seen loading Quartz
+        var r = new LoadRun { Store = new SettingsStore(_paths.SettingsDir, Log) };
+        try { r.Mods = Discovery.Scan(_paths, Log); } catch (Exception e) { Fail("discovery", e); }
+        try { r.Plan = LoadOrder.Plan(r.Mods); } catch (Exception e) { Fail("load order", e); }
+        try { r.GameVersion = GameVersion(); } catch (Exception e) { Fail("reading Application.version", e); }
         // One host per layer for the launch and every reload; each factory still runs at most once.
-        var umm = new Lazy<IForeignHost>(UmmHost);
-        var ml = new Lazy<IForeignHost>(MlHost);
-        // LoadAll runs Patching.Init (again; Hook ran it first) before it calls UmmHost or MlHost, so UMM and ML mods patch on the chosen backend.
-        try { loaded = NativeLoader.LoadAll(plan, _paths, gameVersion, report, Log, store, () => umm.Value, () => ml.Value); } catch (Exception e) { Fail("loading mods", e); }
-        try { report.WriteAtomically(_paths.ReportPath); } catch (Exception e) { Fail("writing " + _paths.ReportPath, e); }
-        try { Log.Info($"Loaded {loaded.Native.Count + loaded.Foreign.Count} of {mods.Count} mods; patching backend: {Patching.Backend}{SinceStart()}"); }
+        r.Umm = new Lazy<IForeignHost>(UmmHost);
+        r.Ml = new Lazy<IForeignHost>(MlHost);
+        return r;
+    }
+
+    // LoadEach runs Patching.Init (again; Hook ran it first) before it calls UmmHost or MlHost, so UMM and ML mods patch on the chosen backend.
+    internal static IEnumerator<ModOutcome> Each(LoadRun r) =>
+        NativeLoader.LoadEach(r.Plan, _paths, r.GameVersion, r.Report, Log, r.Store, () => r.Umm.Value, () => r.Ml.Value, r.Native, r.Foreign).GetEnumerator();
+
+    internal static void Finish(LoadRun r)
+    {
+        var loaded = new LoadResult(r.Native, r.Foreign);
+        try { r.Report.WriteAtomically(_paths.ReportPath); } catch (Exception e) { Fail("writing " + _paths.ReportPath, e); }
+        try { var g = GameStartupLog.Current; Log.Info($"game startup: {g.Count} steps, {g.Total.ToString("0.00", CultureInfo.InvariantCulture)} s"); }
+        catch (Exception e) { Fail("game startup log", e); }
+        try { Log.Info($"Loaded {loaded.Native.Count + loaded.Foreign.Count} of {r.Mods.Count} mods; patching backend: {Patching.Backend}{SinceStart()}"); }
         catch (Exception e) { Fail("summary log", e); }
         ModSession? session = null;
-        try { session = new ModSession(plan, loaded, report, _paths, gameVersion, Log, store, () => umm.Value, () => ml.Value); }
+        try { session = new ModSession(r.Plan, loaded, r.Report, _paths, r.GameVersion, Log, r.Store, () => r.Umm.Value, () => r.Ml.Value); }
         catch (Exception e) { Fail("starting the mod session", e); }
-        try { CreateMenu(session?.Rows ?? MenuModel.Build(loaded, report), store, gameVersion, session); } catch (Exception e) { Fail("creating the menu", e); }
+        try { CreateMenu(session?.Rows ?? MenuModel.Build(loaded, r.Report), r.Store, r.GameVersion, session); } catch (Exception e) { Fail("creating the menu", e); }
         // What is loaded at quit, after any reloads.
-        var mine = loaded;
-        try { SubscribeQuit(() => OnQuit(session?.Loaded ?? mine)); } catch (Exception e) { Fail("subscribing to quit", e); }
+        try { SubscribeQuit(() => OnQuit(session?.Loaded ?? loaded)); } catch (Exception e) { Fail("subscribing to quit", e); }
+    }
+
+    // CelestineSettings has Unity-typed fields: read in its own method, so a type that won't load fails here, not LoadMods.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static bool LoadingScreenOn(SettingsStore store) => store.LoadOrCreate<CelestineSettings>("celestine").loadingScreen;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void ShowLoadingScreen(LoadRun r)
+    {
+        var go = new GameObject(LoaderInfo.Name + " Loading");
+        UnityEngine.Object.DontDestroyOnLoad(go);
+        MenuStyles.LoadFonts(Path.Combine(_paths.LoaderDir, "Fonts"), Log);
+        // A screen that fails to start is taken down (its OnDestroy clears the hold and the input block); LoadMods then loads in one go.
+        try { go.AddComponent<LoadingScreen>().Run(r, Log); }
+        catch { UnityEngine.Object.Destroy(go); throw; }
     }
 
     static Action? _flushMenu;
@@ -207,6 +252,20 @@ internal static class StartupPatches
         // Timing marker only: Task 8 compares process start to the first scrController.Awake (level select).
         try { harmony.Patch(Method(acs, "scrController", "Awake"), postfix: new HarmonyMethod(typeof(StartupPatches), nameof(AwakePostfix))); }
         catch (Exception e) { log.Warn("startup: no scrController.Awake timing marker: " + e.Message); }
+        // ADOFAI's own startup steps, for the loading screen: they run (RuntimeInitializeOnLoadMethod) after this, before the splash.
+        foreach (var (name, post) in new[] { ("StartupLog", nameof(StartupLogPostfix)), ("StartupLogError", nameof(StartupErrorPostfix)) })
+        {
+            try { harmony.Patch(Method(acs, "ADOStartup", name), postfix: new HarmonyMethod(typeof(StartupPatches), post)); }
+            catch (Exception e) { log.Warn($"startup: ADOStartup.{name} not patched; the loading screen lists no game steps: " + e.Message); }
+        }
+        // The loading screen holds the splash's way to the menu until mods are loaded, and names where it goes.
+        try { harmony.Patch(Method(acs, "scnSplash", "GoToMenu"), prefix: new HarmonyMethod(typeof(StartupPatches), nameof(GoToMenuPrefix))); SplashGate.Installed = true; }
+        catch (Exception e) { log.Warn("startup: scnSplash.GoToMenu not patched; the splash is not held for loading: " + e.Message); }
+        foreach (var (name, pre) in new[] { ("GoToLevelSelect", nameof(LevelSelectPrefix)), ("GoToCalibration", nameof(CalibrationPrefix)) })
+        {
+            try { harmony.Patch(Method(acs, "ADOBase", name), prefix: new HarmonyMethod(typeof(StartupPatches), pre)); }
+            catch (Exception e) { log.Warn($"startup: ADOBase.{name} not patched: " + e.Message); }
+        }
         // Now, before game code is compiled, so no caller holds an inlined copy of an Input method.
         try { InputBlock.Install(harmony, acs, log); }
         catch (Exception e) { log.Warn("input block: not installed; the game still gets input while the menu is open: " + e.Message); }
@@ -218,8 +277,17 @@ internal static class StartupPatches
     static void SplashPostfix()
     {
         if (Interlocked.Exchange(ref _splash, 1) == 1) return;
+        GameStartupLog.Current.Close(); // ADOFAI's startup is over by the splash
         try { Startup.LoadMods(); } catch (Exception e) { Startup.Fail("loading", e); } // e.g. a Unity assembly that will not JIT
     }
+
+    static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+    static void StartupLogPostfix(object __0) { try { GameStartupLog.Current.Add(__0?.ToString() ?? "", Now, false); } catch { } }
+    static void StartupErrorPostfix(object __0) { try { GameStartupLog.Current.Add(__0?.ToString() ?? "", Now, true); } catch { } }
+
+    static bool GoToMenuPrefix(object __instance) => SplashGate.Prefix(__instance);
+    static void LevelSelectPrefix() => SplashGate.Target = Scene.LevelSelect;
+    static void CalibrationPrefix() => SplashGate.Target = Scene.Calibration;
 
     static void AwakePostfix()
     {

@@ -150,8 +150,8 @@ def png_rgba(data):
         rows.append(bytes(line)); prev = line
     return w, h, rows
 
-# The menu's copy: 96 pixels tall, enough for the header at the largest UI scale; drawn smaller with mipmaps.
-png = subprocess.run(['rsvg-convert', '-h', '96', '-'], input=open('docs/brand/celestine-mark.svg').read().encode(), capture_output=True, check=True).stdout
+# The menu's copy: 512 pixels tall, for the loading screen's mark at the largest UI scale (64 × 3); drawn smaller with mipmaps.
+png = subprocess.run(['rsvg-convert', '-h', '512', '-'], input=open('docs/brand/celestine-mark.svg').read().encode(), capture_output=True, check=True).stdout
 w, h, rows = png_rgba(png)
 open('src/Celestine.Core/Menu/wordmark.rgba.z', 'wb').write(struct.pack('<HH', w, h) + zlib.compress(b''.join(rows), 9)[2:-4])
 print(f'logo {w}x{h}')
