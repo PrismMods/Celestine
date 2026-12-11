@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Celestine;
+
+/// <summary>The menu's language: English, Korean (owner-checked) or Simplified Chinese (machine translated).</summary>
+public enum MenuLang { En, Ko, Zh }
+
+/// <summary>
+/// The menu's and the loading screen's text, keyed by the English. A key the table lacks shows as written, so a missed
+/// string reads English rather than failing. Log lines, loader error reasons and mods' own text are not translated.
+/// </summary>
+public static class MenuText
+{
+    public static MenuLang Current { get; set; }
+
+    public static string T(string en) =>
+        Current == MenuLang.En || !Table.TryGetValue(en, out var t) ? en : Current == MenuLang.Ko ? t.Ko : t.Zh;
+
+    public static string T(string en, params object[] args) => string.Format(CultureInfo.InvariantCulture, T(en), args);
+
+    /// <summary>The menu language for ADOFAI's own (a UnityEngine.SystemLanguage value): Korean, Chinese or English.</summary>
+    public static MenuLang FromGame(int systemLanguage) => systemLanguage switch
+    {
+        23 => MenuLang.Ko,     // Korean
+        40 or 6 => MenuLang.Zh, // ChineseSimplified, Chinese
+        _ => MenuLang.En,
+    };
+
+    /// <summary>The setting (0 the game's language, 1 English, 2 Korean, 3 Chinese) over the game's language, if read.</summary>
+    public static MenuLang Resolve(int setting, int? gameLanguage) => setting switch
+    {
+        1 => MenuLang.En,
+        2 => MenuLang.Ko,
+        3 => MenuLang.Zh,
+        _ => gameLanguage is { } g ? FromGame(g) : MenuLang.En,
+    };
+
+    /// <summary>ADOFAI's language (RDString.language), or null when it can't be read.</summary>
+    public static int? GameLanguage()
+    {
+        try { return Type.GetType("RDString, Assembly-CSharp")?.GetField("language")?.GetValue(null) is Enum e ? Convert.ToInt32(e) : null; }
+        catch { return null; }
+    }
+
+    public static readonly IReadOnlyDictionary<string, (string Ko, string Zh)> Table = new Dictionary<string, (string, string)>
+    {
+        // Menu
+        ["{0} to toggle"] = ("{0}(으)로 열고 닫기", "按 {0} 打开/关闭"),
+        ["No mods"] = ("모드 없음", "没有模组"),
+        ["{0} of {1} loaded"] = ("{1}개 중 {0}개 로드됨", "已加载 {0}/{1}"),
+        ["Close"] = ("닫기", "关闭"),
+        ["On"] = ("켬", "开"),
+        ["Off"] = ("끔", "关"),
+        ["Put mods in the game's Mods folder, each with a mod.json."] = ("게임의 Mods 폴더에 모드를 넣으세요. 모드마다 mod.json이 있어야 합니다.", "请将模组放入游戏的 Mods 文件夹，每个模组需附带 mod.json。"),
+        ["Off this session"] = ("이번 실행에서 꺼짐", "本次运行已关闭"),
+        ["Its settings had an error; see celestine/Logs/latest.log"] = ("설정에서 오류가 났습니다. celestine/Logs/latest.log를 확인하세요", "其设置出错；请查看 celestine/Logs/latest.log"),
+        ["Loaded"] = ("로드됨", "已加载"),
+        ["Failed"] = ("실패", "失败"),
+        ["Skipped"] = ("건너뜀", "已跳过"),
+        ["Unsupported"] = ("지원 안 됨", "不支持"),
+        ["Overview"] = ("개요", "概览"),
+        ["Needs attention"] = ("확인 필요", "需要处理"),
+        ["Every mod loaded."] = ("모든 모드가 로드되었습니다.", "所有模组均已加载。"),
+        ["Open Mods folder"] = ("Mods 폴더 열기", "打开 Mods 文件夹"),
+        ["Open log"] = ("로그 열기", "打开日志"),
+        ["Settings"] = ("설정", "设置"),
+        ["Menu key"] = ("메뉴 키", "菜单键"),
+        ["Press keys… (Esc cancels)"] = ("키를 누르세요… (Esc로 취소)", "请按键…（Esc 取消）"),
+        ["Press a key… (Esc cancels)"] = ("키를 누르세요… (Esc로 취소)", "请按键…（Esc 取消）"),
+        ["Open on startup"] = ("시작할 때 열기", "启动时打开"),
+        ["Loading screen"] = ("로딩 화면", "加载画面"),
+        ["Menu size"] = ("메뉴 크기", "菜单大小"),
+        ["Language"] = ("언어", "语言"),
+        ["Game language"] = ("게임 언어", "跟随游戏"),
+        ["Reload"] = ("다시 불러오기", "重新加载"),
+        ["Not loaded."] = ("로드되지 않았습니다.", "未加载。"),
+        ["Settings hidden after an error; see celestine/Logs/latest.log"] = ("오류로 설정을 숨겼습니다. celestine/Logs/latest.log를 확인하세요", "设置出错后已隐藏；请查看 celestine/Logs/latest.log"),
+        ["Opens its own menu with {0}."] = ("{0}(으)로 자체 메뉴를 엽니다.", "按 {0} 打开其自带菜单。"),
+        ["Open menu"] = ("메뉴 열기", "打开菜单"),
+        ["No settings here. If it has its own menu, open and close that menu with its shortcut; the shortcut then shows here."] =
+            ("여기에는 설정이 없습니다. 자체 메뉴가 있다면 단축키로 한 번 열었다 닫아 주세요. 그러면 단축키가 여기에 표시됩니다.", "此处没有设置。如果它有自带菜单，请用快捷键打开再关闭一次，快捷键随后会显示在这里。"),
+        ["The old copy stays in memory until the game quits."] = ("이전 버전은 게임을 끌 때까지 메모리에 남습니다.", "旧版本会留在内存中，直到游戏退出。"),
+        ["Also reloads: {0}"] = ("함께 다시 불러옴: {0}", "同时重新加载：{0}"),
+        ["unknown"] = ("알 수 없음", "未知"),
+        // Overview counts
+        ["{0} loaded"] = ("{0}개 로드됨", "{0} 个已加载"),
+        ["{0} off"] = ("{0}개 꺼짐", "{0} 个已关闭"),
+        ["{0} failed"] = ("{0}개 실패", "{0} 个失败"),
+        ["{0} skipped"] = ("{0}개 건너뜀", "{0} 个已跳过"),
+        ["{0} unsupported"] = ("{0}개 지원 안 됨", "{0} 个不支持"),
+        // Loading screen
+        ["Loading {0} · {1} of {2} mods"] = ("{0} 로드 중 · {2}개 중 {1}번째", "正在加载 {0} · 第 {1}/{2} 个模组"),
+        ["Preparing menu"] = ("메뉴 준비 중", "正在准备菜单"),
+        ["{0} mods loaded"] = ("모드 {0}개 로드됨", "已加载 {0} 个模组"),
+        ["{0} of {1} mods loaded"] = ("모드 {1}개 중 {0}개 로드됨", "已加载 {0}/{1} 个模组"),
+        ["Opening level select"] = ("레벨 선택 여는 중", "正在打开关卡选择"),
+        ["Opening calibration"] = ("보정 화면 여는 중", "正在打开校准"),
+        ["Starting ADOFAI"] = ("ADOFAI 시작 중", "正在启动 ADOFAI"),
+        ["beta branch \"{0}\""] = ("베타 브랜치 \"{0}\"", "测试分支 \"{0}\""),
+        ["continuing in {0} s · any key to continue now"] = ("{0}초 후 계속 · 아무 키나 누르면 바로 계속", "{0} 秒后继续 · 按任意键立即继续"),
+        ["hide"] = ("숨기기", "隐藏"),
+        ["details"] = ("자세히", "详情"),
+        ["GAME"] = ("게임", "游戏"),
+        ["Startup"] = ("시작", "启动"),
+        ["{0} steps · {1} s"] = ("{0}단계 · {1}초", "{0} 步 · {1} 秒"),
+        ["MODS · {0} OF {1}"] = ("모드 · {1}개 중 {0}개", "模组 · {0}/{1}"),
+        ["failed"] = ("실패", "失败"),
+        ["skipped"] = ("건너뜀", "已跳过"),
+    };
+}
