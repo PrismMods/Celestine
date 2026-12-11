@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <!-- Mods reference "MelonLoader" by simple name; namespaces, type names and signatures match MelonLoader 0.7.3. -->
+    <AssemblyName>MelonLoader</AssemblyName>
+    <RootNamespace>MelonLoader</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Celestine.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Core brings HarmonyX's 0Harmony, which ML mods are built against. -->
+    <PackageReference Include="Samboy063.Tomlet" Version="6.2.0" />
+    <ProjectReference Include="../Celestine.Core/Celestine.Core.csproj" Private="false" />
+    <!-- The game supplies it at runtime. -->
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManaged)UnityEngine.CoreModule.dll" Private="false" />
+  </ItemGroup>
+</Project>

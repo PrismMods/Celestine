@@ -6,6 +6,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Celestine.Tests" />
     <InternalsVisibleTo Include="UnityModManager" />
+    <InternalsVisibleTo Include="MelonLoader" />
   </ItemGroup>
   <ItemGroup>
     <!-- The game supplies it at runtime. -->

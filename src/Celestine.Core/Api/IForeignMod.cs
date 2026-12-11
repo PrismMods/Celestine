@@ -1,12 +1,19 @@
+using System.Collections.Generic;
+using System.Reflection;
+
 namespace Celestine;
 
-/// <summary>A mod run by another loader's layer (UMM): what the runner and the menu need from it.</summary>
+/// <summary>A mod run by another loader's layer (UMM, ML): what the runner and the menu need from it.</summary>
 public interface IForeignMod
 {
     string Id { get; }
     bool Enabled { get; }
     bool CanToggle { get; }
     bool HasGUI { get; }
+    /// <summary>The mod's own assembly; null when it never loaded.</summary>
+    Assembly? Assembly { get; }
+    /// <summary>Settings the menu draws for it (ML: its preference entries); empty for UMM, which draws its own.</summary>
+    IReadOnlyList<SettingField> Fields { get; }
     void SetEnabled(bool on);
     void OnGUI();
     void OnMenuShown();
@@ -16,8 +23,17 @@ public interface IForeignMod
     void Unload();
 }
 
-/// <summary>Loads UMM mods; implemented by CelestineHost in Celestine's UnityModManager.dll.</summary>
-public interface IUmmHost
+/// <summary>Loads one other loader's mods: CelestineHost in Celestine's UnityModManager.dll, MelonHost in its MelonLoader.dll.</summary>
+public interface IForeignHost
 {
     (ModState State, string? Error, IForeignMod? Mod) Load(ModCandidate mod, string? gameVersion);
+
+    /// <summary>Null when <paramref name="mod"/> can be reloaded, else why not.</summary>
+    string? WhyNotReloadable(IForeignMod mod);
+
+    /// <summary>
+    /// Saves the mod, calls its shutdown hook and drops everything the host relays for it (reload spec, steps 1-3,
+    /// patches aside). Never throws.
+    /// </summary>
+    void Teardown(IForeignMod mod);
 }

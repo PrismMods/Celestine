@@ -121,8 +121,8 @@ internal static class Startup
         try { mods = Discovery.Scan(_paths, Log); } catch (Exception e) { Fail("discovery", e); }
         try { plan = LoadOrder.Plan(mods); } catch (Exception e) { Fail("load order", e); }
         try { gameVersion = GameVersion(); } catch (Exception e) { Fail("reading Application.version", e); }
-        // LoadAll runs Patching.Init (again; Hook ran it first) before it calls UmmHost, so UMM mods patch on the chosen backend.
-        try { loaded = NativeLoader.LoadAll(plan, _paths, gameVersion, report, Log, store, UmmHost); } catch (Exception e) { Fail("loading mods", e); }
+        // LoadAll runs Patching.Init (again; Hook ran it first) before it calls UmmHost or MlHost, so UMM and ML mods patch on the chosen backend.
+        try { loaded = NativeLoader.LoadAll(plan, _paths, gameVersion, report, Log, store, UmmHost, MlHost); } catch (Exception e) { Fail("loading mods", e); }
         try { report.WriteAtomically(_paths.ReportPath); } catch (Exception e) { Fail("writing " + _paths.ReportPath, e); }
         try { Log.Info($"Loaded {loaded.Native.Count + loaded.Foreign.Count} of {mods.Count} mods; patching backend: {Patching.Backend}{SinceStart()}"); }
         catch (Exception e) { Fail("summary log", e); }
@@ -136,18 +136,27 @@ internal static class Startup
     static void OnQuit(LoadResult loaded)
     {
         // Mods whose menu section is open are saved by the flush (hide, then save); the rest here.
-        try { NativeLoader.SaveAll(loaded, Log); } catch (Exception e) { Fail("saving UMM mods on quit", e); }
+        try { NativeLoader.SaveAll(loaded, Log); } catch (Exception e) { Fail("saving UMM and ML mods on quit", e); }
         try { _flushMenu?.Invoke(); } catch (Exception e) { Fail("flushing settings on quit", e); }
         NativeLoader.UnloadAll(loaded, Log);
     }
 
     // At the first UMM mod only: a launch without one never loads UnityModManager.dll or 0Harmony_UMM.dll.
     // By reflection, since the facade references Core; LoadFrom matches what Resolve returns for "UnityModManager".
-    static IUmmHost UmmHost()
+    static IForeignHost UmmHost()
     {
         var asm = Assembly.LoadFrom(Path.Combine(_paths.LoaderDir, "UnityModManager.dll"));
         var log = Log is FileLog fl ? fl.For("UMM") : Log;
-        return (IUmmHost)Activator.CreateInstance(asm.GetType("Celestine.CelestineHost", true), _paths, log, true)!;
+        return (IForeignHost)Activator.CreateInstance(asm.GetType("Celestine.CelestineHost", true), _paths, log, true)!;
+    }
+
+    // At the first ML mod only: a launch without one never loads MelonLoader.dll or Tomlet.dll (Resolve finds Tomlet beside it).
+    // The host creates the ML runner, which relays Unity's callbacks.
+    static IForeignHost MlHost()
+    {
+        var asm = Assembly.LoadFrom(Path.Combine(_paths.LoaderDir, "MelonLoader.dll"));
+        var log = Log is FileLog fl ? fl.For("ML") : Log;
+        return (IForeignHost)Activator.CreateInstance(asm.GetType("Celestine.MelonHost", true), _paths, log, true)!;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

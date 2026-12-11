@@ -40,6 +40,9 @@ public class NativeLoaderTests
     {
         foreach (var m in _loaded) m.Context.Harmony.UnpatchSelf();
         _loaded.Clear();
+        foreach (var f in _result?.Foreign ?? Array.Empty<IForeignMod>())
+            if (f.Assembly != null) new Harmony(f.Assembly.FullName + ":" + f.Id).UnpatchSelf(); // a Melon's patch id
+        _result = null!;
         UnityModManagerNet.UnityModManager.modEntries.Clear();
         Directory.Delete(_root, true);
     }
@@ -55,10 +58,10 @@ public class NativeLoaderTests
             $$"""{"id":"{{id}}","version":"1.0.0","entry":{"assembly":"Fixtures.Mods.dll","type":"Fixtures.Mods.{{type}}"}{{extra}}}""");
     }
 
-    Dictionary<string, (ModState State, string? Error)> Run(string? gameVersion = "2.9.0", Func<IUmmHost>? umm = null)
+    Dictionary<string, (ModState State, string? Error)> Run(string? gameVersion = "2.9.0", Func<IForeignHost>? umm = null, Func<IForeignHost>? melon = null)
     {
         var plan = LoadOrder.Plan(Discovery.Scan(_paths, _log));
-        _result = NativeLoader.LoadAll(plan, _paths, gameVersion, _report, _log, umm: umm);
+        _result = NativeLoader.LoadAll(plan, _paths, gameVersion, _report, _log, umm: umm, melon: melon);
         _loaded.AddRange(_result.Native);
         var path = Path.Combine(_root, "r.json");
         _report.WriteAtomically(path);
@@ -152,7 +155,7 @@ public class NativeLoaderTests
         var r = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path))["mods"]!
             .ToDictionary(t => (string)t["id"]!, t => ((string)t["state"]!, (string?)t["error"]));
         Assert.That(r["umm"], Is.EqualTo(("unsupported", "the UMM layer is not available")));
-        Assert.That(r["mel"], Is.EqualTo(("unsupported", "needs the ML layer (phase 3)")));
+        Assert.That(r["mel"], Is.EqualTo(("unsupported", "the ML layer is not available")));
     }
 
     [Test]
@@ -197,6 +200,56 @@ public class NativeLoaderTests
         Assert.That(r["a"].State, Is.EqualTo(ModState.Failed));
         Assert.That(r["b"].Error, Does.Contain("no UnityModManager.dll"));
         Assert.That(r["native"].State, Is.EqualTo(ModState.Loaded));
+    }
+
+    // Fixtures.MelonMod in Mods/ under another MelonInfo name; a name ending in "Throws" fails OnInitializeMelon.
+    void MelonMod(string name)
+    {
+        using var asm = Mono.Cecil.AssemblyDefinition.ReadAssembly(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Fixtures", "Fixtures.MelonMod.dll"));
+        MelonFacadeTests.Rename(asm, name);
+        asm.Write(Path.Combine(_paths.ModsDir, name + ".dll"));
+    }
+
+    [Test]
+    public void Melon_NoMelons_FactoryNeverCalled()
+    {
+        NativeMod("good", "Good");
+        var calls = 0;
+        var r = Run(melon: () => { calls++; throw new InvalidOperationException("must not start"); });
+        Assert.That(r["good"].State, Is.EqualTo(ModState.Loaded));
+        Assert.That(calls, Is.Zero);
+    }
+
+    [Test]
+    public void Melon_InitFails_OthersLoad_DependentsSkipped()
+    {
+        MelonMod("BadMelonThrows");
+        MelonMod("GoodMelon");
+        NativeMod("dep", "Plain", ",\"requires\":{\"BadMelonThrows\":\"*\"}");
+        NativeMod("native", "Plain", ",\"requires\":{\"GoodMelon\":\"*\"}");
+        var calls = 0;
+        var r = Run(melon: () => { calls++; return new MelonHost(_paths, _log); });
+
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(r["BadMelonThrows"].State, Is.EqualTo(ModState.Failed));
+        Assert.That(r["BadMelonThrows"].Error, Does.Contain("fixture init failed"));
+        Assert.That(r["dep"], Is.EqualTo((ModState.Skipped, "needs BadMelonThrows, which failed")));
+        Assert.That(r["GoodMelon"].State, Is.EqualTo(ModState.Loaded));
+        Assert.That(r["native"].State, Is.EqualTo(ModState.Loaded));
+        Assert.That(_result.Foreign.Select(f => f.Id), Is.EqualTo(new[] { "GoodMelon" }));
+        Assert.That(_result.Foreign.Single().CanToggle, Is.False);
+    }
+
+    [Test]
+    public void Melon_HostFails_MelonsFail_FactoryCalledOnce()
+    {
+        MelonMod("A");
+        MelonMod("B");
+        var calls = 0;
+        var r = Run(melon: () => { calls++; throw new FileNotFoundException("no MelonLoader.dll"); });
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(r["A"].State, Is.EqualTo(ModState.Failed));
+        Assert.That(r["B"].Error, Does.Contain("ML layer: ").And.Contain("no MelonLoader.dll"));
     }
 
     [Test]

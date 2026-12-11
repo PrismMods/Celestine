@@ -442,7 +442,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         }
 
         if (_errors.Hidden.Contains(row.Id)) { GUILayout.Label("Settings hidden after an error; see celestine/Logs/latest.log", s.Error); return; }
-        var obj = row.Mod?.Context.SettingsObject;
+        var obj = SettingsTarget(row);
         var hasFields = obj != null && row.Fields.Count > 0;
         if (!hasFields && !row.HasCustomSection) { GUILayout.Label("This mod has no settings.", s.Note); return; }
         GUILayout.Space(s.Px(14));
@@ -524,6 +524,9 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (changed && _cfg.debugPageRecord) _log.Info($"page-record {rowId}\n{PageRecord.Format(record)}");
     }
 
+    // A foreign mod's fields read and write through their own accessors (ML preferences), so any target does; its saves come with OnMenuHidden.
+    static object? SettingsTarget(MenuRow row) => row.Foreign ?? row.Mod?.Context.SettingsObject;
+
     void Apply(MenuRow row, object obj, SettingField f, object? value)
     {
         try { f.Set(obj, value); _dirty.Add(row.Id); }
@@ -542,7 +545,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             return;
         }
         var row = _rows.FirstOrDefault(r => r.Id == id);
-        var obj = row?.Mod?.Context.SettingsObject;
+        var obj = row == null ? null : SettingsTarget(row);
         var f = row?.Fields.FirstOrDefault(x => x.Name == name);
         if (row != null && obj != null && f != null) { Apply(row, obj, f, k); FlushDirty(); }
     }

@@ -219,7 +219,7 @@ public static class ModAssemblies
 
     // The loader's and the game's own assemblies: a copy in a mod folder must never become a second identity.
     static bool IsCore(string n)
-        => n is "0Harmony" or "0Harmony_UMM" or "UnityModManager" or "mscorlib" or "netstandard" or "Celestine.Core"
+        => n is "0Harmony" or "0Harmony_UMM" or "UnityModManager" or "MelonLoader" or "Tomlet" or "mscorlib" or "netstandard" or "Celestine.Core"
            || n.StartsWith("System", StringComparison.Ordinal) || n.StartsWith("UnityEngine", StringComparison.Ordinal)
            || n.StartsWith("Unity.", StringComparison.Ordinal) || n.StartsWith("Assembly-CSharp", StringComparison.Ordinal)
            || n.StartsWith("Mono.", StringComparison.Ordinal) || n.StartsWith("Microsoft.", StringComparison.Ordinal)

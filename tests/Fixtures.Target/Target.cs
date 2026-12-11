@@ -32,3 +32,9 @@ public class UmmCtorTarget
 {
     [MethodImpl(MethodImplOptions.NoInlining)] public UmmCtorTarget() { }
 }
+
+/// <summary>Patched by Fixtures.MelonMod through MelonLoader's auto-PatchAll.</summary>
+public static class MelonTargets
+{
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string Value() => "base";
+}

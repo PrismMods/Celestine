@@ -30,7 +30,8 @@ listed here. Full licence texts follow the list.
 - **Iced** 1.21.0 (as MonoMod.Iced, inside `0Harmony_UMM.dll`), MIT, https://github.com/icedland/iced: x86 instruction decoding for MonoMod.Core.
 - **Mono.Cecil** 0.11.4 (shipped) and 0.11.6 (inside `0Harmony_UMM.dll`), MIT, Copyright (c) 2008 - 2015 Jb Evain, Copyright (c) 2008 - 2011 Novell, Inc., https://github.com/jbevain/cecil: assembly reading and writing. Includes Mono's `Mono.CompilerServices.SymbolWriter` (Mdb) under the same licence.
 - **Microsoft.Cci.Pdb** (inside Mono.Cecil.Pdb: the shipped `Mono.Cecil.Pdb.dll` and the copy inside `0Harmony_UMM.dll`), MS-PL, Microsoft Corporation: PDB reading.
-- **MelonLoader**, Apache-2.0, https://github.com/LavaGang/MelonLoader: source of the macOS arm64 JIT-write approach (wrap MonoMod's `DetourNativeARMPlatform`, write MAP_JIT code under `pthread_jit_write_protect_np`, then `sys_icache_invalidate`). `Arm64JitPlatform.cs` and `native/celestine_jit.c` reimplement it; no MelonLoader code is copied.
+- **MelonLoader**, Apache-2.0, https://github.com/LavaGang/MelonLoader: source of the macOS arm64 JIT-write approach (wrap MonoMod's `DetourNativeARMPlatform`, write MAP_JIT code under `pthread_jit_write_protect_np`, then `sys_icache_invalidate`). `Arm64JitPlatform.cs` and `native/celestine_jit.c` reimplement it; no MelonLoader code is copied. Celestine's `MelonLoader.dll` (`src/MelonLoader`) reimplements the part of MelonLoader 0.7.3's public API that ML mods call, with the same namespaces, type and member names and signatures so those mods bind to it, and starts each mod in the order MelonLoader does; the implementations are Celestine's own and no MelonLoader code is copied.
+- **Tomlet** (Samboy063.Tomlet) 6.2.0, MIT, Sam Byass, https://github.com/SamboyCoding/Tomlet: reads and writes `UserData/MelonPreferences.cfg` for `MelonLoader.dll`, the TOML library MelonLoader 0.7.3 uses. Loaded only when an ML mod is installed.
 - **Unity Doorstop** 4.6.0, LGPL-2.1, NeighTools, https://github.com/NeighTools/UnityDoorstop (source for this release: https://github.com/NeighTools/UnityDoorstop/tree/v4.6.0): injects Celestine into the game. `libdoorstop.dylib` is shipped unmodified from `doorstop_macos_release_4.6.0.zip` (sha256 `8282e8ec37abc81bbf736d12c315fdb78b0418654fb57be9e40858649953ccb7`); the license text is in `DOORSTOP-LICENSE` next to this file. `run.sh` is that release's `universal/run.sh`, changed for Celestine (bash, Celestine's target assembly, a relative `%command%` resolved against the caller's folder, an absolute `DYLD_INSERT_LIBRARIES` path; marked `celestine:` in the script). The Linux and Windows packs ship that release's `libdoorstop.so` and `winhttp.dll` unmodified, under the same licence.
 - **UMMBridge** (fork by the project owner), MIT, Copyright (c) 2026 HitMargin: the Cecil rewrite of UMM mod assemblies, the `Assembly.LoadFrom` interception and the mod-folder assembly resolver in `src/Celestine.Core/Loading/ModAssemblies.cs` are ported from its `AssemblyInterceptor`; the patch routing, registry mirroring, native detour hooks and JALib claims in `src/Celestine.Core/Umm/UmmBridge.cs` from its `Bridge` and `AssemblyInterceptor.ClaimJALibPatchTargets`; and `src/Celestine.Core/Umm/TranspilerBridge.cs` from its `TranspilerBridge`.
 - **Harmony** (Lib.Harmony) 2.4.3, MIT, Copyright (c) 2017 Andreas Pardeike, https://github.com/pardeike/Harmony: the Harmony that UnityModManager mods are built against. Shipped renamed and modified as `0Harmony_UMM.dll`, made at build time by `tools/HarmonyUmm` from the NuGet package's `lib/net48/0Harmony.dll`: assembly name changed to `0Harmony_UMM`, and the bodies of `PatchTools.DetourMethod` and `AccessTools.Identifiable`, the start of `PatchFunctions.UpdateWrapper` and the start of `HarmonySharedState.UpdatePatchInfo` changed to call `Celestine.UmmBridge`; the rest is unmodified. That build step is ported from UMMBridge's `AssemblyInterceptor` (above).
@@ -201,6 +202,32 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+### Tomlet
+
+```
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+_Copyright line not available offline; copy it from https://github.com/SamboyCoding/Tomlet/blob/master/LICENSE._
 
 ### JetBrains.Annotations
 

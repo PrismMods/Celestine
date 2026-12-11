@@ -16,22 +16,23 @@ public sealed class MenuRow
     /// <summary>Loaded and the mod allows a session on/off toggle.</summary>
     // A UMM mod's are read live, as UMM does per draw: JALib sets OnToggle/OnGUI after its entry method returns.
     public bool CanToggleNow => Foreign != null ? State == ModState.Loaded && Foreign.CanToggle : _canToggle;
-    public IReadOnlyList<SettingField> Fields { get; }
+    /// <summary>A native mod's settings fields; a foreign mod's own (ML preference entries), read live as it may add more.</summary>
+    public IReadOnlyList<SettingField> Fields => Foreign?.Fields ?? _fields;
     public bool HasCustomSection => Foreign?.HasGUI ?? _custom;
     readonly bool _canToggle, _custom;
+    readonly IReadOnlyList<SettingField> _fields = Array.Empty<SettingField>();
     /// <summary>Null unless the mod loaded.</summary>
     public LoadedMod? Mod { get; }
-    /// <summary>Null unless a UMM mod loaded.</summary>
+    /// <summary>Null unless a UMM or ML mod loaded.</summary>
     public IForeignMod? Foreign { get; }
 
     internal MenuRow(string id, string name, string version, ModState state, string? error, LoadedMod? mod, IForeignMod? foreign = null)
     {
         Id = id; Name = name; Version = version; State = state; Error = error; Mod = mod; Foreign = foreign;
-        Fields = Array.Empty<SettingField>();
         // UMM: the switch only with OnToggle (spec §6), the custom section is its OnGUI.
         if (foreign != null || mod == null) return;
         _canToggle = state == ModState.Loaded && mod.Instance.CanToggle;
-        if (mod.Context.SettingsObject is { } o) Fields = SettingsModel.Of(o.GetType());
+        if (mod.Context.SettingsObject is { } o) _fields = SettingsModel.Of(o.GetType());
         _custom = mod.Instance.GetType().GetMethod("OnCustomGUI", Type.EmptyTypes)!.DeclaringType != typeof(Mod);
     }
 

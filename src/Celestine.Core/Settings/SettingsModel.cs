@@ -22,7 +22,20 @@ public sealed class SettingField
     public int MaxLength { get; }
     /// <summary>Enum names for a Dropdown; empty otherwise.</summary>
     public IReadOnlyList<string> Options { get; }
-    readonly MemberInfo _member;
+    readonly MemberInfo? _member;
+    readonly Func<object?>? _get;
+    readonly Action<object?>? _set;
+
+    /// <summary>A field backed by accessors rather than a member (ML preferences); <see cref="Get"/> and <see cref="Set"/> then ignore their target.</summary>
+    public SettingField(string name, string label, SettingKind kind, Type type, Func<object?> get, Action<object?> set, float min = 0, float max = 0, float step = 0)
+    {
+        Name = name; Label = label; Kind = kind; ValueType = type;
+        Min = min; Max = max; Step = step;
+        // Text has no limit of its own here, but Normalize cuts to MaxLength.
+        MaxLength = kind == SettingKind.Text ? 4096 : 0;
+        Options = kind == SettingKind.Dropdown ? Enum.GetNames(type) : Array.Empty<string>();
+        _get = get; _set = set;
+    }
 
     internal SettingField(MemberInfo member, SettingAttribute a, Type valueType)
     {
@@ -45,14 +58,15 @@ public sealed class SettingField
         }
     }
 
-    public object? Get(object target) => _member is FieldInfo f ? f.GetValue(target) : ((PropertyInfo)_member).GetValue(target);
+    public object? Get(object target) => _get != null ? _get() : _member is FieldInfo f ? f.GetValue(target) : ((PropertyInfo)_member!).GetValue(target);
 
     /// <summary>Sets the member after <see cref="Normalize"/>, so UI controls can pass what they produce (e.g. a float for an int slider).</summary>
     public void Set(object target, object? value)
     {
         value = Normalize(value);
-        if (_member is FieldInfo f) f.SetValue(target, value);
-        else ((PropertyInfo)_member).SetValue(target, value);
+        if (_set != null) _set(value);
+        else if (_member is FieldInfo f) f.SetValue(target, value);
+        else ((PropertyInfo)_member!).SetValue(target, value);
     }
 
     /// <summary>Coerces a raw value to this field's type and limits (clamp, snap, truncate). Throws ArgumentException if it cannot.</summary>

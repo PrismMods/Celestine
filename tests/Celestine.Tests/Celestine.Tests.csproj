@@ -13,6 +13,7 @@
     <Reference Include="UnityEngine.IMGUIModule" HintPath="$(GameManaged)UnityEngine.IMGUIModule.dll" Private="true" />
     <PackageReference Include="Mono.Cecil" Version="0.11.4" />
     <!-- HarmonyX 2.10.2 alone resolves MonoMod.RuntimeDetour 22.3.23.4; pin 22.7.31.1 like Core. -->
+    <PackageReference Include="Samboy063.Tomlet" Version="6.2.0" />
     <PackageReference Include="HarmonyX" Version="2.10.2" />
     <PackageReference Include="MonoMod.RuntimeDetour" Version="22.7.31.1" />
   </ItemGroup>
@@ -23,6 +24,11 @@
     <!-- Celestine's facade, never the game's UnityModManager.dll (Fixtures.UmmMod compiles against that one, Private=false). -->
     <ProjectReference Include="../../src/UnityModManager/UnityModManager.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <Reference Include="UnityModManager" HintPath="../../src/UnityModManager/bin/$(Configuration)/netstandard2.1/UnityModManager.dll" />
+    <!-- Celestine's facade, never the game's MelonLoader.dll (Fixtures.MelonMod compiles against that one, Private=false). -->
+    <ProjectReference Include="../../src/MelonLoader/MelonLoader.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+    <Reference Include="MelonLoader" HintPath="../../src/MelonLoader/bin/$(Configuration)/netstandard2.1/MelonLoader.dll" />
+    <ProjectReference Include="../Fixtures.MelonMod/Fixtures.MelonMod.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+    <None Include="../Fixtures.MelonMod/bin/$(Configuration)/net472/Fixtures.MelonMod.dll" Link="Fixtures/Fixtures.MelonMod.dll" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Fixtures.Melon/Fixtures.Melon.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <None Include="../Fixtures.Melon/bin/$(Configuration)/netstandard2.1/Fixtures.Melon.dll" Link="Fixtures/Fixtures.Melon.dll" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Fixtures.Target/Fixtures.Target.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />

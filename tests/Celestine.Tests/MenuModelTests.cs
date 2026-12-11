@@ -159,6 +159,8 @@ public class MenuModelTests
         public bool Enabled => true;
         public bool CanToggle { get; set; }
         public bool HasGUI { get; set; }
+        public System.Reflection.Assembly? Assembly => null;
+        public System.Collections.Generic.IReadOnlyList<SettingField> Fields => Array.Empty<SettingField>();
         public void SetEnabled(bool on) { }
         public void OnGUI() { }
         public void OnMenuShown() { }
@@ -182,6 +184,36 @@ public class MenuModelTests
         Assert.That(rows.Select(x => x.HasCustomSection), Is.EqualTo(new[] { true, false, false }));
         Assert.That(rows.Select(x => x.Foreign?.Id), Is.EqualTo(new[] { "plain", "tog", null }));
         Assert.That(rows.All(x => x.Mod == null));
+    }
+
+    // An ML mod: no switch (spec §6), no custom section, its preference entries as the row's fields.
+    [Test]
+    public void MenuRow_Melon_HasNoSwitch_ShowsPreferenceFields()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "menu-melon " + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(root, "Mods", "Fixtures.MelonMod.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.Copy(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "Fixtures.MelonMod.dll"), path);
+        var cand = MelonInfoReader.Read(path)!;
+        var mod = new MelonHost(new GamePaths(root), new ListLog()).Load(cand, null).Mod!;
+        try
+        {
+            var r = new LoadReport();
+            r.Add(cand, ModState.Loaded, null);
+            var row = MenuModel.Build(new LoadResult(Array.Empty<LoadedMod>(), new[] { mod }), r).Single();
+
+            Assert.That(row.Foreign, Is.SameAs(mod));
+            Assert.That(row.CanToggleNow, Is.False);
+            Assert.That(row.HasCustomSection, Is.False);
+            Assert.That(row.Fields.Select(f => (f.Label, f.Kind)), Is.EqualTo(new[] { ("Show", SettingKind.Toggle) }));
+            row.Fields[0].Set(row.Foreign!, false);
+            Assert.That(row.Fields[0].Get(row.Foreign!), Is.False);
+        }
+        finally
+        {
+            new HarmonyLib.Harmony(mod.Assembly!.FullName + ":" + mod.Id).UnpatchSelf();
+            Directory.Delete(root, true);
+        }
     }
 
     // JALib sets OnToggle/OnGUI after its entry method returns (Task.Run / MainThread.Run): the row reads them live.

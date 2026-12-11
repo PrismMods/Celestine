@@ -10,7 +10,7 @@ namespace Celestine;
 /// Runs UMM mods on Celestine: builds each mod's ModEntry from its Info.json, checks its versions, and calls
 /// <see cref="ModEntry.Load"/>. Needs Patching.Init to have run first (Startup does it) for mods that patch.
 /// </summary>
-public sealed class CelestineHost : IUmmHost
+public sealed class CelestineHost : IForeignHost
 {
     readonly ILog _log;
     readonly string? _broken; // set when the UMM layer cannot run: every UMM mod fails with this line
@@ -74,6 +74,11 @@ public sealed class CelestineHost : IUmmHost
         return entry.Load() ? (ModState.Loaded, null, new ForeignEntry(entry)) : (ModState.Failed, entry.LoadError, null);
     }
 
+    // Task 8 adds UMM's rule.
+    public string? WhyNotReloadable(IForeignMod mod) => "not yet";
+
+    public void Teardown(IForeignMod mod) => throw new NotSupportedException("UMM reload is not implemented yet");
+
     sealed class ForeignEntry : IForeignMod
     {
         readonly ModEntry _e;
@@ -83,6 +88,8 @@ public sealed class CelestineHost : IUmmHost
         public bool Enabled => _e.Active;
         public bool CanToggle => _e.Toggleable;
         public bool HasGUI => _e.OnGUI != null;
+        public System.Reflection.Assembly? Assembly => _e.Assembly;
+        public System.Collections.Generic.IReadOnlyList<SettingField> Fields => Array.Empty<SettingField>();
 
         // Active stays on for a mod without OnToggle; Enabled (what the player wants, UMM's flag) follows the switch.
         // An OnToggle that refuses leaves both as they were.

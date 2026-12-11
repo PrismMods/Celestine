@@ -3,6 +3,7 @@
     <LangVersion>12</LangVersion>
     <Nullable>enable</Nullable>
     <GameManaged Condition="'$(GameManaged)' == ''">/Users/preluminance/Library/Application Support/Steam/steamapps/common/A Dance of Fire and Ice/ADanceOfFireAndIce.app/Contents/Resources/Data/Managed/</GameManaged>
+    <GameRoot Condition="'$(GameRoot)' == ''">$(GameManaged)../../../../../</GameRoot>
     <UmmDll Condition="'$(UmmDll)' == ''">$(GameManaged)../../../../../UnityModManager/UnityModManager.dll</UmmDll>
   </PropertyGroup>
 </Project>
