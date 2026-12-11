@@ -345,6 +345,7 @@ internal sealed class LoadingScreen : MonoBehaviour
                 {
                     ModState.Loaded => (MenuDot.Ok, $"{o.Seconds.ToString("0.00", CultureInfo.InvariantCulture)} s"),
                     ModState.Failed => (MenuDot.Failed, MenuText.T("failed")),
+                    ModState.Off => (MenuDot.Off, MenuText.T("off")),
                     _ => (MenuDot.Attention, MenuText.T("skipped")),
                 };
                 Row(d, name, version, right, _rowDim);

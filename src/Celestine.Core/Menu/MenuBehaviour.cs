@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Celestine;
 
@@ -84,6 +85,11 @@ public sealed class MenuBehaviour : MonoBehaviour
     ModSession? _session; // null in tests and when the session failed to start: no Reload buttons
     readonly Dictionary<string, ReloadState?> _reload = new(); // per mod the pane drew, until the next reload
     string? _reloadPending; // the mod whose Reload was clicked; reloaded at the next Layout event
+    (string Id, bool On)? _switchPending; // the mod whose switch was flipped; switched at the next Layout event
+    (string Id, string? Line)? _also; // the selected mod's "Also turns off/on" line
+    int _restarts; // how many switches wait for the restart, as of the last Refresh
+    bool _restartPress, _restartCancel, _restartAsk; // Restart or Cancel clicked (acted on at the next Layout); the level editor's question up
+    string? _restartError;
     readonly Dictionary<SettingField, string[]> _options = new();
     readonly Dictionary<SettingField, GUIContent> _labels = new();
     readonly Dictionary<SettingField, (string Text, Color For)> _hex = new(); // a Color field's hex text, and the value it was last in step with
@@ -132,13 +138,16 @@ public sealed class MenuBehaviour : MonoBehaviour
         Refresh();
     }
 
-    // What the header and overview show from the rows' states; again after a reload changes them.
+    // What the header, the overview and the restart bar show from the rows' states; again after a reload or switch changes them.
     void Refresh()
     {
-        _attention = _rows.Where(r => r.State != ModState.Loaded).ToArray();
-        var loaded = _rows.Count(r => r.State == ModState.Loaded);
+        // A mod switched off needs nothing from the player, and one off through its own toggle is not counted as loaded.
+        _attention = _rows.Where(r => r.State != ModState.Loaded && !r.Off).ToArray();
+        var loaded = _rows.Count(r => r.State == ModState.Loaded && !r.Off);
         _summary = _rows.Count == 0 ? MenuText.T("No mods") : MenuText.T("{0} of {1} loaded", loaded, _rows.Count);
         _countsOff = -1;
+        _restarts = _session?.NeedsRestart.Count ?? 0;
+        _also = null; // what a switch takes along may have changed
     }
 
     /// <summary>
@@ -153,8 +162,25 @@ public sealed class MenuBehaviour : MonoBehaviour
         ReloadOutcome outcome;
         try { outcome = _session!.Reload(id); }
         catch (Exception e) { _log.Error($"menu: reloading {id} failed", e); return; }
-        _reload.Clear(); // dependents' answers may have changed too
-        var ids = new HashSet<string>(outcome.Mods.Select(m => m.Id), StringComparer.OrdinalIgnoreCase);
+        Changed(new HashSet<string>(outcome.Mods.Select(m => m.Id), StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The switch flipped last frame, at a Layout event as Reload is: switching live unloads or starts mods, replacing their rows.</summary>
+    void RunSwitch()
+    {
+        var (id, on) = _switchPending!.Value;
+        _switchPending = null;
+        FlushDirty();
+        var before = _rows.ToArray();
+        try { _session!.Switch(id, on); }
+        catch (Exception e) { _log.Error($"menu: switching {id} {(on ? "on" : "off")} failed", e); }
+        Changed(new HashSet<string>(before.Where((r, i) => !ReferenceEquals(r, _rows[i])).Select(r => r.Id), StringComparer.OrdinalIgnoreCase));
+    }
+
+    // After a reload or switch replaced the rows of <ids>: what was kept for their old copies goes.
+    void Changed(ISet<string> ids)
+    {
+        _reload.Clear(); // other mods' answers may have changed too
         foreach (var r in ids)
         {
             _pages.Remove(r); // its Draw is the old row's: it would keep drawing the old copy's GUI
@@ -166,6 +192,24 @@ public sealed class MenuBehaviour : MonoBehaviour
         Refresh();
     }
 
+    /// <summary>
+    /// Restart or Cancel clicked last frame. In the level editor the first Restart asks, since quitting skips the
+    /// editor's own unsaved-level prompt. Restart saves pending edits; the quit path saves the rest.
+    /// </summary>
+    void RunRestart()
+    {
+        var press = _restartPress;
+        _restartPress = _restartCancel = false;
+        if (!press) { _restartAsk = false; return; }
+        if (!_restartAsk && SceneManager.GetActiveScene().name == "scnEditor") { _restartAsk = true; return; }
+        _restartAsk = false;
+        FlushDirty();
+        try { _restartError = Relaunch.Restart(_paths!); }
+        catch (Exception e) { _restartError = e.Message; }
+        if (_restartError != null) _log.Error("menu: couldn't restart: " + _restartError);
+        else _log.Info("menu: restarting for " + string.Join(", ", _session!.NeedsRestart));
+    }
+
     // ---- frame ----
     void OnGUI()
     {
@@ -174,6 +218,8 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (type == EventType.Layout)
         {
             if (_reloadPending != null) RunReload();
+            if (_switchPending != null) RunSwitch();
+            if (_restartPress || _restartCancel) RunRestart();
             _errors.AtLayout();
         }
 
@@ -253,6 +299,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         InputBlock.On = _visible;
         if (!_visible) { FlushDirty(); _hidePending = true; return; } // mods' pages still draw while it slides out: hidden after
         _relang = true; // the game's language may have changed while it was closed
+        _also = null;
         if (_hidePending) _hidePending = false; // reopened mid-slide: never hidden, so not shown again
         else MenuModel.Notify(_rows, true, (row, ex) => Fail(row, "OnShowGUI", ex));
     }
@@ -429,6 +476,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             {
                 DrawHeader(s);
                 if (Event.current.type == EventType.Repaint) _barH = GUILayoutUtility.GetLastRect().yMax;
+                DrawRestart(s);
                 GUILayout.BeginHorizontal(GUILayout.ExpandHeight(true));
                 try
                 {
@@ -543,6 +591,22 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.EndHorizontal();
     }
 
+    // Above the list while switches wait for the restart. Its text and lines change only at a Layout event (Refresh, RunRestart).
+    void DrawRestart(MenuStyles s)
+    {
+        if (_restarts == 0 || _paths == null) return;
+        GUILayout.BeginVertical(s.Foot);
+        GUILayout.BeginHorizontal();
+        GUILayout.Label(_restartAsk ? MenuText.T("Restart the game? Unsaved level changes are lost.")
+            : MenuText.T(_restarts == 1 ? "{0} change needs a restart" : "{0} changes need a restart", _restarts), s.Label, GUILayout.ExpandWidth(false));
+        if (GUILayout.Button(MenuText.T("Restart"), s.Primary, GUILayout.ExpandWidth(false))) _restartPress = true;
+        if (_restartAsk && GUILayout.Button(MenuText.T("Cancel"), s.Button, GUILayout.ExpandWidth(false))) _restartCancel = true;
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+        if (_restartError != null) GUILayout.Label(MenuText.T("Couldn't restart: {0}. Restart the game yourself.", _restartError), s.Error);
+        GUILayout.EndVertical();
+    }
+
     // ---- the list: one row per mod (name and status); a click opens its pane, whose header has its switch ----
     void DrawRow(MenuStyles s, MenuRow row)
     {
@@ -577,7 +641,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     (MenuDot Dot, string Tip) Dot(MenuRow row)
     {
         var dot = MenuModel.DotOf(row.State, row.Off, row.Error, _errors.Count(row.Id));
-        return (dot, row.Off ? MenuText.T("Off this session") : dot == MenuDot.Attention && _errors.Count(row.Id) > 0 ? MenuText.T("Its settings had an error; see celestine/Logs/latest.log")
+        return (dot, row.Off ? MenuText.T("Off") : dot == MenuDot.Attention && _errors.Count(row.Id) > 0 ? MenuText.T("Its settings had an error; see celestine/Logs/latest.log")
             : FirstLine(row.Error) ?? MenuText.T(StateNames[(int)row.State]));
     }
 
@@ -761,20 +825,27 @@ public sealed class MenuBehaviour : MonoBehaviour
             GUI.enabled = was;
         }
         GUILayout.FlexibleSpace();
-        // The mod's session on/off switch, as on FINAL's Installed tab; on the mod's top page only.
-        if (row.CanToggleNow && !deep)
+        // The mod's on/off switch, as on FINAL's Installed tab; on the mod's top page only. With the session every mod has
+        // one and it lasts (the off list); without, a loaded mod's own toggle, for this session.
+        if (!deep && (_session != null || row.CanToggleNow))
         {
-            var on = s.DrawSwitch(!off);
-            if (on == off)
+            var on = _session?.IsOn(row.Id) ?? !off;
+            if (s.DrawSwitch(on) != on)
             {
-                try { row.SetEnabled(on); }
-                catch (Exception ex) { Fail(row, "enable/disable", ex); }
+                if (_session != null) _switchPending = (row.Id, !on);
+                else
+                {
+                    try { row.SetEnabled(!on); }
+                    catch (Exception ex) { Fail(row, "enable/disable", ex); }
+                    Refresh();
+                }
             }
         }
         else GUILayout.Space(0); // CanToggleNow and the path are read live: the same control count in every pass
         // Green says nothing next to the switch; yellow and red do (the list shows every dot).
         if (MenuModel.DotOf(row.State, row.Off, row.Error, 0) is not (MenuDot.Ok or MenuDot.Off)) DrawDot(s, row, s.ControlH);
         GUILayout.EndHorizontal();
+        if (AlsoLine(row) is { } also) GUILayout.Label(also, s.Note);
         if (reload != null)
         {
             if ((reload.Reason ?? reload.AlsoReloads) is { } line) GUILayout.Label(line, reload.Enabled ? s.Note : s.Error);
@@ -795,6 +866,27 @@ public sealed class MenuBehaviour : MonoBehaviour
             _reload[row.Id] = st;
         }
         return st;
+    }
+
+    // What flipping the switch also turns off or on. Cached for the selected mod, as Preview may read a DLL with Cecil or
+    // start the UMM layer; cleared at a Layout event (Refresh) or between frames (opening), so a frame's passes match.
+    // Not during the warm-up.
+    string? AlsoLine(MenuRow row)
+    {
+        if (_session == null || !_visible) return null;
+        if (_also?.Id != row.Id)
+        {
+            string? line = null;
+            try
+            {
+                var on = !_session.IsOn(row.Id);
+                if (_session.Preview(row.Id, on).Also is { Count: > 0 } also)
+                    line = MenuText.T(on ? "Also turns on: {0}" : "Also turns off: {0}", string.Join(", ", also));
+            }
+            catch (Exception e) { _log.Error($"menu: checking what switching {row.Id} changes failed", e); }
+            _also = (row.Id, line);
+        }
+        return _also.Value.Line;
     }
 
     void DrawDetails(MenuStyles s, MenuRow row)

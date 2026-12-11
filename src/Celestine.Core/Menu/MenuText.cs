@@ -54,7 +54,6 @@ public static class MenuText
         ["On"] = ("켬", "开"),
         ["Off"] = ("끔", "关"),
         ["Put mods in the game's Mods folder, each with a mod.json."] = ("게임의 Mods 폴더에 모드를 넣으세요. 모드마다 mod.json이 있어야 합니다.", "请将模组放入游戏的 Mods 文件夹，每个模组需附带 mod.json。"),
-        ["Off this session"] = ("이번 실행에서 꺼짐", "本次运行已关闭"),
         ["Its settings had an error; see celestine/Logs/latest.log"] = ("설정에서 오류가 났습니다. celestine/Logs/latest.log를 확인하세요", "其设置出错；请查看 celestine/Logs/latest.log"),
         ["Loaded"] = ("로드됨", "已加载"),
         ["Failed"] = ("실패", "失败"),
@@ -83,6 +82,14 @@ public static class MenuText
             ("여기에는 설정이 없습니다. 자체 메뉴가 있다면 단축키로 한 번 열었다 닫아 주세요. 그러면 단축키가 여기에 표시됩니다.", "此处没有设置。如果它有自带菜单，请用快捷键打开再关闭一次，快捷键随后会显示在这里。"),
         ["The old copy stays in memory until the game quits."] = ("이전 버전은 게임을 끌 때까지 메모리에 남습니다.", "旧版本会留在内存中，直到游戏退出。"),
         ["Also reloads: {0}"] = ("함께 다시 불러옴: {0}", "同时重新加载：{0}"),
+        ["Also turns off: {0}"] = ("함께 꺼짐: {0}", "同时关闭：{0}"),
+        ["Also turns on: {0}"] = ("함께 켜짐: {0}", "同时开启：{0}"),
+        ["{0} change needs a restart"] = ("재시작해야 적용되는 변경 {0}개", "{0} 项更改需要重启"),
+        ["{0} changes need a restart"] = ("재시작해야 적용되는 변경 {0}개", "{0} 项更改需要重启"),
+        ["Restart"] = ("재시작", "重启"),
+        ["Cancel"] = ("취소", "取消"),
+        ["Restart the game? Unsaved level changes are lost."] = ("게임을 재시작할까요? 저장하지 않은 레벨 변경 사항은 사라집니다.", "要重启游戏吗？未保存的关卡更改将会丢失。"),
+        ["Couldn't restart: {0}. Restart the game yourself."] = ("재시작하지 못했습니다: {0}. 게임을 직접 다시 시작하세요.", "无法重启：{0}。请手动重启游戏。"),
         ["unknown"] = ("알 수 없음", "未知"),
         // Overview counts
         ["{0} loaded"] = ("{0}개 로드됨", "{0} 个已加载"),
@@ -108,5 +115,6 @@ public static class MenuText
         ["MODS · {0} OF {1}"] = ("모드 · {1}개 중 {0}개", "模组 · {0}/{1}"),
         ["failed"] = ("실패", "失败"),
         ["skipped"] = ("건너뜀", "已跳过"),
+        ["off"] = ("꺼짐", "已关闭"),
     };
 }
