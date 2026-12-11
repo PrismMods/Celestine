@@ -11,28 +11,41 @@ using Mono.Cecil.Cil;
 namespace Celestine;
 
 /// <summary>
-/// Loads UMM mod assemblies. Each one is rewritten with Cecil when it needs it (its Harmony 2 reference renamed to
-/// 0Harmony_UMM, Harmony.Patch routed through UmmBridge, Assembly.Location through <see cref="Location"/>), cached by
-/// content, and loaded from bytes so its dependencies come back through our AssemblyResolve handler.
+/// Loads mod assemblies of every kind (native, UMM, Melon). Each one is rewritten with Cecil when it needs it (always
+/// Assembly.Location through <see cref="Location"/>; for UMM also its Harmony 2 reference renamed to 0Harmony_UMM and
+/// Harmony.Patch routed through UmmBridge; on a reload its own name and references renamed), cached by content, and
+/// loaded from bytes so its dependencies come back through our AssemblyResolve handler.
 /// Ported from UMMBridge (MIT, (c) 2026 HitMargin), AssemblyInterceptor.
 /// </summary>
-public static class UmmAssemblies
+public static class ModAssemblies
 {
     static readonly object Gate = new();
-    static List<string> Dirs = new();
+    static List<string> Dirs = new();      // mod folders (native, UMM): where a dependency is looked for
+    static List<string> UmmDirs = new();   // the UMM ones, whose LoadFrom is intercepted
+    static Dictionary<string, ModKind> Kinds = new(StringComparer.Ordinal); // registered folder or Melon dll -> kind
     static Dictionary<string, Assembly> ByPath = new(StringComparer.Ordinal);
-    static ConditionalWeakTable<Assembly, string> OriginalPath = new();
+    static Dictionary<string, Assembly> Current = new(StringComparer.OrdinalIgnoreCase); // original simple name -> newest copy
+    static ConditionalWeakTable<Assembly, Origin> OriginalPath = new();
+    sealed record Origin(string Path, ModKind Kind);
     [ThreadStatic] static string? _loading; // static constructors can run before OriginalPath is filled
     static string _cacheDir = "";
     static ILog _log = new NullLog();
     static bool _hooked;
     internal static int PatchRuns; // Cecil reads; tests assert cache hits don't add to it
 
+    /// <summary>Same cache dir again (NativeLoader, then the UMM layer) keeps what is registered and loaded.</summary>
     internal static void Init(string cacheDir, ILog log)
     {
-        _cacheDir = cacheDir;
         _log = log;
-        lock (Gate) { Dirs = new(); ByPath = new(StringComparer.Ordinal); OriginalPath = new(); }
+        if (_cacheDir != cacheDir)
+        {
+            _cacheDir = cacheDir;
+            lock (Gate)
+            {
+                Dirs = new(); UmmDirs = new(); Kinds = new(StringComparer.Ordinal); ByPath = new(StringComparer.Ordinal);
+                Current = new(StringComparer.OrdinalIgnoreCase); OriginalPath = new();
+            }
+        }
         if (_hooked) return;
         _hooked = true;
         AppDomain.CurrentDomain.AssemblyResolve += (_, e) => Resolve(new AssemblyName(e.Name).Name!);
@@ -40,37 +53,76 @@ public static class UmmAssemblies
 
     internal static ILog Log => _log;
 
-    /// <summary>True for an assembly <see cref="Load"/> loaded: a UMM mod's (UmmBridge routes its patches).</summary>
-    internal static bool IsMod(Assembly a) => OriginalPath.TryGetValue(a, out _);
+    /// <summary>True for a UMM mod's assembly (UmmBridge routes its patches); native and Melon mods patch HarmonyX directly.</summary>
+    internal static bool IsMod(Assembly a) => OriginalPath.TryGetValue(a, out var o) && o.Kind == ModKind.Umm;
 
     internal static string[] ModDirs()
     {
-        lock (Gate) return Dirs.ToArray();
+        lock (Gate) return UmmDirs.ToArray();
     }
 
-    internal static void Register(string modDir)
+    /// <summary>A mod folder (native, UMM) or a Melon's .dll.</summary>
+    internal static void Register(string path, ModKind kind)
     {
-        var full = Path.GetFullPath(modDir);
-        lock (Gate) if (!Dirs.Contains(full)) Dirs.Add(full);
+        var full = Path.GetFullPath(path);
+        lock (Gate)
+        {
+            Kinds[full] = kind;
+            if (kind == ModKind.Melon) return; // its folder is the shared Mods/: never a dependency search root
+            if (!Dirs.Contains(full)) Dirs.Add(full);
+            if (kind == ModKind.Umm && !UmmDirs.Contains(full)) UmmDirs.Add(full);
+        }
+    }
+
+    // A registered file, else the kind of the registered folder holding it; an unregistered one is a UMM sibling (as before).
+    static ModKind KindOf(string full)
+    {
+        lock (Gate)
+        {
+            if (Kinds.TryGetValue(full, out var k)) return k;
+            var best = Kinds.Where(e => full.StartsWith(e.Key + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                .OrderByDescending(e => e.Key.Length).Select(e => (ModKind?)e.Value).FirstOrDefault();
+            if (best != null) return best.Value;
+        }
+        Register(Path.GetDirectoryName(full)!, ModKind.Umm);
+        return ModKind.Umm;
     }
 
     /// <summary>Target of rewritten <c>Assembly.get_Location</c> calls: the mod's file on disk, not "" for a byte load.</summary>
     public static string Location(Assembly a)
     {
-        if (OriginalPath.TryGetValue(a, out var p)) return p;
+        if (OriginalPath.TryGetValue(a, out var o)) return o.Path;
         var l = _loading;
-        if (l != null && a.GetName().Name == Path.GetFileNameWithoutExtension(l)) return l;
+        if (l != null)
+        {
+            var stem = Path.GetFileNameWithoutExtension(l);
+            var n = a.GetName().Name!;
+            if (n == stem || n.StartsWith(stem + ".r", StringComparison.Ordinal)) return l;
+        }
         return a.Location;
     }
 
     internal static Assembly Load(string path)
     {
         var full = Path.GetFullPath(path);
+        lock (Gate) if (ByPath.TryGetValue(full, out var done)) return done;
+        return LoadCore(full, null);
+    }
+
+    /// <summary>
+    /// A new <see cref="Assembly"/> from the file as it is now. Mono binds a reference to the first loaded assembly of
+    /// that simple name, so the copy takes its entry of <paramref name="renames"/> (<c>&lt;Name&gt;.r&lt;N&gt;</c>) and every
+    /// reference named in the map is rewritten to it. Name lookups for the original name return this copy afterwards.
+    /// </summary>
+    internal static Assembly LoadFresh(string path, IReadOnlyDictionary<string, string> renames) => LoadCore(Path.GetFullPath(path), renames);
+
+    static Assembly LoadCore(string full, IReadOnlyDictionary<string, string>? renames)
+    {
         lock (Gate)
         {
-            if (ByPath.TryGetValue(full, out var done)) return done;
-            Register(Path.GetDirectoryName(full)!);
-            var bytes = Rewrite(full);
+            if (renames == null && ByPath.TryGetValue(full, out var done)) return done;
+            var kind = KindOf(full);
+            var bytes = Rewrite(full, kind, renames);
             // Always from bytes, even untouched: LoadFrom lets the runtime probe sibling DLLs from disk, unrewritten.
             var outer = _loading;
             _loading = full;
@@ -79,9 +131,12 @@ public static class UmmAssemblies
             {
                 asm = Assembly.Load(bytes ?? File.ReadAllBytes(full));
                 // Another path may already have given the runtime this assembly: its first path stays.
-                if (!OriginalPath.TryGetValue(asm, out _)) OriginalPath.Add(asm, full);
+                if (!OriginalPath.TryGetValue(asm, out _)) OriginalPath.Add(asm, new Origin(full, kind));
             }
             finally { _loading = outer; }
+            var name = asm.GetName().Name!;
+            if (renames != null) name = renames.FirstOrDefault(r => r.Value == name).Key ?? name;
+            Current[name] = asm;
             return ByPath[full] = asm;
         }
     }
@@ -100,7 +155,7 @@ public static class UmmAssemblies
         try
         {
             new Harmony("celestine.umm.loadfrom").Patch(typeof(Assembly).GetMethod(nameof(Assembly.LoadFrom), new[] { typeof(string) }),
-                prefix: new HarmonyMethod(typeof(UmmAssemblies), nameof(PrefixLoadFrom)));
+                prefix: new HarmonyMethod(typeof(ModAssemblies), nameof(PrefixLoadFrom)));
             _loadFromHooked = true;
         }
         catch (Exception e) { _log.Error("hooking Assembly.LoadFrom: mods that LoadFrom their own DLLs (JALib) load them unrewritten", e); }
@@ -129,7 +184,7 @@ public static class UmmAssemblies
     static bool InModDir(string full)
     {
         lock (Gate)
-            return Dirs.Any(d => full.StartsWith(d + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+            return UmmDirs.Any(d => full.StartsWith(d + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
     }
 
     internal static Assembly? Resolve(string name)
@@ -157,7 +212,10 @@ public static class UmmAssemblies
     }
 
     static Assembly? Loaded(string name)
-        => AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => string.Equals(a.GetName().Name, name, StringComparison.OrdinalIgnoreCase));
+    {
+        lock (Gate) if (Current.TryGetValue(name, out var c)) return c;
+        return AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => string.Equals(a.GetName().Name, name, StringComparison.OrdinalIgnoreCase));
+    }
 
     // The loader's and the game's own assemblies: a copy in a mod folder must never become a second identity.
     static bool IsCore(string n)
@@ -168,13 +226,13 @@ public static class UmmAssemblies
            || n.StartsWith("Newtonsoft.Json", StringComparison.Ordinal);
 
     /// <summary>The rewritten bytes (from the cache when present), or null when the assembly needs no rewrite or isn't .NET.</summary>
-    internal static byte[]? Rewrite(string path)
+    internal static byte[]? Rewrite(string path, ModKind kind = ModKind.Umm, IReadOnlyDictionary<string, string>? renames = null)
     {
         byte[] input;
         try { input = File.ReadAllBytes(path); }
         catch (Exception e) { _log.Warn($"cannot read {path}: {e.Message}"); return null; }
 
-        var cached = RewriteCache.PathFor(_cacheDir, RewriteCache.Key(input, LoaderInfo.Version));
+        var cached = RewriteCache.PathFor(_cacheDir, RewriteCache.Key(input, LoaderInfo.Version, kind, renames));
         if (File.Exists(cached))
         {
             try { return File.ReadAllBytes(cached); } catch (Exception e) { _log.Warn($"cache read failed, rewriting: {e.Message}"); }
@@ -183,7 +241,7 @@ public static class UmmAssemblies
         var none = cached + ".none"; // marker: this content needs no rewrite
         if (File.Exists(none)) return null;
 
-        var output = Patch(path, input);
+        var output = Patch(path, input, kind, renames);
         if (output == null)
         {
             try { RewriteCache.Store(none, Array.Empty<byte>()); } catch (Exception e) { _log.Warn($"cache write failed: {e.Message}"); }
@@ -194,7 +252,7 @@ public static class UmmAssemblies
         return output;
     }
 
-    static byte[]? Patch(string path, byte[] input)
+    static byte[]? Patch(string path, byte[] input, ModKind kind, IReadOnlyDictionary<string, string>? renames)
     {
         PatchRuns++;
         using var resolver = CecilResolver(path);
@@ -206,7 +264,24 @@ public static class UmmAssemblies
         {
             var module = asm.MainModule;
             bool changed = false;
-            foreach (var r in module.AssemblyReferences.Where(r => r.Name == "0Harmony" && r.Version.Major == 2))
+            if (renames != null)
+            {
+                if (renames.TryGetValue(asm.Name.Name, out var self))
+                {
+                    asm.Name.Name = self;
+                    module.Name = self + ".dll";
+                    changed = true;
+                }
+                foreach (var r in module.AssemblyReferences)
+                    if (renames.TryGetValue(r.Name, out var to))
+                    {
+                        r.Name = to;
+                        r.PublicKeyToken = Array.Empty<byte>(); // the renamed copy is unsigned
+                        changed = true;
+                    }
+            }
+
+            foreach (var r in module.AssemblyReferences.Where(r => kind == ModKind.Umm && r.Name == "0Harmony" && r.Version.Major == 2))
             {
                 r.Name = "0Harmony_UMM";
                 r.PublicKeyToken = Array.Empty<byte>(); // the renamed copy is unsigned
@@ -218,7 +293,7 @@ public static class UmmAssemblies
                 foreach (var i in m.Body.Instructions)
                 {
                     if (i.OpCode != OpCodes.Call && i.OpCode != OpCodes.Callvirt || i.Operand is not MethodReference mr) continue;
-                    if (mr.Name == "Patch" && mr.DeclaringType.FullName == "HarmonyLib.Harmony" && mr.Parameters.Count == 5
+                    if (kind == ModKind.Umm && mr.Name == "Patch" && mr.DeclaringType.FullName == "HarmonyLib.Harmony" && mr.Parameters.Count == 5
                         && mr.DeclaringType.Scope is AssemblyNameReference { Name: "0Harmony_UMM" })
                     {
                         proxy ??= ProxyPatchRef(module, mr);
@@ -251,14 +326,14 @@ public static class UmmAssemblies
 
     static MethodReference LocationRef(ModuleDefinition module, MethodReference getLocation)
     {
-        var m = new MethodReference("Location", getLocation.ReturnType, BridgeType(module, typeof(UmmAssemblies)));
+        var m = new MethodReference("Location", getLocation.ReturnType, BridgeType(module, typeof(ModAssemblies)));
         m.Parameters.Add(new ParameterDefinition(getLocation.DeclaringType));
         return m;
     }
 
     static TypeReference BridgeType(ModuleDefinition module, Type t)
     {
-        var core = typeof(UmmAssemblies).Assembly.GetName();
+        var core = typeof(ModAssemblies).Assembly.GetName();
         var scope = module.AssemblyReferences.FirstOrDefault(r => r.Name == core.Name);
         if (scope == null) module.AssemblyReferences.Add(scope = new AssemblyNameReference(core.Name, core.Version));
         return new TypeReference(t.Namespace, t.Name, module, scope);

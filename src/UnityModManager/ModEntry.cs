@@ -93,7 +93,7 @@ public partial class UnityModManager
         }
 
         /// <summary>
-        /// Loads the mod's assembly (through UmmAssemblies), calls its EntryMethod, then activates it if
+        /// Loads the mod's assembly (through ModAssemblies), calls its EntryMethod, then activates it if
         /// <see cref="Enabled"/>. False (with <see cref="ErrorOnLoading"/>) when any step fails.
         /// Never inlined: JALib postfixes it.
         /// </summary>
@@ -109,7 +109,7 @@ public partial class UnityModManager
                 {
                     var dll = System.IO.Path.Combine(Path, string.IsNullOrEmpty(Info.AssemblyName) ? Info.Id + ".dll" : Info.AssemblyName);
                     if (!File.Exists(dll)) return Fail($"assembly {System.IO.Path.GetFileName(dll)} not found in {Path}");
-                    mAssembly = UmmAssemblies.Load(dll);
+                    mAssembly = ModAssemblies.Load(dll);
                 }
                 if (!string.IsNullOrEmpty(Info.EntryMethod))
                 {

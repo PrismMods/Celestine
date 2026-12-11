@@ -265,7 +265,7 @@ public class UmmFacadeTests
         var load = UnityModManager.FindMod("boot")!.Assembly!.GetType("Fixtures.UmmMod.Bootstrap")!.GetMethod("LoadSibling")!;
         var asm = (Assembly)load.Invoke(null, new object[] { sibling })!;
         Assert.That(asm.GetReferencedAssemblies().Select(r => r.Name), Does.Contain("0Harmony_UMM").And.Not.Contain("0Harmony"));
-        Assert.That(UmmAssemblies.IsMod(asm), Is.True, "UmmBridge routes its patches");
+        Assert.That(ModAssemblies.IsMod(asm), Is.True, "UmmBridge routes its patches");
         Assert.That(load.Invoke(null, new object[] { sibling }), Is.SameAs(asm), "one identity");
 
         var patches = asm.GetType("Fixtures.UmmMod.Patches")!;

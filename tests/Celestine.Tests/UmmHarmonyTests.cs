@@ -13,7 +13,7 @@ using NUnit.Framework;
 namespace Celestine.Tests;
 
 /// <summary>
-/// Fixtures.UmmMod loaded rewritten through UmmAssemblies, its Harmony 2.4.3 calls going through 0Harmony_UMM and
+/// Fixtures.UmmMod loaded rewritten through ModAssemblies, its Harmony 2.4.3 calls going through 0Harmony_UMM and
 /// UmmBridge, side by side with HarmonyX patches made here: one runtime per method entry.
 /// </summary>
 public class UmmHarmonyTests
@@ -30,8 +30,8 @@ public class UmmHarmonyTests
         Directory.CreateDirectory(mod);
         var dll = Path.Combine(mod, "Fixtures.UmmMod.dll");
         File.Copy(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "Fixtures.UmmMod.dll"), dll);
-        UmmAssemblies.Init(Path.Combine(_root, "Cache"), new ListLog());
-        _patches = UmmAssemblies.Load(dll).GetType("Fixtures.UmmMod.Patches", true)!;
+        ModAssemblies.Init(Path.Combine(_root, "Cache"), new ListLog());
+        _patches = ModAssemblies.Load(dll).GetType("Fixtures.UmmMod.Patches", true)!;
     }
 
     [OneTimeTearDown]
@@ -129,7 +129,7 @@ public class UmmHarmonyTests
         var dir = Path.Combine(_root, "Mods", "JALib");
         Directory.CreateDirectory(dir);
         WriteJALibStandIn(Path.Combine(dir, "JALib.dll"), typeof(UmmTargets), "Claimed");
-        UmmAssemblies.Register(dir);
+        ModAssemblies.Register(dir, ModKind.Umm);
         UmmBridge.ClaimJALibPatchTargets();
 
         Call("Prefix", Umm, M("Claimed"));

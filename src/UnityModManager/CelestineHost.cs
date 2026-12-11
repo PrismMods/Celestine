@@ -34,14 +34,14 @@ public sealed class CelestineHost : IUmmHost
             return;
         }
 
-        UmmAssemblies.Init(Path.Combine(paths.LoaderDir, "Cache"), log);
+        ModAssemblies.Init(Path.Combine(paths.LoaderDir, "Cache"), log);
         // Every UMM mod folder up front, as UMMBridge does before UMM starts: one mod may resolve another's DLL before
         // that one loads, LoadFrom is rewritten only inside these folders, and JALib's targets are claimed from them
         // before any mod patches.
         if (Directory.Exists(paths.ModsDir))
             foreach (var dir in Directory.GetDirectories(paths.ModsDir))
-                if (File.Exists(Path.Combine(dir, "Info.json"))) UmmAssemblies.Register(dir);
-        UmmAssemblies.InterceptLoadFrom();
+                if (File.Exists(Path.Combine(dir, "Info.json"))) ModAssemblies.Register(dir, ModKind.Umm);
+        ModAssemblies.InterceptLoadFrom();
         UmmBridge.ClaimJALibPatchTargets();
         if (runFrames) Runner.Create();
     }

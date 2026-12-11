@@ -11,6 +11,8 @@ public sealed class InventoryResult
     public SortedSet<string> Members { get; } = new SortedSet<string>(StringComparer.Ordinal);
     public SortedSet<string> ReflectedNames { get; } = new SortedSet<string>(StringComparer.Ordinal);
     public Dictionary<string, SortedSet<string>> ByMod { get; } = new Dictionary<string, SortedSet<string>>();
+    public SortedSet<string> Overrides { get; } = new SortedSet<string>(StringComparer.Ordinal);
+    public SortedSet<string> Attributes { get; } = new SortedSet<string>(StringComparer.Ordinal);
     /// <summary>Type full name -> scope assembly name (UnityModManager, 0Harmony, ...), for sectioning the report.</summary>
     public Dictionary<string, string> ScopeOf { get; } = new Dictionary<string, string>();
 }
@@ -24,22 +26,26 @@ public static class Inventory
         "GetField", "GetMethod", "GetProperty", "Field", "Method", "Property", "GetValue", "SetValue", "Invoke", "InvokeUnsafe",
     };
 
-    public static InventoryResult Scan(IEnumerable<string> dllPaths)
+    public static InventoryResult Scan(IEnumerable<string> dllPaths, IEnumerable<string>? resolveDirs = null)
     {
         var result = new InventoryResult();
+        var resolver = new DefaultAssemblyResolver();
+        foreach (var d in resolveDirs ?? new string[0]) if (Directory.Exists(d)) resolver.AddSearchDirectory(d);
         foreach (var path in dllPaths)
         {
             var mod = Path.Combine(Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(path))) ?? "", Path.GetFileName(path));
             var found = new SortedSet<string>(StringComparer.Ordinal);
             try
             {
-                using var asm = AssemblyDefinition.ReadAssembly(path);
-                foreach (var type in asm.MainModule.GetTypes()) ScanType(type, found, result);
+                using var asm = AssemblyDefinition.ReadAssembly(path, new ReaderParameters { AssemblyResolver = resolver });
+                AddMelonAttrs(asm, found);
+                foreach (var type in asm.MainModule.GetTypes()) { ScanType(type, found, result); ScanMelon(type, found); }
             }
             catch (BadImageFormatException) { continue; } // native or mixed-mode DLL, nothing to read
             result.ByMod[mod] = found;
             foreach (var line in found)
-                (line.EndsWith(" (reflection)") ? result.ReflectedNames : result.Members).Add(line);
+                (line.EndsWith(" (reflection)") ? result.ReflectedNames : line.EndsWith(" (override)") ? result.Overrides
+                    : line.EndsWith(" (attribute)") ? result.Attributes : result.Members).Add(line);
         }
         return result;
     }
@@ -61,6 +67,50 @@ public static class Inventory
                 if (ins.Operand is MemberReference mr && !(ins.Operand is TypeReference) && Line(mr, r) is { } line) found.Add(line);
                 if (ins.OpCode.Code == Code.Ldstr) Reflection(m, i, found, r);
             }
+        }
+    }
+
+    // Matched by namespace, not assembly: mods reference MelonLoader.dll, but test fixtures define their own stubs.
+    static bool IsMelon(TypeReference? t) => t != null && Elem(t).FullName.StartsWith("MelonLoader.", StringComparison.Ordinal);
+
+    static void AddMelonAttrs(ICustomAttributeProvider p, SortedSet<string> found)
+    {
+        if (!p.HasCustomAttributes) return;
+        foreach (var a in p.CustomAttributes)
+            if (IsMelon(a.Constructor.DeclaringType)) found.Add(a.Constructor.DeclaringType.FullName + "::" + a.Constructor.Name + " (attribute)");
+    }
+
+    // A virtual, non-newslot method in a type derived from a MelonLoader type overrides a MelonLoader member.
+    static void ScanMelon(TypeDefinition type, SortedSet<string> found)
+    {
+        AddMelonAttrs(type, found);
+        foreach (var f in type.Fields) AddMelonAttrs(f, found);
+        foreach (var p in type.Properties) AddMelonAttrs(p, found);
+        foreach (var m in type.Methods) AddMelonAttrs(m, found);
+        TypeReference? b = type.BaseType;
+        for (var depth = 0; b != null && !IsMelon(b) && depth < 32; depth++)
+            try { b = b.Resolve()?.BaseType; } catch (AssemblyResolutionException) { return; }
+        if (b == null) return;
+        TypeDefinition? def = null;
+        try { def = b.Resolve(); } catch (AssemblyResolutionException) { }
+        foreach (var m in type.Methods)
+        {
+            if (!m.IsVirtual || m.IsNewSlot || ObjectVirtuals.Contains(m.Name)) continue;
+            // ponytail: if the base isn't resolvable (no MelonLoader.dll in --resolve dirs) any other virtual is accepted unverified.
+            if (def != null && !def.Methods.Concat(Chain(def)).Any(x => x.IsVirtual && x.Name == m.Name)) continue;
+            found.Add(Elem(b).FullName + "::" + m.Name + " (override)");
+        }
+    }
+
+    static readonly HashSet<string> ObjectVirtuals = new HashSet<string> { "ToString", "Equals", "GetHashCode", "Finalize" };
+
+    static IEnumerable<MethodDefinition> Chain(TypeDefinition d)
+    {
+        for (var t = d; t?.BaseType != null; )
+        {
+            try { t = t.BaseType.Resolve(); } catch (AssemblyResolutionException) { yield break; }
+            if (t == null) yield break;
+            foreach (var m in t.Methods) yield return m;
         }
     }
 
@@ -175,6 +225,8 @@ public static class Inventory
         Block("Harmony members", r.Members.Where(l => Of(l) == "0Harmony"));
         Block("Harmony 1 (Harmony12) members", r.Members.Where(l => Of(l) == "Harmony12"));
         Block("MelonLoader members", r.Members.Where(l => Of(l) == "MelonLoader"));
+        Block("MelonLoader overrides", r.Overrides);
+        Block("MelonLoader attributes", r.Attributes);
         sb.Append("\n## By mod\n");
         foreach (var kv in r.ByMod.OrderBy(k => k.Key, StringComparer.Ordinal))
             sb.Append("\n### ").Append(kv.Key).Append("\n\n").Append(kv.Value.Count == 0 ? "(none)\n" : "```\n" + string.Join("\n", kv.Value) + "\n```\n");
@@ -186,11 +238,18 @@ static class Cli
 {
     static readonly string[] Skip = { "LiteDB", "System.", "IndexRange", "DnsClient", "Mono.Cecil", "0Harmony", "Newtonsoft", "UnityModManager.dll" };
 
-    static int Main(string[] args)
+    const string GameMelon = "/Users/preluminance/Library/Application Support/Steam/steamapps/common/A Dance of Fire and Ice/MelonLoader/net35";
+
+    // Usage: Inventory.exe [--resolve <dir>]... <dir>...   (MelonLoader.dll is looked up in the game's MelonLoader/net35 by default)
+    static int Main(string[] argv)
     {
+        var resolve = new List<string> { GameMelon };
+        var args = new List<string>();
+        for (var i = 0; i < argv.Length; i++)
+            if (argv[i] == "--resolve" && i + 1 < argv.Length) resolve.Add(argv[++i]); else args.Add(argv[i]);
         var dlls = args.SelectMany(d => Directory.GetFiles(d, "*.dll", SearchOption.AllDirectories))
             .Where(p => !Skip.Any(s => Path.GetFileName(p).StartsWith(s, StringComparison.OrdinalIgnoreCase))).OrderBy(p => p, StringComparer.Ordinal).ToList();
-        Console.Out.Write(Inventory.Markdown(Inventory.Scan(dlls)));
+        Console.Out.Write(Inventory.Markdown(Inventory.Scan(dlls, resolve)));
         return 0;
     }
 }

@@ -6,6 +6,9 @@ public static class Target
 {
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static string Value() => "base";
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int One() => 1;
 }
 
 /// <summary>One method per UmmHarmonyTests case, so no patch state leaks between them.</summary>

@@ -35,10 +35,10 @@ public static class UmmBridge
 
     internal static void Trace(string message)
     {
-        if (Verbose) UmmAssemblies.Log.Info("[umm-bridge] " + message);
+        if (Verbose) ModAssemblies.Log.Info("[umm-bridge] " + message);
     }
 
-    internal static void Warn(string message) => UmmAssemblies.Log.Warn("[umm-bridge] " + message);
+    internal static void Warn(string message) => ModAssemblies.Log.Warn("[umm-bridge] " + message);
 
     internal static string Describe(MethodBase? method) => method == null ? "<null>" : $"{method.DeclaringType?.Name}.{method.Name}";
 
@@ -228,7 +228,7 @@ public static class UmmBridge
                 if (assembly == null || assembly == corlib) continue;
                 var name = assembly.GetName().Name;
                 if (name is "0Harmony_UMM" or "0Harmony" or "Celestine.Core") continue;
-                return new Caller(UmmAssemblies.IsMod(assembly), name ?? "?");
+                return new Caller(ModAssemblies.IsMod(assembly), name ?? "?");
             }
         }
         catch { }
@@ -422,7 +422,7 @@ public static class UmmBridge
     {
         if (original != null && NeedsMethodRedirect(original, out var corrected))
         {
-            UmmAssemblies.Log.Info($"[umm-bridge] ProxyPatch: redirect {Describe(original)} to the game's copy of {corrected!.DeclaringType}");
+            ModAssemblies.Log.Info($"[umm-bridge] ProxyPatch: redirect {Describe(original)} to the game's copy of {corrected!.DeclaringType}");
             original = corrected;
         }
 
@@ -470,11 +470,11 @@ public static class UmmBridge
     /// JALib boots after the other mods, so a bridged mod has usually put a HarmonyX patch on a shared method before
     /// JALib gets there, and the DetourMethod guard could then only refuse JALib's patch. Claiming the entry up front
     /// sends those earlier patches to the native table instead; JALib reads that table back and keeps them when it
-    /// re-detours. Scans the mod folders registered with <see cref="UmmAssemblies"/>.
+    /// re-detours. Scans the mod folders registered with <see cref="ModAssemblies"/>.
     /// </summary>
     internal static void ClaimJALibPatchTargets()
     {
-        var files = UmmAssemblies.ModDirs().Where(Directory.Exists).SelectMany(d =>
+        var files = ModAssemblies.ModDirs().Where(Directory.Exists).SelectMany(d =>
         {
             try { return Directory.GetFiles(d, "*.dll", SearchOption.AllDirectories); }
             catch { return Array.Empty<string>(); }
@@ -489,7 +489,7 @@ public static class UmmBridge
             try
             {
                 // Decoding [JAPatch] resolves JALib for its PatchType enum; disposed per file so no handle stays open.
-                using var resolver = UmmAssemblies.CecilResolver(file);
+                using var resolver = ModAssemblies.CecilResolver(file);
                 using var asm = AssemblyDefinition.ReadAssembly(file, new ReaderParameters { AssemblyResolver = resolver });
                 if (asm.Name.Name != "JALib" && asm.MainModule.AssemblyReferences.All(r => r.Name != "JALib")) continue;
 
@@ -527,7 +527,7 @@ public static class UmmBridge
             catch (Exception e) { Warn($"claim: could not read [JAPatch] targets from {Path.GetFileName(file)}: {e.Message}"); }
         }
 
-        if (claimed.Count > 0) UmmAssemblies.Log.Info($"[umm-bridge] claimed {claimed.Count} method(s) for JALib on 0Harmony_UMM: {string.Join(", ", claimed)}");
+        if (claimed.Count > 0) ModAssemblies.Log.Info($"[umm-bridge] claimed {claimed.Count} method(s) for JALib on 0Harmony_UMM: {string.Join(", ", claimed)}");
     }
 
     /// <summary>Every loaded type by full name, then by short name where that is free: TypeByName's two passes, done once.</summary>

@@ -24,6 +24,67 @@ public class InventoryTests
         Assert.That(r.ByMod["Fixtures/Fixtures.UmmMod.dll"], Does.Contain("HarmonyLib.Harmony::Patch"));
     }
 
+    [Test]
+    public void Scan_FindsMelonOverridesAndAttributes()
+    {
+        var r = Inventory.Scan(new[] { Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Fixtures", "Fixtures.Melon.dll") });
+        Assert.That(r.Attributes, Is.SupersetOf(new[]
+        {
+            "MelonLoader.MelonInfoAttribute::.ctor (attribute)",
+            "MelonLoader.MelonPriorityAttribute::.ctor (attribute)",
+        }));
+        Assert.That(r.Overrides, Does.Contain("MelonLoader.MelonMod::OnUpdate (override)"));
+        Assert.That(Inventory.Markdown(r), Does.Contain("## MelonLoader overrides").And.Contain("## MelonLoader attributes"));
+    }
+
+    // Melon subclass with virtuals: OnUpdate (real), Bogus (no such base member), ToString (System.Object's).
+    static string BuildMelonSub(string dir, string name, bool localBase)
+    {
+        var asm = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(name, new Version(1, 0)), name, ModuleKind.Dll);
+        var m = asm.MainModule;
+        TypeReference baseRef;
+        if (localBase)
+        {
+            var b = new TypeDefinition("MelonLoader", "MelonMod", TypeAttributes.Public | TypeAttributes.Class, m.TypeSystem.Object);
+            b.Methods.Add(new MethodDefinition("OnUpdate", MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot, m.TypeSystem.Void));
+            m.Types.Add(b);
+            baseRef = b;
+        }
+        else
+        {
+            var scope = new AssemblyNameReference("MelonLoader", new Version(0, 7));
+            m.AssemblyReferences.Add(scope);
+            baseRef = new TypeReference("MelonLoader", "MelonMod", m, scope);
+        }
+        var t = new TypeDefinition("T", "Sub", TypeAttributes.Public | TypeAttributes.Class, baseRef);
+        foreach (var n in new[] { "OnUpdate", "Bogus", "ToString" })
+        {
+            var md = new MethodDefinition(n, MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.HideBySig, m.TypeSystem.Void);
+            md.Body.GetILProcessor().Emit(OpCodes.Ret);
+            t.Methods.Add(md);
+        }
+        m.Types.Add(t);
+        var path = Path.Combine(dir, name + ".dll");
+        asm.Write(path);
+        return path;
+    }
+
+    [Test]
+    public void Scan_OverridesSkipObjectMembersAndNonMatchingVirtuals()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "inv-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var local = Inventory.Scan(new[] { BuildMelonSub(dir, "Local", true) });
+            Assert.That(local.Overrides, Is.EquivalentTo(new[] { "MelonLoader.MelonMod::OnUpdate (override)" }));
+            // Unresolved base (no MelonLoader.dll): unverifiable virtuals are kept, System.Object's are not.
+            var unresolved = Inventory.Scan(new[] { BuildMelonSub(dir, "Unres", false) });
+            Assert.That(unresolved.Overrides, Does.Contain("MelonLoader.MelonMod::OnUpdate (override)").And.Not.Contain("MelonLoader.MelonMod::ToString (override)"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // Builds a tiny assembly that references the given (assembly, version, namespace) type's member, returns its path.
     static string Build(string dir, string name, params (string Asm, Version Ver, string Ns, string Type)[] refs)
     {

@@ -79,6 +79,7 @@ public static class NativeLoader
     {
         // Before any HarmonyLib type: its static constructor installs detours.
         Patching.Init(log);
+        ModAssemblies.Init(Path.Combine(paths.LoaderDir, "Cache"), log);
 
         // The game-version check is advisory: an odd game version fails open.
         if (gameVersion != null && !VersionRange.IsValidVersion(gameVersion))
@@ -133,7 +134,8 @@ public static class NativeLoader
 
             var dll = Path.Combine(m.Path, entry.Assembly);
             if (!File.Exists(dll)) return (ModState.Failed, $"assembly {entry.Assembly} not found in {m.Path}", null);
-            var type = Assembly.LoadFrom(dll).GetType(entry.Type, false);
+            ModAssemblies.Register(m.Path, ModKind.Native);
+            var type = ModAssemblies.Load(dll).GetType(entry.Type, false);
             if (type == null) return (ModState.Failed, $"type {entry.Type} not found in {entry.Assembly}", null);
             if (!typeof(Mod).IsAssignableFrom(type)) return (ModState.Failed, $"type {entry.Type} does not derive from Celestine.Mod", null);
 

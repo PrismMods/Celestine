@@ -24,4 +24,14 @@ namespace MelonLoader
     {
         public MelonPriorityAttribute(int priority) { }
     }
+
+    public class MelonMod
+    {
+        public virtual void OnUpdate() { }
+    }
+}
+
+public class FixtureMod : MelonLoader.MelonMod
+{
+    public override void OnUpdate() { }
 }
