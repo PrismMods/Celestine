@@ -110,6 +110,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         useGUILayout = true; // one Layout+Repaint for the warm-up, then only while open
     }
 
+    static readonly string Version = "v" + LoaderInfo.Version.ToString(3);
     string? _gameVersion;
     MenuLang? _lang;
     bool _relang; // the language may have changed (opened, or picked): checked at the next Layout, so a frame's passes match
@@ -209,6 +210,8 @@ public sealed class MenuBehaviour : MonoBehaviour
             GUI.color = new Color(keepColor.r, keepColor.g, keepColor.b, keepColor.a * k);
         }
         try { DrawMenu(offscreen: !_visible && !closing); }
+        // A mod's page may leave the pass (ExitGUI): a window drag still ends on its mouse-up.
+        catch (ExitGUIException) { if (_visible && e.rawType == EventType.MouseUp) MoveOrResize(e); throw; }
         catch (Exception ex) when (ex is not ExitGUIException)
         {
             _log.Error("menu: drawing failed; closing the menu", ex);
@@ -490,9 +493,9 @@ public sealed class MenuBehaviour : MonoBehaviour
                 }
                 finally { GUILayout.EndHorizontal(); }
 
-                var tip = GUI.tooltip;
+                _tip = GUI.tooltip; // drawn as a card by the pointer, after the window
                 GUILayout.BeginHorizontal(s.Foot);
-                GUILayout.Label(string.IsNullOrEmpty(tip) ? _hint : tip, s.Hint);
+                GUILayout.Label(_hint, s.Hint);
                 GUILayout.Space(s.Grip);
                 GUILayout.EndHorizontal();
             }
@@ -501,6 +504,23 @@ public sealed class MenuBehaviour : MonoBehaviour
                 GUI.DrawTexture(new Rect(area.width - s.Grip - s.Px(3), area.height - s.Grip - s.Px(3), s.Grip, s.Grip), s.GripTex);
         }
         finally { GUILayout.EndArea(); }
+        if (!offscreen && Event.current.type == EventType.Repaint && !string.IsNullOrEmpty(_tip)) DrawCard(s, _tip!);
+    }
+
+    string? _tip;
+
+    // The hover note below-right of the pointer, kept on screen; wraps past a third of the window's width.
+    static void DrawCard(MenuStyles s, string tip)
+    {
+        var c = new GUIContent(tip);
+        var size = s.Card.CalcSize(c);
+        var max = s.Px(320);
+        if (size.x > max) size = new Vector2(max, s.Card.CalcHeight(c, max));
+        var m = Event.current.mousePosition;
+        var x = Mathf.Min(m.x + s.Px(14), Screen.width - size.x - s.Px(4));
+        var y = m.y + s.Px(20);
+        if (y + size.y > Screen.height - s.Px(4)) y = m.y - size.y - s.Px(8);
+        GUI.Label(new Rect(Mathf.Round(x), Mathf.Round(y), size.x, size.y), c, s.Card);
     }
 
     void DrawHeader(MenuStyles s)
@@ -510,6 +530,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.BeginHorizontal(GUILayout.ExpandWidth(false));
         if (s.Logo.normal.background != null) { GUILayout.Label(GUIContent.none, s.Logo, GUILayout.ExpandWidth(false)); GUILayout.Space(s.Px(8)); }
         GUILayout.Label("Celestine", s.Title, GUILayout.ExpandWidth(false));
+        GUILayout.Label(Version, s.TitleVersion, GUILayout.ExpandWidth(false));
         GUILayout.EndHorizontal();
         LogoClick(s);
         GUILayout.FlexibleSpace();
@@ -536,7 +557,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         {
             var r = GUILayoutUtility.GetLastRect();
             float w = dotStyle.fixedWidth, h = dotStyle.fixedHeight;
-            GUI.Label(new Rect(r.xMax - rowStyle.padding.right - w, Mathf.Round(r.center.y - h / 2), w, h), new GUIContent("", tip), dotStyle);
+            GUI.Label(new Rect(r.xMax - rowStyle.padding.right - w, Mathf.Round(r.center.y - h / 2), w, h), new GUIContent("", dot == MenuDot.Ok ? "" : tip), dotStyle);
         }
 
         Selectable(s, row.Id, chosen);
@@ -546,7 +567,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     void DrawDot(MenuStyles s, MenuRow row, float lineH)
     {
         var (dot, tip) = Dot(row);
-        GUILayout.Label(new GUIContent("", tip), s.DotFor(dot, lineH));
+        GUILayout.Label(new GUIContent("", dot == MenuDot.Ok ? "" : tip), s.DotFor(dot, lineH));
     }
 
     (MenuDot Dot, string Tip) Dot(MenuRow row)
@@ -592,7 +613,9 @@ public sealed class MenuBehaviour : MonoBehaviour
             var slop = s.Px(4);
             // Measured on screen: in the window's own coordinates a drag moves the window with the mouse and never shows.
             var moved = GUIUtility.GUIToScreenPoint(e.mousePosition) - p;
-            if (r.Contains(e.mousePosition) && moved.sqrMagnitude <= slop * slop && _selected != OverviewId) Select(s, OverviewId);
+            // Used, as a row's click is: the rest of this pass would lay out the overview against the old page's layout,
+            // and Unity would leave the pass before the window's drag ends (the next click-and-move then dragged it).
+            if (r.Contains(e.mousePosition) && moved.sqrMagnitude <= slop * slop && _selected != OverviewId) { Select(s, OverviewId); e.Use(); }
         }
     }
 
