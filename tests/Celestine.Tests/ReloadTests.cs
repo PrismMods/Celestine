@@ -756,4 +756,26 @@ public class ReloadTests
         Assert.That(s.IsOn("q"), Is.True);
         Assert.That(s.NeedsRestart, Is.Empty);
     }
+
+    // A mod switched off through its own toggle stays off across a reload, its own or its lib's.
+    [Test]
+    public void Reload_ToggledOff_StaysOff()
+    {
+        NativeMod("q", "Plain");
+        NativeMod("a", "Good", ",\"requires\":{\"q\":\"*\"}");
+        var s = Start();
+        s.Switch("a", false);
+        Assert.That(Native("a").Enabled, Is.False);
+
+        s.Reload("a");
+        Assert.That(ReportState("a"), Is.EqualTo(ModState.Loaded));
+        Assert.That(Native("a").Enabled, Is.False);
+        Assert.That(Target.Value(), Is.EqualTo("base"));
+        Assert.That(s.NeedsRestart, Is.Empty);
+
+        s.Reload("q");
+        Assert.That(ReportState("a"), Is.EqualTo(ModState.Loaded));
+        Assert.That(Native("a").Enabled, Is.False);
+        Assert.That(s.NeedsRestart, Is.Empty);
+    }
 }

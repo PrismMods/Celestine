@@ -216,6 +216,8 @@ internal sealed class ModSession
             if (state != ModState.Loaded) failed.Add(m);
             _report.Set(m, state, error);
             results.Add((m.Id, state, error));
+            // Switched off through its own toggle: a fresh copy starts enabled, so switch it off again.
+            if (!IsOn(m.Id) && Running(m.Id) && OwnToggle(m.Id)) SetEnabled(m, false);
         }
         Refresh(ids);
         return new ReloadOutcome(results);
