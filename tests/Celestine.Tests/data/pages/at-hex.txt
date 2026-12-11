@@ -1,0 +1,166 @@
+Space		4	0	0	0	0
+BeginHorizontal			0	0	0	0
+Space		4	1	0	0	0
+Label	Language:		1	4	0	0
+Button	English		1	4	0	0
+Button	한국어		1	4	0	0
+Button	Español		1	4	0	0
+Button	Polski		1	4	0	0
+Button	Français		1	4	0	0
+Button	Tiếng Việt		1	4	0	0
+Button	中文（简体）		1	4	0	0
+Button	Русский		1	4	0	0
+Button	日本語		1	4	0	0
+Button	Deutsch		1	4	0	0
+EndHorizontal			0	0	0	0
+Space		4	0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle		0	1	0	0	0
+Toggle	Disable Effects	0	1	0	0	0
+Label	-		1	0	0	0
+Label	Disables certain effects to improve performance.		1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle		0	1	0	0	0
+Toggle	Editor Tweaks	0	1	0	0	0
+Label	-		1	0	0	0
+Label	Features related to the Level Editor.		1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle		0	1	0	0	0
+Toggle	Hide UI Elements	0	1	0	0	0
+Label	-		1	0	0	0
+Label	Hides certain UI elements from gameplay.		1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle		0	1	0	0	0
+Toggle	Judgment Visuals	0	1	0	0	0
+Label	-		1	0	0	0
+Label	Improves the visuals of judgments.		1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle		0	1	0	0	0
+Toggle	Key Limiter	0	1	0	0	0
+Label	-		1	0	0	0
+Label	When active, restricts which keys count as input.		1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle		0	1	0	0	0
+Toggle	Key Viewer	0	1	0	0	0
+Label	-		1	0	0	0
+Label	Shows a key viewer for registered keys.		1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle		0	1	0	0	0
+Toggle	Miscellaneous	0	1	0	0	0
+Label	-		1	0	0	0
+Label	Tweaks that do not belong in any particular section.		1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle	◢	1	1	0	0	0
+Toggle	Planet Color	1	1	0	0	0
+Label	-		1	0	0	0
+Label	Sets the color of the planets.		1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Space		24	1	0	0	0
+BeginVertical			1	24	0	0
+Toggle	Red Planet	1	2	24	0	0
+BeginHorizontal			2	24	0	0
+Space		20	3	24	0	0
+BeginVertical			3	44	0	0
+BeginHorizontal			4	44	0	0
+BeginVertical			5	44	0	0
+Label	Body:		6	44	0	0
+BeginHorizontal			6	44	0	0
+Space		20	7	44	0	0
+BeginVertical			7	64	0	0
+BeginHorizontal			8	64	0	0
+Label	R:		9	64	0	0
+Slider		255	9	64	0	255
+Space		8	9	64	0	0
+Label	255		9	72	0	0
+EndHorizontal			8	64	0	0
+BeginHorizontal			8	64	0	0
+Label	G:		9	64	0	0
+Slider		0	9	64	0	255
+Space		8	9	64	0	0
+Label	0		9	72	0	0
+EndHorizontal			8	64	0	0
+BeginHorizontal			8	64	0	0
+Label	B:		9	64	0	0
+Slider		0	9	64	0	255
+Space		8	9	64	0	0
+Label	0		9	72	0	0
+EndHorizontal			8	64	0	0
+BeginHorizontal			8	64	0	0
+Label	A:		9	64	0	0
+Slider		255	9	64	0	255
+Space		8	9	64	0	0
+Label	255		9	72	0	0
+EndHorizontal			8	64	0	0
+BeginHorizontal			8	64	0	0
+Label	Hex:		9	64	0	0
+Space		4	9	64	0	0
+TextField		#FF0000FF	9	68	0	0
+EndHorizontal			8	64	0	0
+EndVertical			7	64	0	0
+EndHorizontal			6	44	0	0
+EndVertical			5	44	0	0
+BeginVertical			5	44	0	0
+Label	Tail:		6	44	0	0
+BeginHorizontal			6	44	0	0
+Space		20	7	44	0	0
+BeginVertical			7	64	0	0
+BeginHorizontal			8	64	0	0
+Label	R:		9	64	0	0
+Slider		255	9	64	0	255
+Space		8	9	64	0	0
+Label	255		9	72	0	0
+EndHorizontal			8	64	0	0
+BeginHorizontal			8	64	0	0
+Label	G:		9	64	0	0
+Slider		0	9	64	0	255
+Space		8	9	64	0	0
+Label	0		9	72	0	0
+EndHorizontal			8	64	0	0
+BeginHorizontal			8	64	0	0
+Label	B:		9	64	0	0
+Slider		0	9	64	0	255
+Space		8	9	64	0	0
+Label	0		9	72	0	0
+EndHorizontal			8	64	0	0
+BeginHorizontal			8	64	0	0
+Label	A:		9	64	0	0
+Slider		255	9	64	0	255
+Space		8	9	64	0	0
+Label	255		9	72	0	0
+EndHorizontal			8	64	0	0
+BeginHorizontal			8	64	0	0
+Label	Hex:		9	64	0	0
+Space		4	9	64	0	0
+TextField		#FF0000FF	9	68	0	0
+EndHorizontal			8	64	0	0
+EndVertical			7	64	0	0
+EndHorizontal			6	44	0	0
+EndVertical			5	44	0	0
+EndHorizontal			4	44	0	0
+EndVertical			3	44	0	0
+EndHorizontal			2	24	0	0
+Toggle	Blue Planet	0	2	24	0	0
+Toggle	Green Planet	0	2	24	0	0
+EndVertical			1	24	0	0
+EndHorizontal			0	0	0	0
+Space		12	0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle		0	1	0	0	0
+Toggle	Planet Opacity	0	1	0	0	0
+Label	-		1	0	0	0
+Label	Sets the opacity of the planets.		1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle		0	1	0	0	0
+Toggle	Restrict Gameplay	0	1	0	0	0
+Label	-		1	0	0	0
+Label	Player punishments in specific criteria.		1	0	0	0
+EndHorizontal			0	0	0	0

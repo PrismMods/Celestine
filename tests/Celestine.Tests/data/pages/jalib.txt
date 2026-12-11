@@ -1,0 +1,13 @@
+BeginHorizontal			0	0	0	0
+Label	모드가 구버전 입니다!		1	0	0	0
+Button	업데이트		1	0	0	0
+EndHorizontal			0	0	0	0
+Toggle	패치 로그 출력	0	0	0	0	0
+Toggle	Prefix 비활성화 경고 로그 출력	0	0	0	0	0
+Toggle	API 요청 로그 출력	0	0	0	0	0
+Space		5	0	0	0	0
+BeginHorizontal			0	0	0	0
+Button	로그에 스레드 표시		1	0	0	0
+Button	로그에 출력 함수 표시		1	0	0	0
+Button	로그에 출력 파일 위치 표시		1	0	0	0
+EndHorizontal			0	0	0	0

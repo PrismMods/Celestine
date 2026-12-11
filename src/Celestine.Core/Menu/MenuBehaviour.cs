@@ -17,6 +17,8 @@ internal sealed class CelestineSettings
     [Slider("Window width", -1, 100000, 1)] public float windowW = -1;
     [Slider("Window height", -1, 100000, 1)] public float windowH = -1;
     [Slider("Mod list width", 1, 100000, 1)] public float sidebarW = 220;
+    // Logs a mod page's record (PageRecord.Format) each time the page changes; the mod pages' test fixtures come from it.
+    [Toggle("Log mod page records")] public bool debugPageRecord;
 }
 
 /// <summary>
@@ -43,18 +45,25 @@ public sealed class MenuBehaviour : MonoBehaviour
     string _versions = "", _counts = "";
     int _countsOff = -1; // the off count _counts was built for
     CelestineSettings _cfg = new();
-    bool _visible, _warmup, _openLogged;
+    bool _visible, _warmup, _openLogged, _pageHooks;
+    string? _pageRow; // the mod whose page record was last taken, in which frame, and that record (from a Layout pass)
+    int _pageFrame;
+    IReadOnlyList<PageItem> _pageRecord = Array.Empty<PageItem>();
+    MenuStyles? _statusFor; // the styles _statusW was measured with
+    float _statusW;
+    readonly Dictionary<string, (ModPage Page, Action Draw)> _pages = new(); // per mod with a custom section, for the session
     Vector2 _listScroll, _paneScroll;
     string? _selected;
     Rect _rect; // screen pixels; empty until first drawn
     Drag _drag;
     Vector2 _grab; // pointer offset from the window's corner while dragging
-    float _barH; // measured on Repaint: the bar is the drag handle
+    float _barH, _paneFree; // measured on Repaint: the bar (the drag handle), and the pane's empty height under its content
     (string Row, string Field)? _capturing;
     readonly HashSet<string> _dirty = new(StringComparer.OrdinalIgnoreCase);
     readonly MenuErrors _errors = new();
     readonly Dictionary<SettingField, string[]> _options = new();
     readonly Dictionary<SettingField, GUIContent> _labels = new();
+    readonly Dictionary<SettingField, (string Text, Color For)> _hex = new(); // a Color field's hex text, and the value it was last in step with
     MenuStyles? _s;
     readonly Stopwatch _drawTime = new(); // draw work only, for the warm-up and first-open log lines
     string _summary = "", _hint = "", _section = "";
@@ -254,6 +263,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                     }
                     finally { GUILayout.EndVertical(); }
 
+                    float contentH = 0;
                     _paneScroll = GUILayout.BeginScrollView(_paneScroll, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none);
                     try
                     {
@@ -266,8 +276,10 @@ public sealed class MenuBehaviour : MonoBehaviour
                                 if (offscreen || row.Id == _selected) DrawPane(s, row);
                         }
                         finally { GUILayout.EndVertical(); }
+                        if (Event.current.type == EventType.Repaint) contentH = GUILayoutUtility.GetLastRect().height;
                     }
                     finally { GUILayout.EndScrollView(); }
+                    if (Event.current.type == EventType.Repaint) _paneFree = GUILayoutUtility.GetLastRect().height - contentH;
                 }
                 finally { GUILayout.EndHorizontal(); }
 
@@ -294,23 +306,12 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.EndHorizontal();
     }
 
-    // ---- the list: one row per mod; its circle switches it, the rest of it opens its pane ----
+    // ---- the list: one row per mod (name and status); a click opens its pane, whose header has its switch ----
     void DrawRow(MenuStyles s, MenuRow row)
     {
         var chosen = row.Id == _selected;
         var off = row.Off;
         GUILayout.BeginHorizontal(chosen ? s.RowSel : s.Row);
-        // The row's circle is its session on/off switch, as on FINAL's Installed tab.
-        if (row.CanToggleNow)
-        {
-            var on = GUILayout.Toggle(!off, off ? _off : _on, s.Dot);
-            if (on == off)
-            {
-                try { row.SetEnabled(on); }
-                catch (Exception ex) { Fail(row, "enable/disable", ex); }
-            }
-        }
-        else GUILayout.Space(s.DotSize + s.Dot.margin.right);
         GUILayout.Label(row.Name, s.Name);
         GUILayout.Label(off ? "Off" : StateNames[(int)row.State], s.TagFor(row.State, off), GUILayout.ExpandWidth(false));
         GUILayout.EndHorizontal();
@@ -324,10 +325,11 @@ public sealed class MenuBehaviour : MonoBehaviour
         var r = GUILayoutUtility.GetLastRect();
         var e = Event.current;
         if (chosen && e.type == EventType.Repaint) GUI.DrawTexture(new Rect(r.x, r.y, s.Px(3), r.height), s.Accent);
-        // A control inside (the on/off circle) Use()s its own clicks, so a click that gets here is on the row.
+        // A control inside would Use() its own clicks, so a click that gets here is on the row.
         if (e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition))
         {
-            if (!chosen) { _selected = id; _paneScroll = Vector2.zero; _capturing = null; }
+            // _paneFree was measured under the last pane: a mod page would size its scroll view by it for a frame.
+            if (!chosen) { _selected = id; _paneScroll = Vector2.zero; _paneFree = 0; _capturing = null; }
             e.Use();
         }
     }
@@ -398,12 +400,35 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         var off = row.Off;
         GUILayout.BeginHorizontal();
-        GUILayout.Label(row.Name, s.PaneTitle, GUILayout.ExpandWidth(false));
-        GUILayout.Label(row.Version, s.Version, GUILayout.ExpandWidth(false));
+        // One height for the row, so the text sits level with the switch.
+        var h = GUILayout.Height(s.ControlH);
+        DrawPath(s, row, h);
+        GUILayout.Label(row.Version, s.Version, GUILayout.ExpandWidth(false), h);
         GUILayout.FlexibleSpace();
-        GUILayout.Label(off ? "Off" : StateNames[(int)row.State], s.TagFor(row.State, off), GUILayout.ExpandWidth(false));
+        // The mod's session on/off switch, as on FINAL's Installed tab.
+        if (row.CanToggleNow)
+        {
+            var on = GUILayout.Toggle(!off, off ? _off : _on, s.Switch);
+            if (on == off)
+            {
+                try { row.SetEnabled(on); }
+                catch (Exception ex) { Fail(row, "enable/disable", ex); }
+            }
+        }
+        else GUILayout.Space(0); // CanToggleNow is read live: the same control count in every pass
+        // One width for every status, so the switch before it stays put when "Loaded" turns "Off".
+        GUILayout.Label(off ? "Off" : StateNames[(int)row.State], s.TagFor(row.State, off), GUILayout.Width(StatusWidth(s)), h);
         GUILayout.EndHorizontal();
         DrawDetails(s, row);
+    }
+
+    float StatusWidth(MenuStyles s)
+    {
+        if (_statusFor == s) return _statusW;
+        _statusFor = s;
+        _statusW = s.TagDim.CalcSize(new GUIContent("Off")).x;
+        foreach (var n in StateNames) _statusW = Mathf.Max(_statusW, s.TagDim.CalcSize(new GUIContent(n)).x);
+        return _statusW;
     }
 
     void DrawDetails(MenuStyles s, MenuRow row)
@@ -443,11 +468,60 @@ public sealed class MenuBehaviour : MonoBehaviour
             if (hasFields) GUILayout.Space(s.Px(14));
             GUILayout.BeginVertical();
             var skin = GUI.skin;
-            GUI.skin = s.ModSkin(skin);
-            try { row.DrawCustom(); _errors.Succeeded(row.Id); }
+            GUI.skin = s.ModSkin(skin, row.Id);
+            if (!_pageHooks) InstallPageHooks();
+            var layout = Event.current.type == EventType.Layout;
+            var page = Page(row);
+            // ModPage ends the page session and closes its own groups before this finally.
+            try { page.Page.Draw(s, page.Draw, _paneFree); _errors.Succeeded(row.Id); }
             catch (Exception ex) { Fail(row, row.Foreign != null ? "OnGUI" : "OnCustomGUI", ex); }
-            finally { GUI.skin = skin; GUILayout.EndVertical(); }
+            finally
+            {
+                GUI.skin = skin; GUILayout.EndVertical();
+                if (layout) TookPageRecord(row.Id, page.Page.Last);
+            }
         }
+    }
+
+    (ModPage Page, Action Draw) Page(MenuRow row)
+    {
+        if (!_pages.TryGetValue(row.Id, out var p))
+            _pages[row.Id] = p = (new ModPage(ex => _log.Error($"menu: mod page drawing failed for {row.Id} (a Celestine error; the page now draws as the mod does)", ex)), row.DrawCustom);
+        return p;
+    }
+
+    /// <summary>
+    /// The pane title: the path bar on a mod page ("JipperResourcePack › BPM"; the mod's name goes back to the root), the
+    /// mod's name elsewhere. Always three controls, so a path that changes during a frame keeps every pass's count.
+    /// </summary>
+    void DrawPath(MenuStyles s, MenuRow row, GUILayoutOption h)
+    {
+        var page = row.HasCustomSection ? Page(row).Page : null;
+        var crumbs = page?.Crumbs(row.Name);
+        var deep = crumbs is { Count: > 1 };
+        var noExpand = GUILayout.ExpandWidth(false);
+        // A sub-page's back button. On the root a zero-width button instead, so every pass has the same controls.
+        var back = deep ? GUILayout.Button("‹", s.PathBack, noExpand, h) : GUILayout.Button(GUIContent.none, GUIStyle.none, GUILayout.Width(0), h);
+        if ((GUILayout.Button(row.Name, deep ? s.PathDim : s.PathLast, noExpand, h) || back) && deep) { page!.Open(null); _paneScroll = Vector2.zero; }
+        GUILayout.Label(deep ? " › " : "", s.PathDim, noExpand, h);
+        GUILayout.Label(deep ? crumbs![1] : "", s.PathLast, noExpand, h);
+    }
+
+    // Before the first mod page draws, so the mod's GUI code compiles against the patched methods.
+    void InstallPageHooks()
+    {
+        _pageHooks = true;
+        try { PageHooks.Install(new HarmonyLib.Harmony("celestine.pages")); }
+        catch (Exception e) { _log.Error("menu: could not hook IMGUI for mod pages", e); }
+    }
+
+    void TookPageRecord(string rowId, IReadOnlyList<PageItem> record)
+    {
+        var frame = Time.frameCount;
+        var changed = rowId != _pageRow || frame - _pageFrame > 1 || record.Count != _pageRecord.Count;
+        for (var i = 0; !changed && i < record.Count; i++) changed = record[i].Kind != _pageRecord[i].Kind;
+        _pageRow = rowId; _pageFrame = frame; _pageRecord = record;
+        if (changed && _cfg.debugPageRecord) _log.Info($"page-record {rowId}\n{PageRecord.Format(record)}");
     }
 
     void Apply(MenuRow row, object obj, SettingField f, object? value)
@@ -484,7 +558,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             switch (f.Kind)
             {
                 case SettingKind.Toggle:
-                    var b = GUILayout.Toggle(cur is true, GUIContent.none, s.FieldDot);
+                    var b = GUILayout.Toggle(cur is true, GUIContent.none, s.Switch);
                     GUILayout.Label(cur is true ? _fieldOn : _fieldOff, s.Value, GUILayout.ExpandWidth(false));
                     GUILayout.FlexibleSpace();
                     if (b != (cur is true)) Apply(row, obj, f, b);
@@ -514,30 +588,15 @@ public sealed class MenuBehaviour : MonoBehaviour
                     break;
                 case SettingKind.Color:
                     var col = cur is Color cc ? cc : Color.white;
-                    GUILayout.BeginVertical();
-                    var r = Channel(s, "R", col.r); var g = Channel(s, "G", col.g); var bl = Channel(s, "B", col.b); var a = Channel(s, "A", col.a);
-                    GUILayout.EndVertical();
-                    GUILayout.BeginVertical(GUILayout.Width(s.Px(84)));
-                    var old = GUI.color; GUI.color = col;
-                    GUILayout.Box(GUIContent.none, s.Swatch);
-                    GUI.color = old;
-                    GUILayout.Label("#" + ColorUtility.ToHtmlStringRGBA(col), s.Value);
-                    GUILayout.EndVertical();
-                    var nc = new Color(r, g, bl, a);
+                    // The hex text is re-read from the value only when the value changed elsewhere, so partial typing stays.
+                    if (!_hex.TryGetValue(f, out var hex) || hex.For != col) hex = (ColorControl.Hex(col, true, true, true), col);
+                    var text = hex.Text;
+                    var nc = ColorControl.Draw(s, col, true, ref text).Color;
+                    _hex[f] = (text, nc);
                     if (nc != col) Apply(row, obj, f, nc);
                     break;
             }
         }
         finally { GUILayout.EndHorizontal(); }
-    }
-
-    static float Channel(MenuStyles s, string name, float v)
-    {
-        GUILayout.BeginHorizontal();
-        GUILayout.Label(name, s.Value, GUILayout.Width(s.Px(16)));
-        var nv = GUILayout.HorizontalSlider(v, 0f, 1f, s.Slider, s.Thumb);
-        GUILayout.Label(Mathf.RoundToInt(v * 255).ToString(CultureInfo.InvariantCulture), s.Value, GUILayout.Width(s.Px(32)));
-        GUILayout.EndHorizontal();
-        return nv;
     }
 }

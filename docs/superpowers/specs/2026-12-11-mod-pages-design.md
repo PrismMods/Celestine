@@ -37,6 +37,7 @@ The owner wants these pages to look and read like the rest of Celestine and FINA
 - Any cost while the menu is closed, or on pages other than the one drawn.
 - One mod's page breaking another's.
 - A page that shows controls from outside its section.
+- Accepted exception (ruling M15): the root page returns "closed" for every top-level arrow, so a mod that saves its expansion state (AT's `IsExpanded`) saves it closed. It is UI state, not a setting. *(implementation note, 2026-12-11)*.
 
 ## Approaches considered
 - **A, skin only.** Cheap, but controls a mod styles itself stay foreign, and nesting stays one long scroll.
@@ -63,6 +64,7 @@ They are installed the first time a mod page draws, and do nothing unless a "dra
 
   Rect x is used only as a tiebreak when it's known.
 - **On a page change**, Celestine draws the mod once with nothing hidden but inside a zero-height clipped group: invisible and not clickable. That records the newly opened section, and the page shows from the next frame, about 16 ms later *(my call)*.
+  - Built differently *(implementation note, 2026-12-11)*: the probe frame draws the opened section's arrow open and hides every control (each returns its incoming value), not a zero-height clipped group. Hidden controls take no space and draw nothing, so the page is blank for that one frame.
 
 ### Structure from the record (pure code, unit-tested)
 - **Top level** = the smallest indentation among controls that aren't inside a section.
@@ -70,11 +72,13 @@ They are installed the first time a mod page draws, and do nothing unless a "dra
 - **A section ends** at the next control at top-level indentation.
 - **Section identity** *(my call)*: its position among the top-level sections plus its header text. The saved path matches both; if either changed (the language changed, a tweak turned off), the page falls back to the root.
 - **Fallback threshold** *(my call)*: the whole page falls back, never part of it. It does so when:
-  - no section is found (no arrow and no top-level toggle with indented content);
+  - no section and no header row is found (no arrow and no top-level toggle with indented content). *(Implementation note, 2026-12-11: a page with header rows but no sections, e.g. AdofaiTweaks with every tweak off, is a root of plain rows, not a fallback.)*
   - or the mod drew anything with fixed-rect `GUI.*` calls during the page. The hooks also see `GUI.Toggle`/`Button`/`Label`/`TextField`/`Slider`, only to detect this.
 - **Header text** is the text of the toggle or label in the same horizontal group as the arrow. JRP draws `[▶][☐ BPM]`; AT draws `[☐][Disable Effects][- description]`.
+  - An empty-text arrow counts only before a toggle title (AT, JRP's 판정 타이밍 범위). `[☐][Label]` is the mod's own checkbox and is drawn as the mod draws it. Only glyph arrows (`▶`, `◢`…) are forced open or closed; an empty one is hidden and keeps its state *(implementation note, 2026-12-11)*.
 - **Colour runs:** consecutive groups whose first label is `R`, `G`, `B` (and `A`), each holding one slider, with an optional `Hex`/`Hex:` field just before or after. Slider range 0–1 or 0–255.
 - **Lone hex field:** a text field whose label is `Hex`/`Hex:` or whose value matches `#?[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?`, with no R/G/B run beside it.
+  - Built narrower *(implementation note, 2026-12-11)*: a lone hex field needs both a label ending in `Hex` and a value matching the pattern.
 
 ### What each page shows
 **Root page:**
@@ -83,7 +87,9 @@ They are installed the first time a mod page draws, and do nothing unless a "dra
 - Each section becomes one row: switch (if the header had a checkbox), title, then the header's other controls as the mod drew them (restyled), then `›`. Examples of those controls: JRP's colour-group `Reset` button, its current-font label.
 - Clicking the row's empty area opens the section's page. Clicking a control works the control.
 - AT's grey description text after a tweak's name is dropped from the row.
+  - Also on the section page's header row *(implementation note, 2026-12-11)*.
 - Header controls are never hidden, so no mod feature becomes unreachable *(my call)*.
+  - Exception (ruling M16) *(implementation note, 2026-12-11)*: a header's title is hidden and redrawn by Celestine as a label. When the title is a mod Button, that happens only on root rows, whose click opens the page. On rows that open no page (a section page's header, a chevron row), the mod's Button stays its own control, so its action still works.
 
 **Section page:**
 - That section's arrow returns "open". Every control outside the section is hidden as above.
@@ -117,6 +123,7 @@ They are installed the first time a mod page draws, and do nothing unless a "dra
 - **Path bar:** segments in the PaneTitle size. Earlier segments are Dim and clickable, the last is Text. Separated by ` › `.
 - **Pane header:** path bar, version, then on the right the mod's switch and its status text.
 - **Indentation** inside a page is kept but snapped to one step (Px(16)) per level, so nesting reads evenly.
+  - Not built (ruling M9) *(implementation note, 2026-12-11)*: the Space hooks can only hide a Space, not resize it, so indents stay as the mod draws them. To build it, add a Space Override in PageHooks.
 
 ### State
 - A mod switched off in the page header shows its page as today: `DrawDetails` still draws a disabled mod's section.

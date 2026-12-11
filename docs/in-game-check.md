@@ -39,6 +39,35 @@ Rows 19-21 were added after the 2026-12-10 run and have not been run.
 | 20 | Open the menu and change any sample setting (for example the Count slider). Release the mouse, then search LOG for `sample: settings changed`. | The line appears once for that change, after the change is saved. | |
 | 21 | Quit the game (menu or Cmd+Q) and search LOG. | A line `sample: unload` appears. | |
 
+### Mod pages
+
+Needs JipperResourcePack (JRP), AdofaiTweaks (AT) and JALib in `Mods/`. JRP's settings file is `Mods/JipperResourcePack/Settings.json`.
+
+| # | Procedure | Expected observation | Result |
+|---|-----------|----------------------|--------|
+| 22 | Open the menu and look at the mod list. | Rows show name and status text, no on/off dots. | pass |
+| 23 | Open a mod's pane and click the header switch off, then on again. | The mod turns off ("Off") and back on; the switch stays under the pointer for the second click. | pass (the switch moved sideways when the status width changed; fixed in a5bd575, rechecked 2026-12-11: steady) |
+| 24 | Open JRP. | The root shows one row per section (switch, bold title, `›`), the size slider, the 판정 타이밍 범위 row and 크레딧; no section bodies. | pass |
+| 25 | Click the BPM row's empty area, then the mod's name in the path bar. | The BPM page opens with "JipperResourcePack › BPM" as the title and the header row first; the name goes back to the root. | pass |
+| 26 | On the BPM page, click the `▸` chevrons (BPM 색, then 0%). | Each opens inline and shows `▾`. | pass |
+| 27 | With 0% open, look at the colour editor. | Celestine's colour control (R G B A sliders, swatch, hex) replaces JRP's Hex/R/G/B/A rows. | pass |
+| 28 | Drag G, then compare JRP's Settings.json with a copy taken before. | Only the colour's `g` changed. | pass |
+| 29 | Type the previous hex into Celestine's hex field. | The colour returns to it. | pass |
+| 30 | Type in BPM's max BPM field, then compare Settings.json. | Only `BpmColorMax` changed, and the field kept focus while typing. | pass |
+| 31 | Click JRP's 색상 초기화 under the colour. | The colour resets and Celestine's control follows. | pass |
+| 32 | Open AT with every tweak off. | No sections but header rows, so the page is a root of plain rows (Celestine switch + title, no `›`); the path bar shows only the name. Changed by 1b5a839. | pending owner check |
+| 33 | Turn one AT tweak on. | It becomes a section row a frame later, and its page opens from the row. | pass |
+| 34 | On an AT colour tweak page (Planet Color, Red Planet on), drag one channel of Body or Tail. | Celestine's colour control replaces each of AT's Body and Tail editors; a drag changes only that channel. | pass |
+| 35 | Open JALib. | No sections: the fallback page, drawn as before and restyled. | pass (toggles overlapped and text shrank after visiting AT; fixed in a5bd575, rechecked 2026-12-11: per-mod skin OK, pills don't overlap) |
+| 36 | After rows 22-35, search Player.log and LOG for GUILayout errors (`Getting control`, `GUILayout`, `ArgumentException`). | None. | pass |
+| 37 | Open JRP's 폰트 page. | The font list fills the page down to the pane's bottom, with no gap and no overshoot. | pending owner check |
+| 38 | Look at the font list's rows. | Flat list rows, not buttons. | pending owner check |
+| 39 | Scroll the font list with the mouse wheel, then look at its scrollbar. | The wheel scrolls it; the bar is styled (dim thumb, no arrow buttons). | pending owner check |
+| 40 | On the BPM page, click a chevron row's empty area (not the `▸`). | The foldout opens or closes, as clicking the `▸` does. | pending owner check |
+| 41 | On a root, look at a header toggle that opens no page (JRP's 판정 타이밍 범위, an AT tweak that is off). | Celestine's switch, and it turns the setting on and off. | pending owner check |
+| 42 | Look at the last row before other content on a page. | A hairline under it, as between rows. | pending owner check |
+| 43 | Open a mod's pane and look at the header's status text ("On"/"Off") beside the switch. | It sits left in its fixed width, right by the switch, for every status. | pending owner check |
+
 ## Run of 2026-12-10
 
 Celestine 0.1.0 at 6ee62c0 on an Apple Silicon Mac (macOS, Darwin 24.6), ADOFAI 3.4.0 (Unity 6000.3.25f1), launched through Steam with `run.sh` as the launch option. There were two arm64 launches and one Rosetta launch. The Rosetta launch used a throwaway copy of `run.sh` with `archpreference="x86_64"`, which is not shipped.
@@ -49,3 +78,14 @@ Seen during the run, not covered by a row:
 - Input given to the menu also reaches the game. Typing `hi there` into Greeting while the level editor was open started editor playback, probably from the space.
 - Player.log has one `NullReferenceException` in `PlayerSelect.Choose`, called from `PauseMenu.Update`, after scripted clicks on the pause menu. The stack is all game code with no loader frames.
 - Player.log has `Mods detected! Disabling exception capturing`. The game sees Celestine as a mod.
+
+## Run of 2026-12-11 (mod pages, rows 22-36)
+
+Celestine at 84bd28d, same machine and game. Rows 23 and 35 found three issues, fixed in a5bd575 and rechecked in-game the same day (per-mod skin OK, pills don't overlap, header switch steady):
+- AT's changes to GUI.skin leaked into other mods' pages (now one skin per mod);
+- pill toggles overlapped under a small font (the toggle is now exactly the pill's height);
+- the header switch moved when the status text changed width (the status has one width now).
+
+Seen during the run, not Celestine:
+- AT 2.9.3's Planet Color and Planet Opacity patches fail on ADOFAI 3.4.0.
+- The root page writes AT's `IsExpanded=false`: it closes every top-level arrow by design (spec "What each page shows").
