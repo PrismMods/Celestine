@@ -58,10 +58,10 @@ public class NativeLoaderTests
             $$"""{"id":"{{id}}","version":"1.0.0","entry":{"assembly":"Fixtures.Mods.dll","type":"Fixtures.Mods.{{type}}"}{{extra}}}""");
     }
 
-    Dictionary<string, (ModState State, string? Error)> Run(string? gameVersion = "2.9.0", Func<IForeignHost>? umm = null, Func<IForeignHost>? melon = null)
+    Dictionary<string, (ModState State, string? Error)> Run(string? gameVersion = "2.9.0", Func<IForeignHost>? umm = null, Func<IForeignHost>? melon = null, ISet<string>? off = null)
     {
         var plan = LoadOrder.Plan(Discovery.Scan(_paths, _log));
-        _result = NativeLoader.LoadAll(plan, _paths, gameVersion, _report, _log, umm: umm, melon: melon);
+        _result = NativeLoader.LoadAll(plan, _paths, gameVersion, _report, _log, umm: umm, melon: melon, off: off);
         _loaded.AddRange(_result.Native);
         var path = Path.Combine(_root, "r.json");
         _report.WriteAtomically(path);
@@ -76,7 +76,7 @@ public class NativeLoaderTests
         NativeMod("b", "GoodB");
         var plan = LoadOrder.Plan(Discovery.Scan(_paths, _log));
         var loaded = new List<LoadedMod>();
-        using var e = NativeLoader.LoadEach(plan, _paths, "2.9.0", _report, _log, null, null, null, loaded, new List<IForeignMod>()).GetEnumerator();
+        using var e = NativeLoader.LoadEach(plan, _paths, "2.9.0", _report, _log, null, null, null, loaded, new List<IForeignMod>(), null).GetEnumerator();
         Assert.That(_log.Lines.Any(l => l.Contains("Loaded ")), Is.False, "nothing loads before the first step");
         var outcomes = new List<ModOutcome>();
         while (e.MoveNext()) outcomes.Add(e.Current);
@@ -93,10 +93,39 @@ public class NativeLoaderTests
         NativeMod("good", "Good");
         var plan = LoadOrder.Plan(Discovery.Scan(_paths, _log));
         var loaded = new List<LoadedMod>();
-        var outcomes = NativeLoader.LoadEach(plan, _paths, "2.9.0", _report, _log, null, null, null, loaded, new List<IForeignMod>()).ToList();
+        var outcomes = NativeLoader.LoadEach(plan, _paths, "2.9.0", _report, _log, null, null, null, loaded, new List<IForeignMod>(), null).ToList();
         _loaded.AddRange(loaded);
         Assert.That(outcomes.Select(o => (o.Mod.Id, o.State)), Is.EqualTo(new[] { ("a", ModState.Failed), ("good", ModState.Loaded) }));
         Assert.That(_log.Lines, Has.Some.Contains("Loaded good"));
+    }
+
+    [Test]
+    public void Off_SkippedInPlace_StateOff_NoError()
+    {
+        NativeMod("a", "Good");
+        NativeMod("b", "GoodB");
+        var r = Run(off: new HashSet<string> { "a" });
+        Assert.That(r["a"], Is.EqualTo((ModState.Off, (string?)null)));
+        Assert.That(r["b"].State, Is.EqualTo(ModState.Loaded));
+        Assert.That(_report.Entries.Select(e => e.Mod.Id), Is.EqualTo(new[] { "a", "b" }));
+        Assert.That(Target.Value(), Is.EqualTo("base+B"), "a's OnLoad never ran");
+    }
+
+    [Test]
+    public void Off_Dependent_SkippedWithReason()
+    {
+        NativeMod("a", "Good");
+        NativeMod("b", "GoodB", ",\"requires\":{\"a\":\"*\"}");
+        var r = Run(off: new HashSet<string> { "a" });
+        Assert.That(r["b"], Is.EqualTo((ModState.Skipped, "needs a, which is off")));
+    }
+
+    [Test]
+    public void Off_ReportFile_SaysOff()
+    {
+        NativeMod("a", "Good");
+        Run(off: new HashSet<string> { "a" });
+        Assert.That(File.ReadAllText(Path.Combine(_root, "r.json")), Does.Contain("\"state\": \"off\""));
     }
 
     [Test]

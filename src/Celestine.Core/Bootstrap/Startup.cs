@@ -116,6 +116,7 @@ internal static class Startup
         internal string? GameVersion;
         internal readonly LoadReport Report = new();
         internal SettingsStore Store = null!;
+        internal ISet<string> Off = new HashSet<string>();
         internal Lazy<IForeignHost> Umm = null!, Ml = null!;
         internal readonly List<LoadedMod> Native = new();
         internal readonly List<IForeignMod> Foreign = new();
@@ -142,6 +143,7 @@ internal static class Startup
         var r = new LoadRun { Store = new SettingsStore(_paths.SettingsDir, Log) };
         try { r.Mods = Discovery.Scan(_paths, Log); } catch (Exception e) { Fail("discovery", e); }
         try { r.Plan = LoadOrder.Plan(r.Mods); } catch (Exception e) { Fail("load order", e); }
+        try { r.Off = OffList.Read(_paths.OffListPath, Log); } catch (Exception e) { Fail("reading the off list", e); }
         try { r.GameVersion = GameVersion(); } catch (Exception e) { Fail("reading Application.version", e); }
         // One host per layer for the launch and every reload; each factory still runs at most once.
         r.Umm = new Lazy<IForeignHost>(UmmHost);
@@ -151,7 +153,7 @@ internal static class Startup
 
     // LoadEach runs Patching.Init (again; Hook ran it first) before it calls UmmHost or MlHost, so UMM and ML mods patch on the chosen backend.
     internal static IEnumerator<ModOutcome> Each(LoadRun r) =>
-        NativeLoader.LoadEach(r.Plan, _paths, r.GameVersion, r.Report, Log, r.Store, () => r.Umm.Value, () => r.Ml.Value, r.Native, r.Foreign).GetEnumerator();
+        NativeLoader.LoadEach(r.Plan, _paths, r.GameVersion, r.Report, Log, r.Store, () => r.Umm.Value, () => r.Ml.Value, r.Native, r.Foreign, r.Off).GetEnumerator();
 
     internal static void Finish(LoadRun r)
     {

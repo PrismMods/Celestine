@@ -6,7 +6,7 @@ using Newtonsoft.Json;
 
 namespace Celestine;
 
-public enum ModState { Loaded, Failed, Skipped, Unsupported }
+public enum ModState { Loaded, Failed, Skipped, Unsupported, Off }
 
 /// <summary>What happened to each mod this launch; written to celestine/load-report.json for the mod manager.</summary>
 public sealed class LoadReport

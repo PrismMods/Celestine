@@ -418,6 +418,15 @@ public class MenuModelTests
     }
 
     [Test]
+    public void OffState_RowIsOff_GreyDot_CountedOff()
+    {
+        var row = new MenuRow("a", "A", "1.0.0", ModState.Off, null, null);
+        Assert.That(row.Off, Is.True);
+        Assert.That(MenuModel.DotOf(row.State, row.Off, row.Error, 0), Is.EqualTo(MenuDot.Off));
+        Assert.That(MenuOverview.Counts(new[] { (row.State, row.Off) }), Is.EqualTo("1 off"));
+    }
+
+    [Test]
     public void Dots()
     {
         Assert.That(MenuModel.DotOf(ModState.Loaded, false, null, 0), Is.EqualTo(MenuDot.Ok));

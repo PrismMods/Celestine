@@ -11,6 +11,7 @@ public sealed class GamePaths
     public string SettingsDir { get; }
     public string LogsDir { get; }
     public string ReportPath { get; }
+    public string OffListPath { get; }
 
     public GamePaths(string gameRoot)
     {
@@ -21,5 +22,6 @@ public sealed class GamePaths
         SettingsDir = Path.Combine(LoaderDir, "Settings");
         LogsDir = Path.Combine(LoaderDir, "Logs");
         ReportPath = Path.Combine(LoaderDir, "load-report.json");
+        OffListPath = Path.Combine(LoaderDir, "mods-off.json");
     }
 }

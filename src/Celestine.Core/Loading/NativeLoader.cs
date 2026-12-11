@@ -80,12 +80,13 @@ public static class NativeLoader
     /// <param name="store">The store mods save settings through; Startup passes the one its menu uses. Null: a new one on <see cref="GamePaths.SettingsDir"/>.</param>
     /// <param name="umm">Makes the UMM layer; called once, at the first UMM mod, so a launch without UMM mods loads none of it. Null: UMM mods are unsupported.</param>
     /// <param name="melon">Makes the ML layer, likewise at the first ML mod. Null: ML mods are unsupported.</param>
+    /// <param name="off">Ids switched off: skipped in their load-order place as <see cref="ModState.Off"/>.</param>
     public static LoadResult LoadAll(IReadOnlyList<Planned> plan, GamePaths paths, string? gameVersion, LoadReport report, ILog log, SettingsStore? store = null,
-        Func<IForeignHost>? umm = null, Func<IForeignHost>? melon = null)
+        Func<IForeignHost>? umm = null, Func<IForeignHost>? melon = null, ISet<string>? off = null)
     {
         var loaded = new List<LoadedMod>();
         var foreign = new List<IForeignMod>();
-        foreach (var _ in LoadEach(plan, paths, gameVersion, report, log, store, umm, melon, loaded, foreign)) { }
+        foreach (var _ in LoadEach(plan, paths, gameVersion, report, log, store, umm, melon, loaded, foreign, off)) { }
         return new LoadResult(loaded, foreign);
     }
 
@@ -95,7 +96,7 @@ public static class NativeLoader
     /// <paramref name="foreign"/> fill as it goes.
     /// </summary>
     internal static IEnumerable<ModOutcome> LoadEach(IReadOnlyList<Planned> plan, GamePaths paths, string? gameVersion, LoadReport report, ILog log,
-        SettingsStore? store, Func<IForeignHost>? umm, Func<IForeignHost>? melon, List<LoadedMod> loaded, List<IForeignMod> foreign)
+        SettingsStore? store, Func<IForeignHost>? umm, Func<IForeignHost>? melon, List<LoadedMod> loaded, List<IForeignMod> foreign, ISet<string>? off)
     {
         // Before any HarmonyLib type: its static constructor installs detours.
         Patching.Init(log);
@@ -117,7 +118,7 @@ public static class NativeLoader
         {
             var m = p.Mod;
             var clock = Stopwatch.StartNew();
-            var (state, error, mod) = Decide(p, notLoaded, gameVersion, log, settings, ummHost, mlHost, foreign);
+            var (state, error, mod) = Decide(p, notLoaded, gameVersion, log, settings, ummHost, mlHost, foreign, off);
             if (mod != null) loaded.Add(mod);
             if (state != ModState.Loaded) notLoaded.TryAdd(m.Id, state);
             report.Add(m, state, error);
@@ -129,13 +130,14 @@ public static class NativeLoader
 
     /// <summary>Starts one planned mod as at launch (a reload starts its mods through here too); a foreign one is added to <paramref name="foreign"/>.</summary>
     internal static (ModState, string?, LoadedMod?) Decide(Planned p, Dictionary<string, ModState> notLoaded, string? gameVersion, ILog log, SettingsStore settings,
-        Lazy<IForeignHost>? umm, Lazy<IForeignHost>? melon, List<IForeignMod> foreign)
+        Lazy<IForeignHost>? umm, Lazy<IForeignHost>? melon, List<IForeignMod> foreign, ISet<string>? off)
     {
         var m = p.Mod;
         if (p.SkipReason != null) return (ModState.Skipped, p.SkipReason, null);
+        if (off != null && off.Contains(m.Id)) return (ModState.Off, null, null);
         foreach (var d in m.Requires)
             if (notLoaded.TryGetValue(d.Id, out var s))
-                return (ModState.Skipped, $"needs {d.Id}, which {(s == ModState.Failed ? "failed" : "was skipped")}", null);
+                return (ModState.Skipped, $"needs {d.Id}, which {(s == ModState.Failed ? "failed" : s == ModState.Off ? "is off" : "was skipped")}", null);
         if (m.Kind == ModKind.Umm) return LoadForeign(m, gameVersion, umm, "UMM", foreign);
         if (m.Kind == ModKind.Melon) return LoadForeign(m, gameVersion, melon, "ML", foreign);
 

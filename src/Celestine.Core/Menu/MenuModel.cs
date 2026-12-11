@@ -36,8 +36,8 @@ public sealed class MenuRow
         _custom = mod.Instance.GetType().GetMethod("OnCustomGUI", Type.EmptyTypes)!.DeclaringType != typeof(Mod);
     }
 
-    /// <summary>Loaded and switched off this session.</summary>
-    internal bool Off => Mod != null ? !Mod.Enabled : Foreign != null && !Foreign.Enabled;
+    /// <summary>Switched off at launch (the off list), or loaded and switched off this session.</summary>
+    internal bool Off => State == ModState.Off || (Mod != null ? !Mod.Enabled : Foreign != null && !Foreign.Enabled);
 
     internal void SetEnabled(bool on)
     {

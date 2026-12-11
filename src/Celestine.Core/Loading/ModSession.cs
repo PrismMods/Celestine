@@ -206,7 +206,7 @@ internal sealed class ModSession
         catch (Exception e) { return (ModState.Failed, LoadedMod.Unwrap(e).ToString()); }
 
         var foreign = new List<IForeignMod>();
-        var (state, error, native) = NativeLoader.Decide(p, notLoaded, _gameVersion, _log, _store, _umm, _melon, foreign);
+        var (state, error, native) = NativeLoader.Decide(p, notLoaded, _gameVersion, _log, _store, _umm, _melon, foreign, null);
         if (native != null) _native[m.Id] = native;
         if (foreign.Count > 0) _foreign[m.Id] = foreign[0];
         if (state != ModState.Loaded) _log.Warn($"{m.Id}: {state.ToString().ToLowerInvariant()}: {error}");
