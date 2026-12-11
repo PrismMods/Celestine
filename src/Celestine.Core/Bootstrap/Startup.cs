@@ -176,9 +176,7 @@ internal static class Startup
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void SetLanguage(SettingsStore store)
     {
-        var lang = MenuText.Resolve(store.LoadOrCreate<CelestineSettings>("celestine").language, MenuText.GameLanguage());
-        MenuText.Current = lang;
-        MenuStyles.UseLanguage(lang, Log);
+        MenuText.Current = MenuText.Resolve(store.LoadOrCreate<CelestineSettings>("celestine").language, MenuText.GameLanguage());
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

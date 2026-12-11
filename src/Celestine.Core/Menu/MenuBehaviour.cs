@@ -113,9 +113,11 @@ public sealed class MenuBehaviour : MonoBehaviour
     static readonly string Version = "v" + LoaderInfo.Version.ToString(3);
     string? _gameVersion;
     MenuLang? _lang;
+    bool _overviewNext; // the logo was clicked: the overview opens at the next Layout
     bool _relang; // the language may have changed (opened, or picked): checked at the next Layout, so a frame's passes match
 
-    // The setting over the game's language; on a change, the text and the styles (Chinese has its own font) rebuild.
+    // The setting over the game's language; on a change, the cached text rebuilds. Chinese draws in SUIT: Unity falls back
+    // to a system font for its characters (drawing in a system font itself repeated one string over every label).
     void Relang()
     {
         _relang = false;
@@ -123,8 +125,6 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (lang == _lang) return;
         _lang = lang;
         MenuText.Current = lang;
-        MenuStyles.UseLanguage(lang, _log);
-        _s?.Destroy(); _s = null;
         _close = _fieldOn = _fieldOff = _gameLang = null;
         _reload.Clear();
         _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} · ADOFAI {_gameVersion ?? MenuText.T("unknown")}";
@@ -409,6 +409,8 @@ public sealed class MenuBehaviour : MonoBehaviour
     void DrawMenu(bool offscreen)
     {
         if (_relang && Event.current.type == EventType.Layout) Relang();
+        if (_overviewNext && Event.current.type == EventType.Layout && _s != null) { _overviewNext = false; Select(_s, OverviewId); }
+        if (Event.current.type == EventType.Repaint) GUI.tooltip = ""; // IMGUI sets it only over a control and never clears it
         var scale = MenuStyles.ScaleFor(Screen.height) * Mathf.Clamp(_cfg.menuSize, 0.75f, 2f);
         if (_s == null || _s.Scale != scale) { _s?.Destroy(); _s = new MenuStyles(scale); _rect = default; }
         var s = _s;
@@ -513,9 +515,11 @@ public sealed class MenuBehaviour : MonoBehaviour
     static void DrawCard(MenuStyles s, string tip)
     {
         var c = new GUIContent(tip);
+        s.Card.wordWrap = false;
         var size = s.Card.CalcSize(c);
         var max = s.Px(320);
-        if (size.x > max) size = new Vector2(max, s.Card.CalcHeight(c, max));
+        if (size.x > max) { s.Card.wordWrap = true; size = new Vector2(max, s.Card.CalcHeight(c, max)); }
+        size.x = Mathf.Ceil(size.x) + 1; // a fraction short and the last word wraps under the card
         var m = Event.current.mousePosition;
         var x = Mathf.Min(m.x + s.Px(14), Screen.width - size.x - s.Px(4));
         var y = m.y + s.Px(20);
@@ -613,9 +617,10 @@ public sealed class MenuBehaviour : MonoBehaviour
             var slop = s.Px(4);
             // Measured on screen: in the window's own coordinates a drag moves the window with the mouse and never shows.
             var moved = GUIUtility.GUIToScreenPoint(e.mousePosition) - p;
-            // Used, as a row's click is: the rest of this pass would lay out the overview against the old page's layout,
-            // and Unity would leave the pass before the window's drag ends (the next click-and-move then dragged it).
-            if (r.Contains(e.mousePosition) && moved.sqrMagnitude <= slop * slop && _selected != OverviewId) { Select(s, OverviewId); e.Use(); }
+            // At the next Layout: switched in this pass, the rest of it lays out the overview against the old page's layout
+            // and Unity leaves the pass before the window's drag ends; used, the drag never sees its mouse-up. Either way
+            // the window then followed the next click-and-move.
+            if (r.Contains(e.mousePosition) && moved.sqrMagnitude <= slop * slop && _selected != OverviewId) _overviewNext = true;
         }
     }
 
@@ -691,7 +696,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         for (int i = 0; i < LanguageNames.Length; i++)
         {
             var on = _cfg.language == i;
-            if (GUILayout.Toggle(on, i == 0 ? _gameLang : LanguageNames[i], i == 3 ? s.ButtonCjk : s.Button, GUILayout.ExpandWidth(false)) && !on)
+            if (GUILayout.Toggle(on, i == 0 ? _gameLang : LanguageNames[i], s.Button, GUILayout.ExpandWidth(false)) && !on)
             {
                 _cfg.language = i; _relang = true;
                 try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the language", e); }

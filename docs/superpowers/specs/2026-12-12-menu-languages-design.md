@@ -27,7 +27,7 @@ NeoUMM's interface comes in English, Korean and Simplified Chinese; Celestine's 
 
 ## Chinese font
 
-When the menu's language is Chinese, the menu draws with a system font made by `Font.CreateDynamicFontFromOSFont` over PingFang SC (macOS), Microsoft YaHei (Windows) and Noto Sans CJK SC (Linux); English and Korean keep SUIT. Builder's call (owner's design said "check whether Unity falls back first"): use the system font always for Chinese, since an explicit font is deterministic and the check would only decide whether to skip it. Shipping Noto Sans SC (~10 MB) was rejected for size.
+Chinese draws in SUIT: Unity falls back to a system font for the characters SUIT lacks (seen in game, 2026-12-12). The first build drew the Chinese menu in a font from `Font.CreateDynamicFontFromOSFont`, and on this Unity (6000.3) every label then repeated the last string drawn, so it was removed. Shipping Noto Sans SC (~10 MB) stays rejected for size.
 
 ## Left to the builder
 
