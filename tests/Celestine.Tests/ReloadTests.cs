@@ -1,0 +1,548 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.ExceptionServices;
+using Fixtures;
+using HarmonyLib;
+using MelonLoader;
+using Mono.Cecil;
+using Mono.Cecil.Cil;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+
+namespace Celestine.Tests;
+
+/// <summary>
+/// In-place reload (reload spec). Every fixture copy gets an assembly name of its own, so no two mods share an
+/// assembly and Mono never hands one test another test's copy; "v2" of a mod is the same copy with a constant changed.
+/// </summary>
+[NonParallelizable]
+public class ReloadTests
+{
+    string _root = "";
+    GamePaths _paths = null!;
+    ListLog _log = null!;
+    LoadReport _report = null!;
+    ModSession _session = null!;
+    MelonHost? _ml;
+    CelestineHost? _umm;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _root = Path.Combine(Path.GetTempPath(), "reload " + Guid.NewGuid().ToString("N"));
+        _paths = new GamePaths(_root);
+        _log = new ListLog();
+        _report = new LoadReport();
+        _ml = null;
+        _umm = null;
+        Directory.CreateDirectory(_paths.ModsDir);
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+            if (a.GetName().Name!.StartsWith("Rl", StringComparison.Ordinal)) PatchOwners.Unpatch(a);
+        UnityModManagerNet.UnityModManager.modEntries.Clear();
+        Directory.Delete(_root, true);
+    }
+
+    static string Fixture(string file) => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Fixtures", file);
+
+    static void Unique(AssemblyDefinition a)
+    {
+        a.Name.Name = "Rl" + Guid.NewGuid().ToString("N");
+        a.MainModule.Name = a.Name.Name + ".dll";
+    }
+
+    string NativeDll(string id) => Path.Combine(_paths.ModsDir, id, "Fixtures.Mods.dll");
+
+    void NativeMod(string id, string type, string? extra = null)
+    {
+        Directory.CreateDirectory(Path.Combine(_paths.ModsDir, id));
+        using (var a = AssemblyDefinition.ReadAssembly(Fixture("Fixtures.Mods.dll")))
+        {
+            Unique(a);
+            a.Write(NativeDll(id));
+        }
+        File.WriteAllText(Path.Combine(_paths.ModsDir, id, "mod.json"),
+            $$"""{"id":"{{id}}","version":"1.0.0","entry":{"assembly":"Fixtures.Mods.dll","type":"Fixtures.Mods.{{type}}"}{{extra}}}""");
+    }
+
+    string MelonDll(string name) => Path.Combine(_paths.ModsDir, name + ".dll");
+
+    // Fixtures.MelonMod under MelonInfo name <name>; dontPatchAll keeps its prefix off MelonTargets.Value.
+    void MelonMod(string name, bool dontPatchAll = false)
+    {
+        using var a = AssemblyDefinition.ReadAssembly(Fixture("Fixtures.MelonMod.dll"));
+        Unique(a);
+        MelonFacadeTests.Rename(a, name);
+        if (dontPatchAll)
+        {
+            var ml = a.MainModule.AssemblyReferences.Single(r => r.Name == "MelonLoader");
+            var attr = new TypeReference("MelonLoader", "HarmonyDontPatchAllAttribute", a.MainModule, ml);
+            a.CustomAttributes.Add(new CustomAttribute(new MethodReference(".ctor", a.MainModule.TypeSystem.Void, attr) { HasThis = true }));
+        }
+        a.Write(MelonDll(name));
+    }
+
+    // The copy on disk with one string constant changed: "v2" of the mod.
+    static void ChangeConstant(string dll, string from, string to)
+    {
+        var bytes = File.ReadAllBytes(dll);
+        using var a = AssemblyDefinition.ReadAssembly(new MemoryStream(bytes));
+        var i = a.MainModule.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody).SelectMany(m => m.Body.Instructions)
+            .Single(x => x.OpCode == OpCodes.Ldstr && (string)x.Operand == from);
+        i.Operand = to;
+        a.Write(dll);
+    }
+
+    // A native mod in its own generated assembly whose N.Dep.Call() returns Fixtures.Mods.Lib.Version() of <lib>'s copy, requiring <lib>.
+    void DependentMod(string id, string lib)
+    {
+        var dir = Path.Combine(_paths.ModsDir, id);
+        Directory.CreateDirectory(dir);
+        using var libDef = AssemblyDefinition.ReadAssembly(NativeDll(lib));
+        var name = "Rl" + Guid.NewGuid().ToString("N");
+        using var a = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(name, new Version(1, 0)), name, ModuleKind.Dll);
+        var m = a.MainModule;
+        var t = new TypeDefinition("N", "Dep", Mono.Cecil.TypeAttributes.Public | Mono.Cecil.TypeAttributes.Class, m.ImportReference(typeof(Mod)));
+        var ctor = new MethodDefinition(".ctor", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.HideBySig
+            | Mono.Cecil.MethodAttributes.SpecialName | Mono.Cecil.MethodAttributes.RTSpecialName, m.TypeSystem.Void);
+        var il = ctor.Body.GetILProcessor();
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Call, m.ImportReference(typeof(Mod).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, null, Type.EmptyTypes, null)));
+        il.Emit(OpCodes.Ret);
+        var call = new MethodDefinition("Call", Mono.Cecil.MethodAttributes.Public | Mono.Cecil.MethodAttributes.Static, m.TypeSystem.String);
+        il = call.Body.GetILProcessor();
+        il.Emit(OpCodes.Call, m.ImportReference(libDef.MainModule.GetType("Fixtures.Mods.Lib").Methods.Single(x => x.Name == "Version")));
+        il.Emit(OpCodes.Ret);
+        t.Methods.Add(ctor);
+        t.Methods.Add(call);
+        m.Types.Add(t);
+        a.Write(Path.Combine(dir, "Dep.dll"));
+        File.WriteAllText(Path.Combine(dir, "mod.json"),
+            $$$"""{"id":"{{{id}}}","version":"1.0.0","entry":{"assembly":"Dep.dll","type":"N.Dep"},"requires":{"{{{lib}}}":"*"}}""");
+    }
+
+    string DepCall(string id) => (string)Native(id).Instance.GetType().GetMethod("Call")!.Invoke(null, null)!;
+
+    ModSession Start()
+    {
+        var plan = LoadOrder.Plan(Discovery.Scan(_paths, _log));
+        var store = new SettingsStore(_paths.SettingsDir, _log);
+        Func<IForeignHost> umm = () => _umm ??= new CelestineHost(_paths, _log);
+        Func<IForeignHost> ml = () => _ml ??= new MelonHost(_paths, _log);
+        var loaded = NativeLoader.LoadAll(plan, _paths, "2.9.0", _report, _log, store, umm, ml);
+        return _session = new ModSession(plan, loaded, _report, _paths, "2.9.0", _log, store, umm, ml);
+    }
+
+    LoadedMod Native(string id) => _session.Loaded.Native.Single(m => m.Context.Id == id);
+    IForeignMod Foreign(string id) => _session.Loaded.Foreign.Single(m => m.Id == id);
+
+    Dictionary<string, (string State, string? Error)> ReportFile() =>
+        JObject.Parse(File.ReadAllText(_paths.ReportPath))["mods"]!.ToDictionary(t => (string)t["id"]!, t => ((string)t["state"]!, (string?)t["error"]));
+
+    // ── Patch ownership ──
+
+    static int _hxCalls;
+    static void CountingPrefix() => _hxCalls++;
+
+    static object? Call(Type t, string name, params object[] args)
+    {
+        try { return t.GetMethod(name)!.Invoke(null, args); }
+        catch (TargetInvocationException e) when (e.InnerException != null) { ExceptionDispatchInfo.Capture(e.InnerException).Throw(); throw; }
+    }
+
+    [Test]
+    public void Teardown_RemovesOwnPatches_KeepsOthers()
+    {
+        // Both pick the same owner id and kind: ownership is by the assembly that declares the patch method.
+        const string owner = "celestine.tests.shared";
+        var dir = Path.Combine(_paths.ModsDir, "U");
+        Directory.CreateDirectory(dir);
+        File.Copy(Fixture("Fixtures.UmmMod.dll"), Path.Combine(dir, "Fixtures.UmmMod.dll"));
+        ModAssemblies.Init(Path.Combine(_root, "Cache"), _log);
+        var umm = ModAssemblies.Load(Path.Combine(dir, "Fixtures.UmmMod.dll"));
+        var patches = umm.GetType("Fixtures.UmmMod.Patches", true)!;
+        var target = typeof(UmmTargets).GetMethod(nameof(UmmTargets.Shared))!;
+        _hxCalls = 0;
+        try
+        {
+            new Harmony(owner).Patch(target, prefix: new HarmonyMethod(typeof(ReloadTests), nameof(CountingPrefix)) { priority = Priority.First });
+            Call(patches, "Prefix", owner, target);
+            Assert.That(UmmTargets.Shared(), Is.EqualTo("umm"));
+            Assert.That(_hxCalls, Is.EqualTo(1));
+
+            Assert.That(PatchOwners.Unpatch(umm), Is.EqualTo(1));
+            Assert.That(UmmTargets.Shared(), Is.EqualTo("base"), "the UMM prefix is gone");
+            Assert.That(_hxCalls, Is.EqualTo(2), "the HarmonyX prefix of the same owner and kind still runs");
+            Assert.That(Call(patches, "Owners", target), Is.Empty, "gone from 0Harmony_UMM's registry");
+
+            Call(patches, "Prefix", owner, target);
+            Assert.That(PatchOwners.Unpatch(typeof(ReloadTests).Assembly), Is.GreaterThanOrEqualTo(1));
+            Assert.That(UmmTargets.Shared(), Is.EqualTo("umm"), "the UMM prefix stays");
+            Assert.That(_hxCalls, Is.EqualTo(2), "the HarmonyX prefix is gone");
+            Assert.That(Harmony.GetPatchInfo(target)!.Prefixes.Select(p => p.PatchMethod.Name), Is.EqualTo(new[] { "SkipWithUmm" }),
+                "HarmonyX carries only the UMM prefix's mirror");
+        }
+        finally
+        {
+            Call(patches, "Remove", owner);
+            new Harmony(owner).UnpatchSelf();
+        }
+    }
+
+    // ── Dependents ──
+
+    static ModCandidate C(string id, params string[] requires) => new(id, id, "1.0.0", null, ModKind.Native, "/m/" + id,
+        requires.Select(r => new Dependency(r, VersionRange.Parse("*"))).ToList(), new List<string>(), 0, null);
+
+    [Test]
+    public void Dependents_Transitive_InLoadOrder()
+    {
+        var mods = new[] { C("lib"), C("a", "LIB"), C("other"), C("b", "a"), C("c", "other", "b"), C("d", "other") };
+        Assert.That(LoadOrder.Dependents("lib", mods), Is.EqualTo(new[] { "a", "b", "c" }));
+        Assert.That(LoadOrder.Dependents("other", mods), Is.EqualTo(new[] { "c", "d" }));
+        Assert.That(LoadOrder.Dependents("c", mods), Is.Empty);
+    }
+
+    // ── Reload ──
+
+    [Test]
+    public void Reload_ChangedDll_NewCodeRuns_OldDoesNot_Native()
+    {
+        NativeMod("a", "Good");
+        NativeMod("b", "GoodB");
+        var s = Start();
+        Assert.That(Target.Value(), Is.EqualTo("base+A+B"));
+        var old = Native("a");
+
+        ChangeConstant(NativeDll("a"), "+A", "+A2");
+        var r = s.Reload("a");
+
+        Assert.That(r.Mods, Is.EqualTo(new[] { ("a", ModState.Loaded, (string?)null) }));
+        Assert.That(Target.Value(), Is.EqualTo("base+B+A2"), "the new postfix runs, the old one doesn't, b's stays");
+        var fresh = Native("a");
+        Assert.That(fresh, Is.Not.SameAs(old));
+        var asm = fresh.Instance.GetType().Assembly;
+        Assert.That(asm.GetName().Name, Does.StartWith(old.Instance.GetType().Assembly.GetName().Name + ".r"));
+        Assert.That(ModAssemblies.Location(asm), Is.EqualTo(Path.GetFullPath(NativeDll("a"))));
+        Assert.That(s.Rows.Single(x => x.Id == "a").Mod, Is.SameAs(fresh), "the row shows the new copy");
+        Assert.That(s.Rows.Single(x => x.Id == "b").Mod, Is.SameAs(Native("b")));
+    }
+
+    [Test]
+    public void Reload_ChangedDll_NewCodeRuns_OldDoesNot_Melon()
+    {
+        MelonMod("Mel");
+        MelonMod("Other", dontPatchAll: true);
+        var s = Start();
+        Assert.That(MelonTargets.Value(), Is.EqualTo("melon"));
+        var old = Foreign("Mel");
+        var other = Foreign("Other");
+
+        ChangeConstant(MelonDll("Mel"), "melon", "melon2");
+        var r = s.Reload("Mel");
+
+        Assert.That(r.Mods, Is.EqualTo(new[] { ("Mel", ModState.Loaded, (string?)null) }));
+        Assert.That(MelonTargets.Value(), Is.EqualTo("melon2"));
+        var fresh = Foreign("Mel");
+        Assert.That(fresh.Assembly, Is.Not.SameAs(old.Assembly));
+        Assert.That(MelonFacadeTests.Calls(old).Count(c => c == "deinit"), Is.EqualTo(1));
+        Assert.That(MelonFacadeTests.Calls(old), Does.Not.Contain("quit"), "a reload is not a quit");
+        Assert.That(MelonFacadeTests.Calls(other), Does.Not.Contain("quit").And.Not.Contain("deinit"), "the other Melon is untouched");
+        Assert.That(MelonCoroutines.Queued.Select(q => q.Owner), Does.Not.Contain(old.Assembly).And.Contain(fresh.Assembly));
+
+        MelonFacadeTests.Calls(old).Clear();
+        MelonRunner.RunUpdate();
+        Assert.That(MelonFacadeTests.Calls(old), Is.Empty, "the old copy gets no callbacks");
+        Assert.That(MelonFacadeTests.Calls(fresh).Last(), Is.EqualTo("update"));
+
+        // Quit after a reload: each current Melon gets OnApplicationQuit then OnDeinitializeMelon, once; the old copy nothing.
+        NativeLoader.SaveAll(s.Loaded, _log);
+        NativeLoader.UnloadAll(s.Loaded, _log);
+        Assert.That(MelonFacadeTests.Calls(fresh).SkipWhile(c => c != "quit"), Is.EqualTo(new[] { "quit", "deinit" }));
+        Assert.That(MelonFacadeTests.Calls(other).SkipWhile(c => c != "quit"), Is.EqualTo(new[] { "quit", "deinit" }));
+        Assert.That(MelonFacadeTests.Calls(old), Is.Empty);
+    }
+
+    [Test]
+    public void Reload_WithDependent_DependentRunsAgainstNewCopy()
+    {
+        NativeMod("q", "Plain");
+        DependentMod("d", "q");
+        var s = Start();
+        Assert.That(DepCall("d"), Is.EqualTo("lib-v1"));
+
+        ChangeConstant(NativeDll("q"), "lib-v1", "lib-v2");
+        Assert.That(s.Reload("q").Mods, Is.EqualTo(new[] { ("q", ModState.Loaded, (string?)null), ("d", ModState.Loaded, null) }));
+        Assert.That(DepCall("d"), Is.EqualTo("lib-v2"));
+    }
+
+    // A later reload of the dependent alone must bind to the library's current copy, not the launch one.
+    [Test]
+    public void Reload_DependentAlone_AfterLibReload_BindsCurrentLib()
+    {
+        NativeMod("q", "Plain");
+        DependentMod("d", "q");
+        var s = Start();
+        ChangeConstant(NativeDll("q"), "lib-v1", "lib-v2");
+        s.Reload("q");
+
+        Assert.That(s.Reload("d").Mods, Is.EqualTo(new[] { ("d", ModState.Loaded, (string?)null) }));
+        Assert.That(DepCall("d"), Is.EqualTo("lib-v2"));
+    }
+
+    static bool _transpilerThrows;
+    static IEnumerable<CodeInstruction> Fragile(IEnumerable<CodeInstruction> code) => _transpilerThrows ? throw new InvalidOperationException("transpiler boom") : code;
+
+    // Removing a patch re-runs the method's other transpilers; one that throws stops only that removal.
+    [Test]
+    public void Unpatch_OneRemovalThrows_RestStillRemoved()
+    {
+        NativeMod("a", "Plain");
+        Start();
+        var asm = Native("a").Instance.GetType().Assembly;
+        var post = new HarmonyMethod(asm.GetType("Fixtures.Mods.Good", true), "Post");
+        var h = new Harmony("celestine.tests.fragile");
+        try
+        {
+            h.Patch(AccessTools.Method(typeof(Target), nameof(Target.Value)), postfix: post, transpiler: new HarmonyMethod(typeof(ReloadTests), nameof(Fragile)));
+            h.Patch(AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.Shared)), postfix: post);
+            Assert.That(UmmTargets.Shared(), Is.EqualTo("base+A"));
+
+            _transpilerThrows = true;
+            Assert.That(() => PatchOwners.Unpatch(asm), Throws.Nothing);
+            Assert.That(UmmTargets.Shared(), Is.EqualTo("base"), "the other patch was still removed");
+            Assert.That(_log.Lines, Has.Some.Contains("Target.Value"), "the failed removal is logged");
+        }
+        finally
+        {
+            _transpilerThrows = false;
+            h.UnpatchSelf();
+        }
+    }
+
+    [Test]
+    public void Reload_FailedInit_LeavesNothing_GoodCopyLoads()
+    {
+        MelonMod("Mel");
+        var s = Start();
+        var good = File.ReadAllBytes(MelonDll("Mel"));
+
+        ChangeConstant(MelonDll("Mel"), "Throws", ""); // every name ends with "": init throws after its preferences and coroutine
+        var failed = s.Reload("Mel").Mods.Single();
+        Assert.That(failed.State, Is.EqualTo(ModState.Failed));
+        Assert.That(failed.Error, Does.Contain("fixture init failed"));
+        Assert.That(MelonPreferences.GetCategory("Mel"), Is.Null, "the failed copy's category is unregistered");
+        Assert.That(MelonCoroutines.Queued, Is.Empty, "and its coroutine dropped");
+
+        File.WriteAllBytes(MelonDll("Mel"), good);
+        Assert.That(s.Reload("Mel").Mods.Single(), Is.EqualTo(("Mel", ModState.Loaded, (string?)null)));
+        Assert.That(MelonPreferences.GetCategory("Mel")!.GetEntry("Mode")!.GetReflectedType().Assembly, Is.SameAs(Foreign("Mel").Assembly));
+    }
+
+    [Test]
+    public void Reload_StartFails_ModAndDependentsFailed_OthersUntouched()
+    {
+        NativeMod("a", "Good");
+        NativeMod("b", "Plain", ",\"requires\":{\"a\":\"*\"}");
+        NativeMod("c", "GoodB");
+        var s = Start();
+        var c = Native("c");
+
+        File.WriteAllText(NativeDll("a"), "not a dll");
+        var r = s.Reload("a");
+
+        Assert.That(r.Mods.Select(m => (m.Id, m.State)), Is.EqualTo(new[] { ("a", ModState.Failed), ("b", ModState.Failed) }));
+        Assert.That(r.Mods[0].Error, Is.Not.Null);
+        Assert.That(r.Mods[1].Error, Is.EqualTo("needs a, which failed to reload"));
+        Assert.That(Target.Value(), Is.EqualTo("base+B"), "a's old patch is gone, c's stays");
+        Assert.That(Native("c"), Is.SameAs(c));
+        Assert.That(s.Loaded.Native.Select(m => m.Context.Id), Is.EqualTo(new[] { "c" }));
+        Assert.That(s.Rows.Single(x => x.Id == "b").State, Is.EqualTo(ModState.Failed));
+        Assert.That(s.Rows.Single(x => x.Id == "c").State, Is.EqualTo(ModState.Loaded));
+    }
+
+    [Test]
+    public void Reload_FailedThenFixed_Loads()
+    {
+        NativeMod("a", "Good");
+        var s = Start();
+        var good = File.ReadAllBytes(NativeDll("a"));
+
+        File.WriteAllText(NativeDll("a"), "not a dll");
+        Assert.That(s.Reload("a").Mods.Single().State, Is.EqualTo(ModState.Failed));
+        Assert.That(s.WhyNotReloadable("a"), Is.Null, "a failed mod stays reloadable");
+
+        File.WriteAllBytes(NativeDll("a"), good);
+        Assert.That(s.Reload("a").Mods.Single(), Is.EqualTo(("a", ModState.Loaded, (string?)null)));
+        Assert.That(Target.Value(), Is.EqualTo("base+A"));
+    }
+
+    [Test]
+    public void Reload_SettingsSurvive_Native()
+    {
+        NativeMod("a", "WithSettings");
+        var s = Start();
+        var o = Native("a").Context.SettingsObject!;
+        o.GetType().GetField("Count")!.SetValue(o, 7);
+
+        s.Reload("a");
+
+        var fresh = Native("a").Context.SettingsObject!;
+        Assert.That(fresh.GetType(), Is.Not.SameAs(o.GetType()), "the new copy's settings type");
+        Assert.That(fresh.GetType().GetField("Count")!.GetValue(fresh), Is.EqualTo(7));
+    }
+
+    [Test]
+    public void Reload_SettingsSurvive_Melon()
+    {
+        MelonMod("Mel");
+        var s = Start();
+        var before = MelonPreferences.GetCategory("Mel")!;
+        before.GetEntry("Show")!.BoxedValue = false;
+
+        s.Reload("Mel");
+
+        var after = MelonPreferences.GetCategory("Mel")!;
+        Assert.That(after, Is.Not.SameAs(before), "the old copy's category was unregistered");
+        Assert.That(MelonPreferences.Categories.Count(c => c.Identifier == "Mel"), Is.EqualTo(1));
+        Assert.That(after.GetEntry("Show")!.BoxedValue, Is.EqualTo(false));
+        Assert.That(Foreign("Mel").Fields.Select(f => (f.Name, f.Get(null!))), Is.EqualTo(new[] { ("Mel.Show", (object?)false) }));
+    }
+
+    [Test]
+    public void Reload_CategoryAlsoCreatedByAnother_Stays()
+    {
+        MelonMod("Mel");
+        var s = Start();
+        var shared = MelonPreferences.CreateCategory("Mel"); // this assembly creates it too, after the Melon
+
+        s.Reload("Mel");
+
+        Assert.That(MelonPreferences.GetCategory("Mel"), Is.SameAs(shared), "unregistering one creator leaves the other's");
+        Assert.That(Foreign("Mel").Fields.Select(f => f.Name), Is.EqualTo(new[] { "Mel.Show" }), "the reloaded copy created it last");
+    }
+
+    [Test]
+    public void Reload_UpdatesLoadReport()
+    {
+        NativeMod("a", "Good");
+        var s = Start();
+        var good = File.ReadAllBytes(NativeDll("a"));
+
+        File.WriteAllText(NativeDll("a"), "not a dll");
+        s.Reload("a");
+        Assert.That(ReportFile()["a"].State, Is.EqualTo("failed"));
+        Assert.That(ReportFile()["a"].Error, Is.Not.Null);
+
+        File.WriteAllBytes(NativeDll("a"), good);
+        s.Reload("a");
+        Assert.That(ReportFile()["a"], Is.EqualTo(("loaded", (string?)null)));
+    }
+
+    [Test]
+    public void NotReloadable_DependentBlocks_WithReason()
+    {
+        NativeMod("a", "Plain");
+        UmmFixture.Write(_paths.ModsDir, "u", "ReturnsVoid.Load", i => i["Requirements"] = new JArray("a"));
+        var s = Start();
+        Assert.That(_report.Entries.Select(e => e.State), Is.All.EqualTo(ModState.Loaded));
+
+        Assert.That(s.AlsoReloads("a"), Is.EqualTo(new[] { "u" }));
+        Assert.That(s.WhyNotReloadable("a"), Is.EqualTo("Can't reload: u depends on it"));
+        Assert.That(s.Answer("a"), Is.EqualTo(ReloadAnswer.DependsOn("u")));
+        Assert.That(s.Answer("u").BlockedBy, Is.Null, "its own rule, not a dependent");
+        Assert.That(() => s.Reload("a"), Throws.InvalidOperationException);
+        Assert.That(s.WhyNotReloadable("u"), Is.EqualTo("Can't reload: UMM reloads only mods marked [EnableReloading]"));
+    }
+
+    [Test]
+    public void Reload_ChangedDll_NewCodeRuns_Umm_KeepsOff()
+    {
+        var dir = UmmFixture.Write(_paths.ModsDir, "u", "Main.Load").Path;
+        UmmFixture.Edit(dir, reloadable: true, name: "Rl" + Guid.NewGuid().ToString("N"));
+        var s = Start();
+        Assert.That(s.WhyNotReloadable("u"), Is.Null);
+        var old = UnityModManagerNet.UnityModManager.FindMod("u")!;
+        Foreign("u").SetEnabled(false);
+        ChangeConstant(Path.Combine(dir, "Fixtures.UmmMod.dll"), "main loaded", "v2 loaded");
+
+        Assert.That(s.Reload("u").Mods.Single(), Is.EqualTo(("u", ModState.Loaded, (string?)null)));
+
+        var now = UnityModManagerNet.UnityModManager.FindMod("u")!;
+        Assert.That(now, Is.Not.SameAs(old));
+        Assert.That(UnityModManagerNet.UnityModManager.modEntries.Count(e => e.Info.Id == "u"), Is.EqualTo(1));
+        Assert.That(now.Assembly, Is.Not.SameAs(old.Assembly));
+        Assert.That(_log.Lines, Does.Contain("INFO [u] v2 loaded"));
+        Assert.That(Foreign("u").Enabled, Is.False, "the player's off carries over to the new copy");
+        Assert.That(s.Rows.Single(r => r.Id == "u").Foreign, Is.SameAs(Foreign("u")));
+        Assert.That(s.WhyNotReloadable("u"), Is.Null, "reloadable again");
+    }
+
+    // The menu keeps dirty mods by id: a flush after a reload saves the new copy's settings, never the stale old object's.
+    [Test]
+    public void Menu_LateFlushAfterReload_SavesTheNewCopy()
+    {
+        NativeMod("a", "WithSettings");
+        var s = Start();
+        var old = Native("a").Context.SettingsObject!;
+        s.Reload("a");
+        var fresh = Native("a").Context.SettingsObject!;
+        fresh.GetType().GetField("Count")!.SetValue(fresh, 3);
+        old.GetType().GetField("Count")!.SetValue(old, 9);
+
+        MenuSave.Flush(new[] { "a" }, s.Rows, _log, (_, e) => throw e);
+
+        Assert.That((int)JObject.Parse(File.ReadAllText(Path.Combine(_paths.SettingsDir, "a.json")))["Count"]!, Is.EqualTo(3));
+    }
+
+    // Spec: a dependent skipped because what it needs failed has no copy calling the old one, so it doesn't block.
+    [Test]
+    public void FailedLib_SkippedUmmDependent_DoesNotBlock_StartsWithFixedLib()
+    {
+        NativeMod("m", "Plain");
+        var good = File.ReadAllBytes(NativeDll("m"));
+        File.WriteAllText(NativeDll("m"), "not a dll");
+        var dir = UmmFixture.Write(_paths.ModsDir, "d", "ReturnsVoid.Load", i => i["Requirements"] = new JArray("m")).Path;
+        UmmFixture.Edit(dir, reloadable: true, name: "Rl" + Guid.NewGuid().ToString("N"));
+        var s = Start();
+        Assert.That(_report.Entries.Select(e => e.State), Is.EqualTo(new[] { ModState.Failed, ModState.Skipped }));
+
+        Assert.That(s.Answer("m"), Is.EqualTo(new ReloadAnswer(null, null)));
+        Assert.That(s.AlsoReloads("m"), Is.EqualTo(new[] { "d" }));
+        Assert.That(_umm, Is.Null, "asking made no UMM host");
+
+        File.WriteAllBytes(NativeDll("m"), good);
+        Assert.That(s.Reload("m").Mods, Is.EqualTo(new[] { ("m", ModState.Loaded, (string?)null), ("d", ModState.Loaded, (string?)null) }));
+        Assert.That(UnityModManagerNet.UnityModManager.FindMod("d"), Is.Not.Null);
+    }
+
+    // Ruling T8-SaveOnReload: UMM's Reload carries [SaveOnReload] statics over to the new copy's same-named type.
+    [Test]
+    public void Reload_Umm_SaveOnReloadStaticsKept_OthersReset()
+    {
+        var dir = UmmFixture.Write(_paths.ModsDir, "u", "Main.Load").Path;
+        UmmFixture.Edit(dir, reloadable: true, name: "Rl" + Guid.NewGuid().ToString("N"), statics: true);
+        var s = Start();
+        Type Main() => UnityModManagerNet.UnityModManager.FindMod("u")!.Assembly!.GetType("Fixtures.UmmMod.Main")!;
+        var old = Main();
+        old.GetField("Kept")!.SetValue(null, 7);
+        old.GetField("Reset")!.SetValue(null, 7);
+        old.GetField("KeptSettings")!.SetValue(null, Activator.CreateInstance(old.Assembly.GetType("Fixtures.UmmMod.FixtureSettings")!));
+
+        s.Reload("u");
+
+        var now = Main();
+        Assert.That(now, Is.Not.SameAs(old));
+        Assert.That(now.GetField("Kept")!.GetValue(null), Is.EqualTo(7));
+        Assert.That(now.GetField("Reset")!.GetValue(null), Is.EqualTo(0));
+        Assert.That(now.GetField("KeptSettings")!.GetValue(null), Is.Null, "its type is the old copy's: not carried");
+        Assert.That(_log.Lines.Count(l => l.StartsWith("WARN") && l.Contains("KeptSettings")), Is.EqualTo(1));
+    }
+}

@@ -38,6 +38,15 @@ public class MelonCoroutines
         foreach (var (owner, routine) in queued) Started.Add((owner, start(routine)));
     }
 
+    /// <summary>Drops <paramref name="owner"/>'s queued routines and stops its started ones (a reload's teardown).</summary>
+    internal static void StopAll(Assembly owner)
+    {
+        Queued.RemoveAll(q => q.Owner == owner);
+        foreach (var (o, c) in Started)
+            if (o == owner && c != null) Runner?.StopCoroutine(c);
+        Started.RemoveAll(s => s.Owner == owner);
+    }
+
     public static void Stop(object coroutineToken)
     {
         if (coroutineToken is IEnumerator e && Queued.RemoveAll(q => q.Routine == e) > 0) return;

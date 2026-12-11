@@ -187,6 +187,9 @@ sealed class MenuErrors
 
     public int Count(string id) => _byRow.TryGetValue(id, out var c) ? c.Total : 0;
 
+    /// <summary>The mod was reloaded: its new copy starts with no errors and its section shown. Call at a Layout event.</summary>
+    public void Forget(string id) { _byRow.Remove(id); Hidden.Remove(id); _pendingHide.Remove(id); }
+
     /// <summary>Call at each Layout event: a section disappears only then, so Layout and Repaint of one frame see the same controls.</summary>
     public void AtLayout() { if (_pendingHide.Count == 0) return; Hidden.UnionWith(_pendingHide); _pendingHide.Clear(); }
 }

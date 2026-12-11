@@ -72,3 +72,16 @@ public class NoToggle : Mod
     public override void OnEnable() => throw new InvalidOperationException("must not run");
     static void Post(ref string __result) => __result += "+N";
 }
+
+// Its settings survive a reload.
+public class WithSettings : Mod
+{
+    public sealed class Opts { [Slider("Count", 0, 10, 1)] public int Count; }
+    public override void OnLoad(ModContext ctx) => ctx.Settings<Opts>();
+}
+
+// A library mod's code: ReloadTests' dependents call it to see which copy they bound to.
+public static class Lib
+{
+    public static string Version() => "lib-v1";
+}

@@ -333,6 +333,52 @@ public class UmmFacadeTests
         Assert.That(UnityModManager.FindMod("nobody"), Is.Null);
     }
 
+    // Ruling T8-UMM: UMM draws Reload for a mod whose assembly has a type with [EnableReloading]. T8-JALib: never for JALib's.
+    [Test]
+    public void UmmReloadable_FollowsUmmRule()
+    {
+        IForeignMod? Loaded(string id, string entry, bool reloadable, bool jalib = false)
+        {
+            var c = Mod(id, entry);
+            UmmFixture.Edit(c.Path, reloadable, jalib);
+            return _host.Load(c, null).Mod;
+        }
+
+        var plain = Loaded("plain", "Fixtures.UmmMod.ReturnsVoid.Load", reloadable: false)!;
+        Assert.That(_host.WhyNotReloadable("plain", plain), Is.EqualTo("Can't reload: UMM reloads only mods marked [EnableReloading]"));
+        Assert.That(UnityModManager.FindMod("plain")!.CanReload, Is.False);
+
+        var marked = Loaded("marked", "Fixtures.UmmMod.ReturnsVoid.Load", reloadable: true)!;
+        Assert.That(_host.WhyNotReloadable("marked", marked), Is.Null);
+        Assert.That(UnityModManager.FindMod("marked")!.CanReload, Is.True);
+
+        var ja = Loaded("ja", "Fixtures.UmmMod.ReturnsVoid.Load", reloadable: true, jalib: true)!;
+        Assert.That(_host.WhyNotReloadable("ja", ja), Is.Not.Null, "a JALib mod, even marked");
+
+        // A marked mod whose entry fails stays reloadable (its fixed DLL can be tried); an unmarked one doesn't.
+        Assert.That(Loaded("failsmarked", "Fixtures.UmmMod.Throws.Load", reloadable: true), Is.Null);
+        Assert.That(_host.WhyNotReloadable("failsmarked", null), Is.Null);
+        Assert.That(Loaded("fails", "Fixtures.UmmMod.Throws.Load", reloadable: false), Is.Null);
+        Assert.That(_host.WhyNotReloadable("fails", null), Is.Not.Null);
+    }
+
+    [Test]
+    public void UmmTeardown_SavesHidesAndUnloads()
+    {
+        var mod = _host.Load(Mod("down", "Fixtures.UmmMod.Main.Load"), null).Mod!;
+        var entry = UnityModManager.FindMod("down")!;
+        var seen = (List<string>)entry.Assembly!.GetType("Fixtures.UmmMod.Main")!.GetField("Seen")!.GetValue(null)!;
+        var save = entry.OnSaveGUI!;
+        entry.OnSaveGUI = e => { save(e); throw new InvalidOperationException("save threw"); };
+        var before = seen.Count;
+
+        Assert.DoesNotThrow(() => _host.Teardown(mod));
+
+        Assert.That(seen.Skip(before), Is.EqualTo(new[] { "save", "toggle=False", "unload" }), "a throwing step doesn't stop the rest");
+        Assert.That(UnityModManager.modEntries, Does.Not.Contain(entry));
+        Assert.That(_log.Lines.Any(l => l.StartsWith("ERROR") && l.Contains("down") && l.Contains("OnSaveGUI")), Is.True);
+    }
+
     static int _loadPostfixRuns;
     static void LoadPostfix() => _loadPostfixRuns++;
 

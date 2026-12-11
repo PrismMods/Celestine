@@ -29,11 +29,12 @@ public class ModPageTests
     [TestCase("<b>초록 판정</b>", true, false, false, true)]   // JALib enum button
     [TestCase("하얀 판정", true, false, false, false)]
     [TestCase("English", false, true, false, true)]           // AT's bold copy
-    [TestCase("한국어", false, false, true, true)]            // AT's bold CJK font
+    [TestCase("한국어", false, false, true, true)]            // AT's chosen CJK language: NanumGothic-Bold
+    [TestCase("日本語", false, false, false, false)]           // AT's other CJK languages: NanumGothic-Regular
     [TestCase("Español", false, false, false, false)]        // AT's plain copy
     [TestCase("Reset", true, true, false, false)]              // the skin button itself, even bold
-    public void ChosenButton_Detected(string text, bool skinButton, bool bold, bool ownFont, bool chosen)
-        => Assert.That(PageHooks.Chosen(text, skinButton, bold, ownFont), Is.EqualTo(chosen));
+    public void ChosenButton_Detected(string text, bool skinButton, bool bold, bool boldFont, bool chosen)
+        => Assert.That(PageHooks.Chosen(text, skinButton, bold, boldFont), Is.EqualTo(chosen));
 
     /// <summary>A section page after its probe frame.</summary>
     static IReadOnlyList<PageDecision> Page(ModPage page, List<PageItem> items, PagePath p)

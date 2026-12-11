@@ -23,7 +23,7 @@ public class HarmonyUmmTests
     {
         using var asm = Read();
         Assert.That(asm.Name.Name, Is.EqualTo("0Harmony_UMM"));
-        Assert.That(asm.Name.Version, Is.EqualTo(new System.Version(2, 4, 3, 0)));
+        Assert.That(asm.Name.Version, Is.EqualTo(new System.Version(2, 3, 6, 0)));
         Assert.That(asm.MainModule.AssemblyReferences.Select(r => r.Name), Has.Member("Celestine.Core"));
     }
 

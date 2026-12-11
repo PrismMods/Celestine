@@ -18,8 +18,10 @@ public class MelonPreferences_Category
     }
 
     internal bool ShouldSave = true;
+    /// <summary>Every assembly that created this category, the latest last; a reload's teardown takes its own out.</summary>
+    internal readonly List<Assembly> Creators = new();
     /// <summary>The assembly that last created this category: whose mod shows its entries.</summary>
-    internal Assembly? Owner;
+    internal Assembly? Owner => Creators.Count == 0 ? null : Creators[Creators.Count - 1];
 
     public string Identifier { get; internal set; }
     public string DisplayName { get; set; }

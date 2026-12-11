@@ -47,10 +47,11 @@ internal static class PageHooks
 
     /// <summary>
     /// A mod button that marks the chosen option of a row: JALib's enum buttons wrap it in &lt;b&gt;, AdofaiTweaks' language
-    /// buttons pass their own copy of the skin button, bold (or in a bold font for CJK languages).
+    /// buttons pass their own copy of the skin button, bold (or in NanumGothic-Bold for CJK languages; the others get
+    /// NanumGothic-Regular, so a font of its own alone marks nothing).
     /// </summary>
-    internal static bool Chosen(string? text, bool skinButton, bool bold, bool ownFont)
-        => text != null && text.Contains("<b>") || !skinButton && (bold || ownFont);
+    internal static bool Chosen(string? text, bool skinButton, bool bold, bool boldFont)
+        => text != null && text.Contains("<b>") || !skinButton && (bold || boldFont);
     static readonly FieldInfo OptionType = AccessTools.Field(typeof(GUILayoutOption), "type"), OptionValue = AccessTools.Field(typeof(GUILayoutOption), "value");
     const int FixedHeight = 1; // GUILayoutOption.Type.fixedHeight
 
@@ -116,28 +117,30 @@ internal static class PageHooks
     static PageItem Item(PageControl k, string? text, string value = "", float min = 0, float max = 0) => new(k, text ?? "", value, 0, 0, min, max);
 
     // ---- GUILayout controls ----
-    static bool Toggle(bool value, GUIContent content, ref bool __result)
+    static bool Toggle(bool value, GUIContent content, ref bool __result, ref GUILayoutOption[]? options)
     {
         if (!S.Active) return true;
         var d = S.Next(Item(PageControl.Toggle, content?.text, value ? "1" : "0"));
-        if (Shown(d)) return true;
+        if (Shown(d)) { options = Scaled(options); return true; }
         __result = d.Act == PageAct.Hide ? value : d.Value == "1";
         if (__result != value) Changed();
         return false;
     }
 
-    static bool Button(GUIContent content, ref GUIStyle style, ref bool __result)
+    static bool Button(GUIContent content, ref GUIStyle style, ref bool __result, ref GUILayoutOption[]? options)
     {
         if (!S.Active) return true;
         var d = S.Next(Item(PageControl.Button, content?.text));
         if (Shown(d))
         {
+            options = Scaled(options);
             // In a scroll view (JRP's font list, each button in its own font) nothing is "chosen": a list row instead.
             if (S.Scrolls > 0) { if (ListButton != null && style == GUI.skin.button) style = ListButton; }
             else if (Styles != null && style != null)
             {
                 var skin = GUI.skin.button;
-                if (Chosen(content?.text, style == skin, style.fontStyle is FontStyle.Bold or FontStyle.BoldAndItalic, style.font != skin.font)) style = Styles.ChosenButton(style);
+                if (style != skin) style = Styles.ModSized(style, skin);
+                if (Chosen(content?.text, style == skin, style.fontStyle is FontStyle.Bold or FontStyle.BoldAndItalic, style.font != null && style.font.name.IndexOf("bold", StringComparison.OrdinalIgnoreCase) >= 0)) style = Styles.ChosenButton(style);
             }
             return true;
         }
@@ -147,33 +150,41 @@ internal static class PageHooks
     }
 
     // __0: the text, GUIContent or Texture the overload takes.
-    static bool Label(object __0)
+    static bool Label(object __0, ref GUILayoutOption[]? options)
     {
         if (!S.Active) return true;
-        return Shown(S.Next(Item(PageControl.Label, __0 as string ?? (__0 as GUIContent)?.text)));
+        if (!Shown(S.Next(Item(PageControl.Label, __0 as string ?? (__0 as GUIContent)?.text)))) return false;
+        options = Scaled(options);
+        return true;
     }
 
-    static bool TextField(string? text, ref string? __result)
+    static bool TextField(string? text, ref string? __result, ref GUILayoutOption[]? options)
     {
         if (!S.Active) return true;
         var d = S.Next(Item(PageControl.TextField, "", text ?? ""));
-        if (d.Act == PageAct.Show) return true;
+        if (d.Act == PageAct.Show) { options = Scaled(options); return true; }
         __result = d.Act == PageAct.Override ? d.Value : text;
         if (__result != text) Changed();
         return false;
     }
 
-    static bool Slider(float value, float leftValue, float rightValue, ref float __result)
+    static bool Slider(float value, float leftValue, float rightValue, ref float __result, ref GUILayoutOption[]? options)
     {
         if (!S.Active) return true;
         var d = S.Next(Item(PageControl.Slider, "", value.ToString("R", Inv), leftValue, rightValue));
-        if (Shown(d)) return true;
+        if (Shown(d)) { options = Scaled(options); return true; }
         __result = d.Act == PageAct.Override && float.TryParse(d.Value, NumberStyles.Float, Inv, out var v) ? v : value;
         if (__result != value) Changed();
         return false;
     }
 
-    static bool Space(float pixels) => !S.Active || S.Next(Item(PageControl.Space, "", pixels.ToString("R", Inv))).Act == PageAct.Show;
+    static bool Space(ref float pixels)
+    {
+        if (!S.Active) return true;
+        if (S.Next(Item(PageControl.Space, "", pixels.ToString("R", Inv))).Act != PageAct.Show) return false;
+        if (Styles != null) pixels *= Styles.Scale; // recorded unscaled, drawn at the menu's scale
+        return true;
+    }
 
     // A hidden Begin opens no layout group and its End (hidden by PageSession) closes none, in every pass alike.
     static bool Group(PageControl k) => !S.Active || S.Next(Item(k, "")).Act == PageAct.Show;
@@ -208,6 +219,30 @@ internal static class PageHooks
     }
 
     /// <summary>The options with a fixed Height under <paramref name="height"/> raised to it: a copy, the mod's array untouched.</summary>
+    /// <summary>
+    /// A mod's width and height options (fixed, min, max) at the menu's scale, in a copy: mods size them in unscaled
+    /// pixels, as under UMM, while Celestine scales their text, so a GUILayout.Width(120) button clipped its label.
+    /// </summary>
+    internal static GUILayoutOption[]? Scaled(GUILayoutOption[]? options)
+    {
+        var k = Styles?.Scale ?? 1f;
+        if (options == null || options.Length == 0 || k == 1f) return options;
+        GUILayoutOption[]? o = null;
+        for (int i = 0; i < options.Length; i++)
+        {
+            if (options[i] == null || OptionValue.GetValue(options[i]) is not float v) continue;
+            var scaled = (int)OptionType.GetValue(options[i]) switch
+            {
+                0 => GUILayout.Width(v * k), 1 => GUILayout.Height(v * k), 2 => GUILayout.MinWidth(v * k),
+                3 => GUILayout.MaxWidth(v * k), 4 => GUILayout.MinHeight(v * k), 5 => GUILayout.MaxHeight(v * k), _ => null,
+            };
+            if (scaled == null) continue;
+            o ??= (GUILayoutOption[])options.Clone();
+            o[i] = scaled;
+        }
+        return o ?? options;
+    }
+
     internal static GUILayoutOption[]? Taller(GUILayoutOption[]? options, float height)
     {
         if (options == null) return null;

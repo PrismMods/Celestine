@@ -20,7 +20,7 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/celestine"
 
-for p in Celestine.Core UnityModManager; do
+for p in Celestine.Core UnityModManager MelonLoader; do
     stale="$(find "src/$p" -type f -not -path '*/bin/*' -not -path '*/obj/*' -newer "src/$p/bin/Debug/netstandard2.1/$p.dll" | head -1)"
     [ -z "$stale" ] || { echo "$stale is newer than $p.dll; run ./build.sh first" >&2; exit 1; }
 done
@@ -29,6 +29,8 @@ done
 # The net45/net452/net40 builds the spike proved in game. Never Newtonsoft.Json: the game ships its own.
 cp src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll \
     src/UnityModManager/bin/Debug/netstandard2.1/UnityModManager.dll \
+    src/MelonLoader/bin/Debug/netstandard2.1/MelonLoader.dll \
+    "$nuget/samboy063.tomlet/6.2.0/lib/netstandard2.0/Tomlet.dll" \
     "$nuget/harmonyx/2.10.2/lib/net45/0Harmony.dll" \
     "$nuget/monomod.runtimedetour/22.7.31.1/lib/net452/MonoMod.RuntimeDetour.dll" \
     "$nuget/monomod.utils/22.7.31.1/lib/net452/MonoMod.Utils.dll" \
@@ -36,6 +38,10 @@ cp src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll \
     dist/0Harmony_UMM.dll THIRD_PARTY_NOTICES.md "$vendor/DOORSTOP-LICENSE" \
     "$stage/celestine/"
 if [ "$os" = macos ]; then cp native/bin/libcelestine_jit.dylib "$stage/celestine/"; fi
+# The menu font: SUIT (OFL-1.1), Regular and Bold, with its licence.
+mkdir "$stage/celestine/Fonts"
+cp vendor/fonts/suit/SUIT-Regular.ttf vendor/fonts/suit/SUIT-Bold.ttf "$stage/celestine/Fonts/"
+cp vendor/fonts/suit/LICENSE "$stage/celestine/Fonts/SUIT-LICENSE"
 cp "$vendor/$loader" "$launcher" "$stage/"
 
 find "$stage" -type f -exec chmod 644 {} +

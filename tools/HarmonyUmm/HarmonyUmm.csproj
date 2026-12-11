@@ -7,7 +7,7 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <PackageReference Include="Mono.Cecil" Version="0.11.4" />
     <!-- Input only: the tool reads its net48 0Harmony.dll with Cecil and never links or loads it. -->
-    <PackageReference Include="Lib.Harmony" Version="2.4.3" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
+    <PackageReference Include="Lib.Harmony" Version="2.3.6" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
     <None Include="$(PkgLib_Harmony)/lib/net48/0Harmony.dll" Link="input/0Harmony.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

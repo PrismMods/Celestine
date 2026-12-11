@@ -2,7 +2,8 @@
 # Deploy Celestine into ADOFAI and test it there (macOS).
 #
 #   tools/ingame.sh test [x64]     deploy, then launch (the usual loop)
-#   tools/ingame.sh deploy         build + unit tests, pack, install into the game, point Steam's launch option at it
+#   tools/ingame.sh deploy [--mods PATH...]  build + unit tests, pack, install into the game, point Steam's launch option at it;
+#                                  --mods also copies each PATH (a mod folder or a .dll, e.g. an ML mod) into the game's Mods/
 #   tools/ingame.sh launch [x64]   start the game through Steam (x64: under Rosetta), wait for the first scene, check
 #   tools/ingame.sh check          check the latest run's logs and save a copy under .dev/runs/
 #   tools/ingame.sh quit           quit the game (mods get OnUnload)
@@ -122,6 +123,14 @@ with_steam_closed() {
 }
 
 cmd_deploy() {
+    local extra=()
+    if [ "${1:-}" = --mods ]; then
+        shift
+        for m in "$@"; do
+            [ -d "$m" ] || case "$m" in *.dll) [ -f "$m" ] ;; *) false ;; esac || die "--mods takes mod folders or .dll files: $m"
+            extra+=("$m")
+        done
+    elif [ $# -gt 0 ]; then die "usage: tools/ingame.sh deploy [--mods PATH...]"; fi
     need_game; need_game_closed
     mkdir -p "$state" "$runs"
     echo "building and running the unit tests"
@@ -160,6 +169,14 @@ SH
     mkdir -p "$game/Mods"
     for m in "$repo"/dist/mods/*/; do
         local n; n=$(basename "$m")
+        rm -rf "${game:?}/Mods/$n"; cp -R "$m" "$game/Mods/$n"
+        grep -qxF "$n" "$state/mods" || echo "$n" >>"$state/mods"
+    done
+
+    for m in ${extra[@]+"${extra[@]}"}; do
+        local n; n=$(basename "$m")
+        # Never overwrite a mod this script didn't put there (restore would delete it).
+        if [ -e "$game/Mods/$n" ] && ! grep -qxF "$n" "$state/mods"; then die "Mods/$n already exists and isn't from a deploy; move it away first"; fi
         rm -rf "${game:?}/Mods/$n"; cp -R "$m" "$game/Mods/$n"
         grep -qxF "$n" "$state/mods" || echo "$n" >>"$state/mods"
     done
@@ -288,12 +305,12 @@ cmd_status() {
 }
 
 case "${1:-}" in
-    deploy) cmd_deploy ;;
+    deploy) shift; cmd_deploy "$@" ;;
     launch) cmd_launch "${2:-arm64}" ;;
     test) cmd_deploy; cmd_launch "${2:-arm64}" ;;
     check) cmd_check ;;
     quit) cmd_quit ;;
     restore) cmd_restore ;;
     status) cmd_status ;;
-    *) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -68,6 +68,42 @@ Needs JipperResourcePack (JRP), AdofaiTweaks (AT) and JALib in `Mods/`. JRP's se
 | 42 | Look at the last row before other content on a page. | A hairline under it, as between rows. | pending owner check |
 | 43 | Open a mod's pane and look at the header's status text ("On"/"Off") beside the switch. | It sits left in its fixed width, right by the switch, for every status. | pending owner check |
 
+### MelonLoader layer (Phase 3, Task 9)
+
+Not run yet. Needs the owner's approval before each launch. Run with `tools/ingame.sh deploy --mods <ML mod .dll files>`.
+
+| # | Procedure | Expected observation | Result |
+|---|-----------|----------------------|--------|
+| 44 | Deploy the Quartz ML build (`tools/ingame.sh deploy --mods <Quartz.dll>`), launch natively (arm64), run `tools/ingame.sh check`. Open REPORT. | The check passes; Quartz has state `loaded`; `celestine/` holds `MelonLoader.dll` and `Tomlet.dll`. | pending |
+| 45 | Load a level with Quartz loaded. | Quartz's overlay draws. | pending |
+| 46 | Open the menu (Ctrl+F10) and open Quartz's page. | Quartz's MelonPreferences entries show in the menu and edits are saved to `UserData/MelonPreferences.cfg`. | pending |
+| 47 | Change a visible behaviour in the sample native mod, rebuild, press Reload on it. | The new behaviour runs and the old one doesn't. | pending |
+| 48 | Same for a UMM mod with `[EnableReloading]`. | The new behaviour runs and the old one doesn't; the reloaded copy gets `OnShowGUI` (its page draws). | pending |
+| 49 | Same for an ML mod (Quartz ML, or the fixture Melon). | The new behaviour runs and the old one doesn't. Also confirms Task 2's result on the game's Mono. | pending |
+| 50 | Repeat rows 44-49 from a Rosetta (x64) launch: `tools/ingame.sh launch x64`. | Same results as arm64, except patching backend `stock`. | pending |
+| 51 | Open the menu with an ML mod loaded and look at the Reload button and its reason line. | The button's layout is right; it is greyed out where Reload isn't possible, with the reason on a line beside it. | pending |
+| 52 | Launch with at least one ML mod and search LOG. | `MelonRunner` is created at the first Melon, not before. | pending |
+| 53 | Start coroutines from an ML mod's `OnInitializeMelon` (and `OnApplicationStart`) and log from them. | Queued coroutines start after all mods have initialised. | pending |
+| 54 | Log from an ML mod's `OnLateInitializeMelon`. | It runs on the first frame. | pending |
+| 55 | Load an ML mod with no `OnGUI` override, then one with an override. | No `MelonGuiRunner` exists without an overrider; it is added at the first overrider. | pending |
+| 56 | Save a preference from an ML mod for the first time in a session and search LOG. | `Tomlet.dll` resolves at the first preference save (no load error before or at it). | pending |
+| 57 | Catalog sweep: deploy the ML catalog mods in batches (Quartz, EnhancedEffectRemover, adofai-renderer, adofai_yt_dlp, antichatter, overlayer, iridium, jea, litematica, v3chartcompat). Read REPORT after each batch. | Each mod is `loaded`. For any that isn't, record the cause and the fix commit, or the owner's ruling, in the Result column. | pending |
+
+Catalog sweep results (row 57), one per mod: state in REPORT, then cause and fix commit if not `loaded`.
+
+| Mod | State | Note |
+|-----|-------|------|
+| Quartz | pending | |
+| EnhancedEffectRemover | pending | |
+| adofai-renderer | pending | |
+| adofai_yt_dlp | pending | |
+| antichatter | pending | |
+| overlayer | pending | |
+| iridium | pending | |
+| jea | pending | |
+| litematica | pending | |
+| v3chartcompat | pending | |
+
 ## Run of 2026-12-10
 
 Celestine 0.1.0 at 6ee62c0 on an Apple Silicon Mac (macOS, Darwin 24.6), ADOFAI 3.4.0 (Unity 6000.3.25f1), launched through Steam with `run.sh` as the launch option. There were two arm64 launches and one Rosetta launch. The Rosetta launch used a throwaway copy of `run.sh` with `archpreference="x86_64"`, which is not shipped.

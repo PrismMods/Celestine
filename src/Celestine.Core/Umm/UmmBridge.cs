@@ -274,7 +274,8 @@ public static class UmmBridge
                     if (have.TryGetValue(key, out var old))
                     {
                         Trace($"unrouting {old.Length} {key.Kind}(es) of [{key.Owner}] on {Describe(original)}");
-                        hx.Unpatch(original, key.Kind, key.Owner);
+                        // By method, not (kind, owner): another mod's HarmonyX patch may share the owner id and kind.
+                        foreach (var m in old) hx.Unpatch(original, m);
                         have.Remove(key);
                     }
                     if (!want.TryGetValue(key, out var patches)) continue;
@@ -405,6 +406,56 @@ public static class UmmBridge
         if (Read(patch, "before") is string[] before) hx.before = before;
         if (Read(patch, "after") is string[] after) hx.after = after;
         return hx;
+    }
+
+    // Harmony 2.4's Patches (what GetPatchInfo returns), not the PatchInfo record RoutedLists reads.
+    static readonly string[] PatchesLists = { "Prefixes", "Postfixes", "Transpilers", "Finalizers", "InnerPrefixes", "InnerPostfixes" };
+
+    /// <summary>
+    /// Removes every patch in 0Harmony_UMM's registry whose patch method <paramref name="a"/> declares (a reload's
+    /// teardown), by 0Harmony_UMM's own Unpatch: its UpdateWrapper then syncs the HarmonyX mirror, or rewrites the
+    /// native detour of a natively claimed method. 0 when 0Harmony_UMM never loaded. Returns the count.
+    /// </summary>
+    internal static int UnpatchDeclaredIn(Assembly a)
+    {
+        var harmony = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "0Harmony_UMM")?.GetType("HarmonyLib.Harmony");
+        if (harmony == null) return 0;
+        var getInfo = harmony.GetMethod("GetPatchInfo", new[] { typeof(MethodBase) })!;
+        var unpatch = harmony.GetMethod("Unpatch", new[] { typeof(MethodBase), typeof(MethodInfo) })!;
+        var n = 0;
+        foreach (var original in ((IEnumerable<MethodBase>)harmony.GetMethod("GetAllPatchedMethods", Type.EmptyTypes)!.Invoke(null, null)!).ToArray())
+        {
+            object? info;
+            try { info = getInfo.Invoke(null, new object[] { original }); }
+            catch (Exception e) { Warn($"unpatch: can't read the patches of \"{Describe(original)}\": {e.InnerException?.Message ?? e.Message}"); continue; }
+            if (info == null) continue;
+            foreach (var list in PatchesLists)
+            {
+                if (Member(info, list) is not System.Collections.IEnumerable patches) continue;
+                foreach (var p in patches.Cast<object>().ToArray())
+                {
+                    try
+                    {
+                        // Harmony 2 keeps its records serialized and resolves PatchMethod to the first loaded module with the
+                        // record's MVID, which can be an identical earlier copy: so the module's MVID says whose it is.
+                        if (Member(p, "PatchMethod") is not MethodInfo m || m.Module.ModuleVersionId != a.ManifestModule.ModuleVersionId) continue;
+                        var owner = Read(p, "owner") as string;
+                        unpatch.Invoke(Activator.CreateInstance(harmony, string.IsNullOrEmpty(owner) ? "Celestine.UmmBridge.Unowned" : owner), new object[] { original, m });
+                        n++;
+                    }
+                    // Each patch on its own: an unresolvable record (PatchMethod throws) or a failing re-patch stops only that one.
+                    catch (Exception e) { Warn($"unpatch: a {list} entry of \"{Describe(original)}\" for {a.GetName().Name} failed: {e.InnerException?.Message ?? e.Message}"); }
+                }
+            }
+        }
+        return n;
+    }
+
+    // A field or property, as 0Harmony_UMM's Patches and Patch have both.
+    static object? Member(object o, string name)
+    {
+        var t = o.GetType();
+        return FieldOf(t, name) is { } f ? f.GetValue(o) : PropertyOf(t, name)?.GetValue(o, null);
     }
 
     // ── ProxyPatch ──────────────────────────────────────────────────────

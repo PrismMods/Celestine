@@ -121,14 +121,21 @@ internal static class Startup
         try { mods = Discovery.Scan(_paths, Log); } catch (Exception e) { Fail("discovery", e); }
         try { plan = LoadOrder.Plan(mods); } catch (Exception e) { Fail("load order", e); }
         try { gameVersion = GameVersion(); } catch (Exception e) { Fail("reading Application.version", e); }
+        // One host per layer for the launch and every reload; each factory still runs at most once.
+        var umm = new Lazy<IForeignHost>(UmmHost);
+        var ml = new Lazy<IForeignHost>(MlHost);
         // LoadAll runs Patching.Init (again; Hook ran it first) before it calls UmmHost or MlHost, so UMM and ML mods patch on the chosen backend.
-        try { loaded = NativeLoader.LoadAll(plan, _paths, gameVersion, report, Log, store, UmmHost, MlHost); } catch (Exception e) { Fail("loading mods", e); }
+        try { loaded = NativeLoader.LoadAll(plan, _paths, gameVersion, report, Log, store, () => umm.Value, () => ml.Value); } catch (Exception e) { Fail("loading mods", e); }
         try { report.WriteAtomically(_paths.ReportPath); } catch (Exception e) { Fail("writing " + _paths.ReportPath, e); }
         try { Log.Info($"Loaded {loaded.Native.Count + loaded.Foreign.Count} of {mods.Count} mods; patching backend: {Patching.Backend}{SinceStart()}"); }
         catch (Exception e) { Fail("summary log", e); }
-        try { CreateMenu(MenuModel.Build(loaded, report), store, gameVersion); } catch (Exception e) { Fail("creating the menu", e); }
+        ModSession? session = null;
+        try { session = new ModSession(plan, loaded, report, _paths, gameVersion, Log, store, () => umm.Value, () => ml.Value); }
+        catch (Exception e) { Fail("starting the mod session", e); }
+        try { CreateMenu(session?.Rows ?? MenuModel.Build(loaded, report), store, gameVersion, session); } catch (Exception e) { Fail("creating the menu", e); }
+        // What is loaded at quit, after any reloads.
         var mine = loaded;
-        try { SubscribeQuit(() => OnQuit(mine)); } catch (Exception e) { Fail("subscribing to quit", e); }
+        try { SubscribeQuit(() => OnQuit(session?.Loaded ?? mine)); } catch (Exception e) { Fail("subscribing to quit", e); }
     }
 
     static Action? _flushMenu;
@@ -167,12 +174,12 @@ internal static class Startup
     static string GameVersion() => Application.version;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    static void CreateMenu(IReadOnlyList<MenuRow> rows, SettingsStore store, string? gameVersion)
+    static void CreateMenu(IReadOnlyList<MenuRow> rows, SettingsStore store, string? gameVersion, ModSession? session)
     {
         var go = new GameObject(LoaderInfo.Name);
         UnityEngine.Object.DontDestroyOnLoad(go);
         var menu = go.AddComponent<MenuBehaviour>();
-        menu.Init(rows, store, Log, _paths, gameVersion);
+        menu.Init(rows, store, Log, _paths, gameVersion, session);
         _flushMenu = menu.FlushOnQuit;
     }
 

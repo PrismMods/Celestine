@@ -114,7 +114,26 @@ public static class ModAssemblies
     /// that simple name, so the copy takes its entry of <paramref name="renames"/> (<c>&lt;Name&gt;.r&lt;N&gt;</c>) and every
     /// reference named in the map is rewritten to it. Name lookups for the original name return this copy afterwards.
     /// </summary>
-    internal static Assembly LoadFresh(string path, IReadOnlyDictionary<string, string> renames) => LoadCore(Path.GetFullPath(path), renames);
+    internal static Assembly LoadFresh(string path, IReadOnlyDictionary<string, string> renames)
+    {
+        var full = Path.GetFullPath(path);
+        var own = AssemblyName.GetAssemblyName(full).Name!;
+        if (!renames.ContainsKey(own)) throw new ArgumentException($"the rename map has no entry for {own}, so the stale copy would come back", nameof(renames));
+        return LoadCore(full, renames);
+    }
+
+    /// <summary>Drops the copy loaded from <paramref name="path"/> from the name and path maps (a reload's teardown); returns it, or null.</summary>
+    internal static Assembly? Forget(string path)
+    {
+        var full = Path.GetFullPath(path);
+        lock (Gate)
+        {
+            if (!ByPath.TryGetValue(full, out var a)) return null;
+            ByPath.Remove(full);
+            foreach (var k in Current.Where(c => c.Value == a).Select(c => c.Key).ToList()) Current.Remove(k);
+            return a;
+        }
+    }
 
     static Assembly LoadCore(string full, IReadOnlyDictionary<string, string>? renames)
     {
@@ -270,6 +289,8 @@ public static class ModAssemblies
                 {
                     asm.Name.Name = self;
                     module.Name = self + ".dll";
+                    // Its own MVID too: Harmony 2 (0Harmony_UMM) finds a patch method by MVID and would find the older copy.
+                    module.Mvid = Guid.NewGuid();
                     changed = true;
                 }
                 foreach (var r in module.AssemblyReferences)

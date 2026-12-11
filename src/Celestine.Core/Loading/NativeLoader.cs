@@ -110,7 +110,8 @@ public static class NativeLoader
         return new LoadResult(loaded, foreign);
     }
 
-    static (ModState, string?, LoadedMod?) Decide(Planned p, Dictionary<string, ModState> notLoaded, string? gameVersion, ILog log, SettingsStore settings,
+    /// <summary>Starts one planned mod as at launch (a reload starts its mods through here too); a foreign one is added to <paramref name="foreign"/>.</summary>
+    internal static (ModState, string?, LoadedMod?) Decide(Planned p, Dictionary<string, ModState> notLoaded, string? gameVersion, ILog log, SettingsStore settings,
         Lazy<IForeignHost>? umm, Lazy<IForeignHost>? melon, List<IForeignMod> foreign)
     {
         var m = p.Mod;

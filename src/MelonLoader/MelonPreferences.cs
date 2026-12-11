@@ -71,8 +71,24 @@ public static class MelonPreferences
             c = new MelonPreferences_Category(identifier, display_name ?? identifier, is_hidden) { ShouldSave = should_save };
             Categories.Add(c);
         }
-        c.Owner = owner;
+        c.Creators.Remove(owner);
+        c.Creators.Add(owner);
         return c;
+    }
+
+    /// <summary>
+    /// Forgets <paramref name="owner"/>'s categories (a reload's teardown, after a save); one another assembly also
+    /// created stays, owned by the latest other creator, minus its entries of types <paramref name="owner"/> declares
+    /// (the next copy's same-named entry would clash with them). Values stay in the file's document, so the next copy reads them back.
+    /// </summary>
+    internal static void Unregister(Assembly owner)
+    {
+        foreach (var c in Categories.ToArray())
+        {
+            if (!c.Creators.Remove(owner)) continue;
+            if (c.Creators.Count == 0) Categories.Remove(c);
+            else c.Entries.RemoveAll(e => e.GetReflectedType().Assembly == owner); // ponytail: top-level type only; List<ModEnum> would still clash
+        }
     }
 
     public static MelonPreferences_Category? GetCategory(string identifier) => Categories.Find(c => c.Identifier == identifier);
@@ -116,7 +132,6 @@ public static class MelonPreferences
     static void SaveCore()
     {
         var doc = Doc;
-        if (_noSave) return;
         foreach (var c in Categories)
         {
             if (!c.ShouldSave) continue;
@@ -130,6 +145,7 @@ public static class MelonPreferences
                 table.PutValue(e.Identifier, value);
             }
         }
+        if (_noSave) return; // the document still has the values, for a reloaded mod to read back
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         var tmp = FilePath + ".tmp";
         File.WriteAllText(tmp, doc.SerializedValue);

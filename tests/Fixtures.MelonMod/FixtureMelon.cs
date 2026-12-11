@@ -20,9 +20,12 @@ public class FixtureMelon : MelonLoader.MelonMod
     public override void OnInitializeMelon()
     {
         Calls.Add("init " + MelonTargets.Value());
-        if (Info.Name.EndsWith("Throws")) throw new InvalidOperationException("fixture init failed");
-        MelonPreferences.CreateCategory(Info.Name).CreateEntry("Show", true, "Show");
+        var prefs = MelonPreferences.CreateCategory(Info.Name);
+        prefs.CreateEntry("Show", true, "Show");
+        prefs.CreateEntry("Mode", FixtureMode.A, is_hidden: true); // of the mod's own type: a stale copy's entry would clash
         MelonCoroutines.Start(Routine());
+        // After the preferences and the coroutine: a failed init leaves them for the host to clean up.
+        if (Info.Name.EndsWith("Throws")) throw new InvalidOperationException("fixture init failed");
         LoggerInstance.Msg("initialized");
         MelonLogger.Msg("static line");
     }
@@ -47,6 +50,8 @@ public class FixtureMelon : MelonLoader.MelonMod
     public override void OnApplicationQuit() => Calls.Add("quit");
     public override void OnDeinitializeMelon() => Calls.Add("deinit");
 }
+
+public enum FixtureMode { A, B }
 
 /// <summary>Overrides nothing; the tests point MelonInfo at it with Cecil.</summary>
 public class QuietMelon : MelonLoader.MelonMod { }

@@ -36,10 +36,11 @@ public sealed class MelonHost : IForeignHost
     public (ModState State, string? Error, IForeignMod? Mod) Load(ModCandidate mod, string? gameVersion)
     {
         MelonMod? melon = null;
+        Assembly? asm = null;
         try
         {
             ModAssemblies.Register(mod.Path, ModKind.Melon);
-            var asm = ModAssemblies.Load(mod.Path);
+            asm = ModAssemblies.Load(mod.Path);
             var info = (MelonInfoAttribute?)Attribute.GetCustomAttribute(asm, typeof(MelonInfoAttribute));
             if (info?.SystemType == null) return (ModState.Failed, "no MelonInfo naming the Melon's type", null);
             if (!typeof(MelonMod).IsAssignableFrom(info.SystemType) || info.SystemType.IsAbstract)
@@ -66,6 +67,10 @@ public sealed class MelonHost : IForeignHost
             {
                 MelonBase.Registered.Remove(melon);
                 try { melon.HarmonyInstance?.UnpatchSelf(); } catch (Exception u) { MelonLogger.Sink.Error($"{mod.Id}: could not undo patches", u); }
+                // What its init got to before it threw: a stale entry of a mod-defined type would fail the next copy. Not saved
+                // first: the file keeps the values the mod read, and a failed init's changes aren't worth keeping.
+                Try(mod.Id, "dropping its coroutines", () => MelonCoroutines.StopAll(asm!));
+                Try(mod.Id, "unregistering its preferences", () => MelonPreferences.Unregister(asm!));
             }
             return (ModState.Failed, e.ToString(), null);
         }
@@ -75,10 +80,34 @@ public sealed class MelonHost : IForeignHost
         return (ModState.Loaded, null, new MelonEntry(melon));
     }
 
-    // Task 7 decides.
-    public string? WhyNotReloadable(IForeignMod mod) => "not yet";
+    /// <summary>Every Melon that loaded can be reloaded (reload spec).</summary>
+    public string? WhyNotReloadable(string id, IForeignMod? mod) => null;
 
-    public void Teardown(IForeignMod mod) => throw new NotSupportedException("ML reload is not implemented yet");
+    /// <summary>
+    /// A reload's teardown of one Melon: save, its own OnDeinitializeMelon (no OnApplicationQuit: that is the quit's,
+    /// sent to every Melon), save what that changed, then drop its callbacks, coroutines and preference categories
+    /// (their values stay in the file) and forget it. Patches are the caller's (PatchOwners).
+    /// </summary>
+    public void Teardown(IForeignMod mod)
+    {
+        var m = ((MelonEntry)mod).Melon;
+        var asm = m.MelonAssembly.Assembly;
+        Try(mod.Id, "saving preferences", MelonPreferences.Save);
+        Try(mod.Id, "OnDeinitializeMelon", m.OnDeinitializeMelon);
+        Try(mod.Id, "saving preferences", MelonPreferences.SaveIfDirty);
+        Try(mod.Id, "dropping its callbacks", () => MelonRunner.Unregister(m));
+        Try(mod.Id, "dropping its coroutines", () => MelonCoroutines.StopAll(asm));
+        Try(mod.Id, "unregistering its preferences", () => MelonPreferences.Unregister(asm));
+        MelonBase.Registered.Remove(m);
+        _started.Remove(m);
+    }
+
+    // Each teardown step on its own, so one that throws doesn't skip the rest.
+    static void Try(string id, string what, Action a)
+    {
+        try { a(); }
+        catch (Exception e) { MelonLogger.Sink.Error($"{id}: {what} failed", e is TargetInvocationException { InnerException: { } i } ? i : e); }
+    }
 
     /// <summary>OnLateInitializeMelon for every Melon started so far; once. The runner's Start, as ML's OnApplicationLateStart.</summary>
     internal void LateStart()
@@ -98,6 +127,7 @@ public sealed class MelonHost : IForeignHost
     {
         readonly MelonMod _m;
         public MelonEntry(MelonMod m) => _m = m;
+        internal MelonMod Melon => _m;
 
         public string Id => _m.Info.Name;
         // ML mods have no in-game switch (spec §6) and no menu GUI of their own; their preference entries are the Fields. Hiding the menu saves changed preferences, as UMM's OnSaveGUI.

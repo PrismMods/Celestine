@@ -1,5 +1,9 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace Celestine;
 
@@ -93,7 +97,8 @@ internal sealed class MenuStyles
         // list), their › at the row end, a foldout's ▸/▾, and the path bar's crumbs.
         SectionRow = new GUIStyle(Row);
         SectionRowHover = new GUIStyle(Row); SectionRowHover.normal.background = BoxTex(Sel, Line, Sides.Top | Sides.Left | Sides.Right);
-        RowEnd = new GUIStyle { fixedHeight = _line, margin = new RectOffset(), padding = new RectOffset() };
+        // Its bottom margin parts a section page's header row from the body under it (and the last root row from what follows).
+        RowEnd = new GUIStyle { fixedHeight = _line, margin = Offsets(0, 0, 0, Px(10)), padding = new RectOffset() };
         RowEnd.normal.background = Flat(Line);
         Chevron = TextStyle(15, Dim); Chevron.alignment = TextAnchor.MiddleRight; Chevron.padding = Offsets(Px(8), 0, 0, 0);
         Fold = TextStyle(20, Dim); Fold.alignment = TextAnchor.MiddleCenter; Fold.fixedWidth = Px(16); Fold.fixedHeight = ControlH;
@@ -139,16 +144,61 @@ internal sealed class MenuStyles
             int d = x - y; // y counts up from the bottom row: d = g - 1 is the corner's diagonal
             return (d == g - 1 - (int)Px(2) || d == g - 1 - (int)Px(6) || d == g - 1 - (int)Px(10)) ? Dim : Clear;
         });
+
+        // SUIT on every menu style; a bold one takes SUIT Bold itself rather than Unity's synthetic bold.
+        if (_regular == null) return;
+        foreach (var f in typeof(MenuStyles).GetFields(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (f.GetValue(this) is not GUIStyle st) continue;
+            var bold = st.fontStyle is FontStyle.Bold && _bold != null;
+            st.font = bold ? _bold : _regular;
+            if (bold) st.fontStyle = FontStyle.Normal;
+        }
+    }
+
+    static Font? _regular, _bold;
+
+    /// <summary>
+    /// Loads the menu font, SUIT Regular and Bold, shipped in celestine/Fonts; once per run. Missing or unreadable files
+    /// leave the game's font in place.
+    /// </summary>
+    public static void LoadFonts(string dir, ILog log)
+    {
+        if (_regular != null) return;
+        Font? Load(string name)
+        {
+            var path = Path.Combine(dir, name);
+            if (!File.Exists(path)) { log.Warn($"menu: {path} is missing; the menu uses the game's font"); return null; }
+            return new Font(path) { hideFlags = HideFlags.HideAndDontSave }; // a path loads the file (Internal_CreateFontFromPath)
+        }
+        try { _regular = Load("SUIT-Regular.ttf"); _bold = _regular != null ? Load("SUIT-Bold.ttf") : null; }
+        catch (Exception e) { _regular = _bold = null; log.Error("menu: could not load the SUIT font; the menu uses the game's font", e); }
     }
 
     GUISkin? _modSkin;
     readonly Dictionary<string, GUISkin> _modSkins = new();
     readonly Dictionary<(Font?, int, FontStyle, bool), GUIStyle> _chosen = new();
 
+    readonly Dictionary<(Font?, int, FontStyle, bool), GUIStyle> _sized = new();
+
     /// <summary>
     /// A mod's chosen-option button (<see cref="PageHooks.Chosen"/>) with the accent outline the menu's toggles and
     /// dropdowns use, in every state; its font, size and padding kept. One copy per font, since mods build these each frame.
     /// </summary>
+    /// <summary>
+    /// A mod's own style with its own font size (AdofaiTweaks' 한국어 and 中文 buttons, NanumGothic at 15) at the menu's
+    /// scale, in a cached copy: the size is in unscaled pixels, as under UMM. A size equal to the skin's was copied
+    /// from the skin, already scaled, and is left alone.
+    /// </summary>
+    public GUIStyle ModSized(GUIStyle from, GUIStyle skin)
+    {
+        if (from.fontSize <= 0 || from.fontSize == skin.fontSize || Scale == 1f) return from;
+        var key = (from.font, from.fontSize, from.fontStyle, from.richText);
+        if (_sized.TryGetValue(key, out var s)) return s;
+        s = new GUIStyle(from) { fontSize = Mathf.RoundToInt(from.fontSize * Scale) };
+        return _sized[key] = s;
+    }
+
     public GUIStyle ChosenButton(GUIStyle from)
     {
         var key = (from.font, from.fontSize, from.fontStyle, from.richText);
@@ -166,10 +216,21 @@ internal sealed class MenuStyles
     /// </summary>
     public GUISkin ModSkin(GUISkin from, string id)
     {
-        if (_modSkins.TryGetValue(id, out var k)) return k;
-        k = Object.Instantiate(ModTemplate(from));
-        k.hideFlags = HideFlags.HideAndDontSave;
-        return _modSkins[id] = k;
+        var t = ModTemplate(from);
+        if (!_modSkins.TryGetValue(id, out var k))
+        {
+            k = Object.Instantiate(t);
+            k.hideFlags = HideFlags.HideAndDontSave;
+            _modSkins[id] = k;
+        }
+        // Fonts and sizes back to the template's each frame: AdofaiTweaks sets them at the start of its OnGUI and
+        // resets them to 0 (the font's unscaled default) at its end, which would shrink its next frame's text.
+        k.label.font = t.label.font; k.label.fontSize = t.label.fontSize;
+        k.button.font = t.button.font; k.button.fontSize = t.button.fontSize;
+        k.toggle.font = t.toggle.font; k.toggle.fontSize = t.toggle.fontSize;
+        k.textField.font = t.textField.font; k.textField.fontSize = t.textField.fontSize;
+        k.textArea.font = t.textArea.font; k.textArea.fontSize = t.textArea.fontSize;
+        return k;
     }
 
     /// <summary>
@@ -182,16 +243,18 @@ internal sealed class MenuStyles
         var k = Object.Instantiate(from);
         k.hideFlags = HideFlags.HideAndDontSave;
         int font = (int)Px(13);
+        if (_regular != null) k.font = _regular; // every style below draws in the skin's font, SUIT
         foreach (var st in new[] { k.label, k.button, k.toggle, k.textField, k.textArea, k.box, k.window })
         {
+            if (_regular != null) st.font = null;
             st.fontSize = font;
             st.fixedHeight = 0;
         }
         SetText(k.label, Text);
         // One line pitch for every control a mod lays out (ControlH): a one-line label pads its text out to it, buttons
-        // and fields are ControlH less a 2-pixel margin above and below (stacked outlines keep a 4-pixel gap), and the
+        // and fields are ControlH less a 2-pixel margin above and below (buttons 4: touching margins collapse, so that is the gap between stacked buttons), and the
         // toggle centres its pill in it. Labels in a row with buttons then sit level with them.
-        float pitch = ControlH, gap = Px(2), lineH = Mathf.Ceil(font * 1.2f);
+        float pitch = ControlH, gap = Px(2), bgap = Px(4), lineH = Mathf.Ceil(font * 1.2f);
         k.label.padding = Offsets(0, 0, Mathf.Floor((pitch - lineH) / 2), Mathf.Ceil((pitch - lineH) / 2));
         k.label.margin = Offsets(0, Px(8), 0, 0);
 
@@ -203,8 +266,8 @@ internal sealed class MenuStyles
         k.button.onNormal.background = k.button.onHover.background = k.button.onActive.background = BoxTex(Clear, Acc, Sides.All);
         k.button.border = button.border;
         k.button.padding = Offsets(Px(12), Px(12), 0, 0);
-        k.button.margin = Offsets(0, Px(6), gap, gap);
-        k.button.fixedHeight = pitch - 2 * gap;
+        k.button.margin = Offsets(0, Px(6), bgap, bgap); // GUILayout keeps the larger of two touching margins, not both
+        k.button.fixedHeight = pitch - 2 * bgap;
         k.button.alignment = TextAnchor.MiddleCenter;
         SetText(k.button, Text);
         foreach (var f in new[] { k.textField, k.textArea })

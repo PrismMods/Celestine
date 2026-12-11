@@ -58,6 +58,14 @@ internal sealed class MelonRunner : MonoBehaviour
         if (NeedsGui && _go is { } go && go.GetComponent<MelonGuiRunner>() == null) go.AddComponent<MelonGuiRunner>();
     }
 
+    /// <summary>Takes <paramref name="m"/> off every callback and forgets its error counts, logging them first (a reload's teardown).</summary>
+    internal static void Unregister(MelonMod m)
+    {
+        foreach (var s in Subs) s.Remove(m);
+        LogErrors(m.Info.Name);
+        foreach (var k in Errors.Keys.Where(k => k.Mod == m.Info.Name).ToArray()) Errors.Remove(k);
+    }
+
     /// <summary>In game: the runner object and its scene hooks. Its Start is ML's OnApplicationLateStart.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void Create()

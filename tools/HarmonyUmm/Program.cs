@@ -1,5 +1,5 @@
 // HarmonyUmm.exe <in 0Harmony.dll> <Celestine.Core.dll> <out>
-// Writes Lib.Harmony 2.4.3 as 0Harmony_UMM, the Harmony that UMM mods bind to under Celestine. Its native
+// Writes Lib.Harmony 2.3.6 (what UMM 0.32.4 ships) as 0Harmony_UMM, the Harmony that UMM mods bind to under Celestine. Its native
 // detours and patch records go to Celestine.UmmBridge, so one MonoMod/HarmonyX runtime owns every method entry.
 // Everything else is left as it was. Ported from UMMBridge's AssemblyInterceptor (MIT, Copyright (c) 2026
 // HitMargin: LoadUmmHarmonyAs_UMM, InjectPatchInfoSync, RedirectNativeDetours), run at build time instead of in game.

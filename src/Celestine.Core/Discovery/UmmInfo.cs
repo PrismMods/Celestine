@@ -18,7 +18,8 @@ static class UmmInfo
             var o = JObject.Parse(File.ReadAllText(System.IO.Path.Combine(dir, "Info.json")));
             var id = (string?)o["Id"];
             if (string.IsNullOrWhiteSpace(id)) return null;
-            return new UmmEntry((string?)o["AssemblyName"] ?? id + ".dll", (string?)o["EntryMethod"] ?? "", (string?)o["GameVersion"], (string?)o["ManagerVersion"]);
+            var asm = (string?)o["AssemblyName"];
+            return new UmmEntry(string.IsNullOrEmpty(asm) ? id + ".dll" : asm!, (string?)o["EntryMethod"] ?? "", (string?)o["GameVersion"], (string?)o["ManagerVersion"]);
         }
         catch (Exception e) when (e is IOException or Newtonsoft.Json.JsonException) { return null; }
     }

@@ -365,5 +365,24 @@ public class MenuModelTests
         e.AtLayout();
         Assert.That(e.Hidden, Is.EquivalentTo(new[] { "at" }), "three failing calls in a row hide them");
         Assert.That(e.Count("at"), Is.EqualTo(4));
+
+        e.Forget("at"); // the mod was reloaded: its new copy starts clean
+        Assert.That(e.Hidden, Is.Empty);
+        Assert.That(e.Count("at"), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void Pane_ReloadState()
+    {
+        Assert.That(MenuReload.State(new ReloadAnswer(null, null), Array.Empty<string>()), Is.EqualTo(new ReloadState(true, null, null)));
+        Assert.That(MenuReload.State(new ReloadAnswer(null, null), new[] { "A", "B" }), Is.EqualTo(new ReloadState(true, null, "Also reloads: A, B")));
+        // A dependent that can't follow: the button shows, disabled, with the reason.
+        var blocked = ReloadAnswer.DependsOn("u");
+        Assert.That(blocked.Reason, Is.EqualTo("Can't reload: u depends on it"));
+        Assert.That(MenuReload.State(blocked, new[] { "u" }), Is.EqualTo(new ReloadState(false, "Can't reload: u depends on it", null)));
+        // The mod's own rule says no (UMM's, JALib, skipped): no button and no reason, whatever the reason's wording.
+        Assert.That(MenuReload.State(new ReloadAnswer("Can't reload: UMM reloads only mods marked [EnableReloading]", null), Array.Empty<string>()), Is.Null);
+        Assert.That(MenuReload.State(new ReloadAnswer("Can't reload: x depends on it", null), Array.Empty<string>()), Is.Null);
+        Assert.That(MenuReload.Note, Is.EqualTo("The old copy stays in memory until the game quits."));
     }
 }

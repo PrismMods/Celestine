@@ -48,6 +48,9 @@ public partial class UnityModManager
         /// <summary>Why the last <see cref="Load"/> failed (not UMM API; the host reports it).</summary>
         internal string? LoadError;
 
+        /// <summary>The copy a reload replaces: its [SaveOnReload] statics go to the new copy before the entry method runs.</summary>
+        internal Assembly? Previous;
+
         public ModEntry(ModInfo info, string path)
         {
             Info = info;
@@ -71,6 +74,37 @@ public partial class UnityModManager
         public bool Started => mStarted;
         public bool ErrorOnLoading => mErrorOnLoading;
         public bool Toggleable => OnToggle != null;
+
+        bool? mCanReload;
+
+        /// <summary>
+        /// UMM's rule for its Reload button: a class in the mod's assembly carries [EnableReloading]. UMM reads it at load;
+        /// Celestine when first asked once the assembly loaded, so a launch without reloads costs nothing.
+        /// </summary>
+        public bool CanReload
+        {
+            get
+            {
+                if (mCanReload == null && mAssembly != null) mCanReload = Marked(mAssembly);
+                return mCanReload ?? false;
+            }
+        }
+
+        static Type?[] Types(Assembly a)
+        {
+            try { return a.GetTypes(); }
+            catch (ReflectionTypeLoadException e) { return e.Types; }
+        }
+
+        static bool Marked(Assembly a)
+        {
+            foreach (var t in Types(a))
+            {
+                try { if (t != null && t.IsDefined(typeof(EnableReloadingAttribute), true)) return true; }
+                catch (Exception) { } // a type whose base or attributes can't be resolved
+            }
+            return false;
+        }
 
         /// <summary>On: calls OnToggle(true) and stays off if it returns false. Off: only for a mod with OnToggle.</summary>
         public bool Active
@@ -111,6 +145,7 @@ public partial class UnityModManager
                     if (!File.Exists(dll)) return Fail($"assembly {System.IO.Path.GetFileName(dll)} not found in {Path}");
                     mAssembly = ModAssemblies.Load(dll);
                 }
+                if (Previous != null) { KeepSaved(Previous, mAssembly); Previous = null; }
                 if (!string.IsNullOrEmpty(Info.EntryMethod))
                 {
                     var name = Info.EntryMethod!;
@@ -128,6 +163,31 @@ public partial class UnityModManager
             mStarted = true;
             if (Enabled) Active = true;
             return true;
+        }
+
+        // Each [SaveOnReload] static of the old copy into the field of that name on the new copy's type of the same full
+        // name. A field whose type is not the same (one of the mod's own types, which the new copy redefines) keeps its new value.
+        void KeepSaved(Assembly old, Assembly now)
+        {
+            const BindingFlags Statics = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+            foreach (var t in Types(old))
+            {
+                if (t == null || t.ContainsGenericParameters) continue;
+                FieldInfo[] fields;
+                try { fields = t.GetFields(Statics); } catch (Exception) { continue; }
+                foreach (var f in fields)
+                {
+                    try
+                    {
+                        if (f.IsLiteral || !f.IsDefined(typeof(SaveOnReloadAttribute), false)) continue;
+                        var to = now.GetType(t.FullName!, false)?.GetField(f.Name, Statics);
+                        if (to == null) continue;
+                        if (to.FieldType != f.FieldType) { Logger.Warning($"reload: {t.FullName}.{f.Name} not kept: its type changed"); continue; }
+                        to.SetValue(null, f.GetValue(null));
+                    }
+                    catch (Exception e) { Logger.Warning($"reload: {t.FullName}.{f.Name} not kept: {(e is TargetInvocationException { InnerException: { } i } ? i : e).Message}"); }
+                }
+            }
         }
 
         bool Fail(string error)

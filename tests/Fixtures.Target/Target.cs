@@ -25,6 +25,7 @@ public static class UmmTargets
     [MethodImpl(MethodImplOptions.NoInlining)] public static string BadPatched() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string LoadedFrom() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HostClaimed() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string Shared() => "base";
 }
 
 /// <summary>A [JAPatch(".ctor")] target for the host's up-front JALib claim.</summary>

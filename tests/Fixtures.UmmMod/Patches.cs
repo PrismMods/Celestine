@@ -6,7 +6,7 @@ using HarmonyLib;
 
 namespace Fixtures.UmmMod;
 
-/// <summary>UMM-side Harmony 2.4.3 patches for UmmHarmonyTests. Each <c>Harmony.Patch</c> here is rewritten to UmmBridge.ProxyPatch.</summary>
+/// <summary>UMM-side Harmony 2.3.6 patches for UmmHarmonyTests. Each <c>Harmony.Patch</c> here is rewritten to UmmBridge.ProxyPatch.</summary>
 public static class Patches
 {
     public const string HxId = "celestine.tests.hx";
@@ -22,6 +22,15 @@ public static class Patches
 
     public static void BadPrefix(string id, MethodBase target)
         => new Harmony(id).Patch(target, prefix: new HarmonyMethod(typeof(Patches), nameof(NoSuchArgument)));
+
+    // AdofaiTweaks runs every nested class of its patch holders through this; UMM's Harmony 2.3 skips one with no
+    // [HarmonyPatch] (AT patches those itself, by game version). Null means skipped.
+    public static List<MethodInfo>? ProcessUnannotated(string id) => new Harmony(id).CreateClassProcessor(typeof(Unannotated)).Patch();
+
+    static class Unannotated
+    {
+        static void Prefix() { }
+    }
 
     public static void Remove(string id) => new Harmony(id).UnpatchAll(id);
 

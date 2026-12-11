@@ -19,6 +19,8 @@ internal sealed class CelestineSettings
     [Slider("Mod list width", 1, 100000, 1)] public float sidebarW = 220;
     // Logs a mod page's record (PageRecord.Format) each time the page changes; the mod pages' test fixtures come from it.
     [Toggle("Log mod page records")] public bool debugPageRecord;
+    // The menu's size on top of the screen's own scale; MenuSizes are the choices the overview offers.
+    [Slider("Menu size", 0.75f, 2f, 0.05f)] public float menuSize = 1.25f;
 }
 
 /// <summary>
@@ -61,6 +63,9 @@ public sealed class MenuBehaviour : MonoBehaviour
     (string Row, string Field)? _capturing;
     readonly HashSet<string> _dirty = new(StringComparer.OrdinalIgnoreCase);
     readonly MenuErrors _errors = new();
+    ModSession? _session; // null in tests and when the session failed to start: no Reload buttons
+    readonly Dictionary<string, ReloadState?> _reload = new(); // per mod the pane drew, until the next reload
+    string? _reloadPending; // the mod whose Reload was clicked; reloaded at the next Layout event
     readonly Dictionary<SettingField, string[]> _options = new();
     readonly Dictionary<SettingField, GUIContent> _labels = new();
     readonly Dictionary<SettingField, (string Text, Color For)> _hex = new(); // a Color field's hex text, and the value it was last in step with
@@ -70,20 +75,55 @@ public sealed class MenuBehaviour : MonoBehaviour
     static readonly Vector2 MinSize = new(560, 360), DefaultSize = new(1000, 660); // 1080p pixels
     const float SidebarMin = 160, PaneMin = 320; // 1080p pixels
 
-    public void Init(IReadOnlyList<MenuRow> rows, SettingsStore store, ILog log, GamePaths? paths = null, string? gameVersion = null)
+    /// <param name="session">Reloads mods in place; its <see cref="ModSession.Rows"/> is used when given.</param>
+    internal void Init(IReadOnlyList<MenuRow> rows, SettingsStore store, ILog log, GamePaths? paths = null, string? gameVersion = null, ModSession? session = null)
     {
-        _rows = rows; _log = log; _store = store; _paths = paths;
+        _session = session;
+        _rows = session?.Rows ?? rows; _log = log; _store = store; _paths = paths;
+        if (paths != null) MenuStyles.LoadFonts(Path.Combine(paths.LoaderDir, "Fonts"), log);
         _selected = OverviewId; // the menu opens on the overview
-        _attention = rows.Where(r => r.State != ModState.Loaded).ToArray();
         _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} · ADOFAI {gameVersion ?? "unknown"}";
         try { _cfg = store.LoadOrCreate<CelestineSettings>("celestine"); }
         catch (Exception e) { log.Error("menu: could not load celestine settings", e); }
-        var loaded = rows.Count(r => r.State == ModState.Loaded);
-        _summary = rows.Count == 0 ? "No mods" : $"{loaded} of {rows.Count} loaded";
-        _section = $"Mods · {rows.Count}";
+        Refresh();
+        _section = $"Mods · {_rows.Count}";
         _hint = $"Changes save automatically · Ctrl+{_cfg.menuKey} closes";
         _warmup = true;
         useGUILayout = true; // one Layout+Repaint for the warm-up, then only while open
+    }
+
+    // What the header and overview show from the rows' states; again after a reload changes them.
+    void Refresh()
+    {
+        _attention = _rows.Where(r => r.State != ModState.Loaded).ToArray();
+        var loaded = _rows.Count(r => r.State == ModState.Loaded);
+        _summary = _rows.Count == 0 ? "No mods" : $"{loaded} of {_rows.Count} loaded";
+        _countsOff = -1;
+    }
+
+    /// <summary>
+    /// The Reload clicked last frame, run at a Layout event so the frame's passes all draw the new rows. Pending edits
+    /// are saved first, into the old copy, whose teardown saves them for the new one. The pane keeps the mod selected.
+    /// </summary>
+    void RunReload()
+    {
+        var id = _reloadPending!;
+        _reloadPending = null;
+        FlushDirty();
+        ReloadOutcome outcome;
+        try { outcome = _session!.Reload(id); }
+        catch (Exception e) { _log.Error($"menu: reloading {id} failed", e); return; }
+        _reload.Clear(); // dependents' answers may have changed too
+        var ids = new HashSet<string>(outcome.Mods.Select(m => m.Id), StringComparer.OrdinalIgnoreCase);
+        foreach (var r in ids)
+        {
+            _pages.Remove(r); // its Draw is the old row's: it would keep drawing the old copy's GUI
+            _errors.Forget(r);
+        }
+        if (_capturing is { } c && ids.Contains(c.Row)) _capturing = null;
+        // The old UMM copies had OnShowGUI; the new ones get it too, so closing the menu sends them OnHideGUI/OnSaveGUI as a pair.
+        if (_visible) MenuModel.Notify(_rows.Where(r => ids.Contains(r.Id)).ToList(), true, (row, ex) => Fail(row, "OnShowGUI", ex));
+        Refresh();
     }
 
     // ---- frame ----
@@ -91,7 +131,11 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         var e = Event.current;
         var type = e.type; // controls Use() the event, so read it first
-        if (type == EventType.Layout) _errors.AtLayout();
+        if (type == EventType.Layout)
+        {
+            if (_reloadPending != null) RunReload();
+            _errors.AtLayout();
+        }
 
         // The hotkey wins over a capture in progress (Toggle cancels it), so Ctrl+menuKey never rebinds a field to Control.
         if (type == EventType.KeyDown && e.keyCode == _cfg.menuKey && e.control) { Toggle(); e.Use(); return; }
@@ -214,7 +258,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     // ---- layout (FINAL's window: a bar; the mods on the left, the chosen one's pane on the right; a footer) ----
     void DrawMenu(bool offscreen)
     {
-        var scale = MenuStyles.ScaleFor(Screen.height);
+        var scale = MenuStyles.ScaleFor(Screen.height) * Mathf.Clamp(_cfg.menuSize, 0.75f, 2f);
         if (_s == null || _s.Scale != scale) { _s?.Destroy(); _s = new MenuStyles(scale); _rect = default; }
         var s = _s;
         _close ??= new GUIContent("Close");
@@ -380,7 +424,25 @@ public sealed class MenuBehaviour : MonoBehaviour
             _capturing = (OverviewId, nameof(CelestineSettings.menuKey));
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
+
+        GUILayout.Space(s.Px(8));
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("Menu size", s.Label, GUILayout.Width(s.Px(160)));
+        foreach (var size in MenuSizes)
+        {
+            var on = Mathf.Abs(_cfg.menuSize - size) < 0.01f;
+            if (GUILayout.Toggle(on, MenuSizeLabels[size], s.Button, GUILayout.ExpandWidth(false)) && !on)
+            {
+                _cfg.menuSize = size; // the next OnGUI rebuilds the styles at the new scale
+                try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the menu size", e); }
+            }
+        }
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
     }
+
+    static readonly float[] MenuSizes = { 1f, 1.15f, 1.25f, 1.5f };
+    static readonly Dictionary<float, string> MenuSizeLabels = MenuSizes.ToDictionary(f => f, f => $"{f * 100:0}%");
 
     static string? FirstLine(string? text)
     {
@@ -404,6 +466,14 @@ public sealed class MenuBehaviour : MonoBehaviour
         var h = GUILayout.Height(s.ControlH);
         DrawPath(s, row, h);
         GUILayout.Label(row.Version, s.Version, GUILayout.ExpandWidth(false), h);
+        var reload = ReloadOf(row);
+        if (reload != null)
+        {
+            var was = GUI.enabled;
+            GUI.enabled = was && reload.Enabled;
+            if (GUILayout.Button("Reload", s.Button, GUILayout.ExpandWidth(false), h)) _reloadPending = row.Id;
+            GUI.enabled = was;
+        }
         GUILayout.FlexibleSpace();
         // The mod's session on/off switch, as on FINAL's Installed tab.
         if (row.CanToggleNow)
@@ -419,7 +489,26 @@ public sealed class MenuBehaviour : MonoBehaviour
         // One width for every status, so the switch before it stays put when "Loaded" turns "Off".
         GUILayout.Label(off ? "Off" : StateNames[(int)row.State], s.TagFor(row.State, off), GUILayout.Width(StatusWidth(s)), h);
         GUILayout.EndHorizontal();
+        if (reload != null)
+        {
+            if ((reload.Reason ?? reload.AlsoReloads) is { } line) GUILayout.Label(line, reload.Enabled ? s.Note : s.Error);
+            GUILayout.Label(MenuReload.Note, s.Note);
+        }
         DrawDetails(s, row);
+    }
+
+    // Cached per mod: it changes only with a reload, which runs at a Layout event and clears the cache, so every pass of a
+    // frame draws the same controls. Not during the offscreen warm-up: asking about a UMM mod reads its types.
+    ReloadState? ReloadOf(MenuRow row)
+    {
+        if (_session == null || !_visible) return null;
+        if (!_reload.TryGetValue(row.Id, out var st))
+        {
+            try { st = MenuReload.State(_session.Answer(row.Id), _session.AlsoReloads(row.Id)); }
+            catch (Exception e) { _log.Error($"menu: checking whether {row.Id} can reload failed", e); st = null; }
+            _reload[row.Id] = st;
+        }
+        return st;
     }
 
     float StatusWidth(MenuStyles s)
@@ -513,6 +602,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         _pageHooks = true;
         try { PageHooks.Install(new HarmonyLib.Harmony("celestine.pages")); }
         catch (Exception e) { _log.Error("menu: could not hook IMGUI for mod pages", e); }
+        SettingsWhileOff.Install(new HarmonyLib.Harmony("celestine.settings-while-off"), _log);
     }
 
     void TookPageRecord(string rowId, IReadOnlyList<PageItem> record)

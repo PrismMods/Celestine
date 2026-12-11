@@ -21,6 +21,41 @@ static class UmmFixture
         File.WriteAllText(Path.Combine(dir, "Info.json"), info.ToString());
         return UmmInfo.Read(dir);
     }
+
+    /// <summary>
+    /// Rewrites the mod's DLL: UMM's [EnableReloading] on Main when <paramref name="reloadable"/>, a reference to JALib
+    /// when <paramref name="jalib"/>, and a name of its own when <paramref name="name"/> is given. <paramref name="statics"/>
+    /// adds to Main <c>static int Kept</c> and <c>static FixtureSettings KeptSettings</c> with UMM's [SaveOnReload], and an unmarked <c>static int Reset</c>.
+    /// </summary>
+    public static void Edit(string dir, bool reloadable, bool jalib = false, string? name = null, bool statics = false)
+    {
+        var dll = Path.Combine(dir, "Fixtures.UmmMod.dll");
+        using var a = Mono.Cecil.AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(dll)));
+        var m = a.MainModule;
+        if (name != null) { a.Name.Name = name; m.Name = name + ".dll"; }
+        if (reloadable)
+        {
+            var attr = new Mono.Cecil.TypeReference("UnityModManagerNet", "EnableReloadingAttribute", m, m.AssemblyReferences.Single(r => r.Name == "UnityModManager"));
+            m.GetType("Fixtures.UmmMod.Main").CustomAttributes.Add(new Mono.Cecil.CustomAttribute(new Mono.Cecil.MethodReference(".ctor", m.TypeSystem.Void, attr) { HasThis = true }));
+        }
+        if (statics)
+        {
+            var main = m.GetType("Fixtures.UmmMod.Main");
+            var attr = new Mono.Cecil.TypeReference("UnityModManagerNet", "SaveOnReloadAttribute", m, m.AssemblyReferences.Single(r => r.Name == "UnityModManager"));
+            Mono.Cecil.FieldDefinition Field(string n, Mono.Cecil.TypeReference t, bool marked)
+            {
+                var f = new Mono.Cecil.FieldDefinition(n, Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.Static, t);
+                if (marked) f.CustomAttributes.Add(new Mono.Cecil.CustomAttribute(new Mono.Cecil.MethodReference(".ctor", m.TypeSystem.Void, attr) { HasThis = true }));
+                main.Fields.Add(f);
+                return f;
+            }
+            Field("Kept", m.TypeSystem.Int32, true);
+            Field("KeptSettings", m.GetType("Fixtures.UmmMod.FixtureSettings"), true);
+            Field("Reset", m.TypeSystem.Int32, false);
+        }
+        if (jalib) m.AssemblyReferences.Add(new Mono.Cecil.AssemblyNameReference("JALib", new Version(1, 0)));
+        a.Write(dll);
+    }
 }
 
 public class UmmRunnerTests

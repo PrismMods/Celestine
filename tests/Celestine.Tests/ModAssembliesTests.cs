@@ -264,6 +264,7 @@ public class ModAssembliesTests
         var second = ModAssemblies.LoadFresh(p, new Dictionary<string, string> { ["Fresh"] = "Fresh.r2" });
         Assert.That(second, Is.Not.SameAs(first));
         Assert.That(second.GetName().Name, Is.EqualTo("Fresh.r2"));
+        Assert.That(second.ManifestModule.ModuleVersionId, Is.Not.EqualTo(first.ManifestModule.ModuleVersionId), "0Harmony_UMM tells copies apart by MVID");
         Assert.That(ModAssemblies.Resolve("Fresh"), Is.SameAs(second));
         Assert.That(ModAssemblies.Location(second), Is.EqualTo(p));
         Assert.That(Invoke(second, "N.T", "Where"), Is.EqualTo(p));
@@ -289,6 +290,17 @@ public class ModAssembliesTests
         Assert.That(Invoke(d1, "N.Dep", "Call"), Is.EqualTo(1), "the old generation is untouched");
         Assert.That(dFresh.GetReferencedAssemblies().Select(r => r.Name), Does.Contain("RenM.r2"));
         Assert.That(Invoke(mFresh, "N.T", "One"), Is.EqualTo(2));
+    }
+
+    // Without its own name in the map the copy keeps the loaded name, and Mono hands back the stale assembly.
+    [Test]
+    public void LoadFresh_MapWithoutOwnName_Throws()
+    {
+        var p = Write(ProbeDef("NoSelf"), Path.Combine(_mod, "NoSelf.dll"));
+        ModAssemblies.Register(_mod, ModKind.Native);
+        ModAssemblies.Load(p);
+        Assert.That(() => ModAssemblies.LoadFresh(p, new Dictionary<string, string> { ["Other"] = "Other.r2" }),
+            Throws.ArgumentException.With.Message.Contains("NoSelf"));
     }
 
     [Test]

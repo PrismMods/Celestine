@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityModManagerNet;
 using static UnityModManagerNet.UnityModManager;
@@ -48,9 +49,13 @@ internal sealed class Runner : MonoBehaviour
         }
     }
 
-    internal static void LogErrors(string id)
+    /// <param name="drop">Also forget them (a reload), so the new copy's first error is logged again.</param>
+    internal static void LogErrors(string id, bool drop = false)
     {
-        foreach (var kv in Errors)
-            if (kv.Key.Id == id) UnityModManager.Logger.Sink.Warn($"{id}: {kv.Key.Callback} threw {kv.Value} times this session");
+        foreach (var kv in Errors.Where(kv => kv.Key.Id == id).ToList())
+        {
+            UnityModManager.Logger.Sink.Warn($"{id}: {kv.Key.Callback} threw {kv.Value} times this session");
+            if (drop) Errors.Remove(kv.Key);
+        }
     }
 }

@@ -17,6 +17,14 @@ public sealed class LoadReport
 
     public void Add(ModCandidate m, ModState s, string? error) => _entries.Add((m, s, error));
 
+    /// <summary>Replaces <paramref name="m"/>'s entry in place (a reload); adds one if it has none.</summary>
+    public void Set(ModCandidate m, ModState s, string? error)
+    {
+        var i = _entries.FindIndex(e => e.Mod.Equals(m));
+        if (i < 0) Add(m, s, error);
+        else _entries[i] = (m, s, error);
+    }
+
     public void WriteAtomically(string path)
     {
         var sw = new StringWriter();

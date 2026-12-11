@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using TinyJson;
 using UnityModManagerNet;
 using static UnityModManagerNet.UnityModManager;
@@ -14,6 +17,12 @@ public sealed class CelestineHost : IForeignHost
 {
     readonly ILog _log;
     readonly string? _broken; // set when the UMM layer cannot run: every UMM mod fails with this line
+    // Ids UMM's rule let reload once. They stay reloadable, as UMM's CanReload does, so a reload whose DLL fails can be retried.
+    readonly HashSet<string> _reloadable = new();
+    // The player's on/off of a mod being reloaded, for its new copy (UMM reloads in the same ModEntry, which keeps it).
+    readonly Dictionary<string, bool> _enabled = new();
+    // Its old copy, for the new one's [SaveOnReload] statics.
+    readonly Dictionary<string, Assembly> _previous = new();
 
     /// <param name="log">UMM's log lines ("[Id] message") go here.</param>
     public CelestineHost(GamePaths paths, ILog log) : this(paths, log, false) { }
@@ -57,6 +66,8 @@ public sealed class CelestineHost : IForeignHost
             entry = new ModEntry(info, mod.Path.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar);
         }
         catch (Exception e) { return (ModState.Failed, "reading Info.json: " + e.Message, null); }
+        if (_enabled.TryGetValue(entry.Info.Id!, out var on)) { entry.Enabled = on; _enabled.Remove(entry.Info.Id!); }
+        if (_previous.TryGetValue(entry.Info.Id!, out var old)) { entry.Previous = old; _previous.Remove(entry.Info.Id!); }
 
         var game = gameVersion == null ? null : ParseVersion(gameVersion);
         if (game != null) UnityModManager.gameVersion = game;
@@ -71,24 +82,63 @@ public sealed class CelestineHost : IForeignHost
         Params.ModParams.RemoveAll(p => p.Id == entry.Info.Id);
         Params.ModParams.Add(new Param.Mod { Id = entry.Info.Id!, Enabled = entry.Enabled });
 
-        return entry.Load() ? (ModState.Loaded, null, new ForeignEntry(entry)) : (ModState.Failed, entry.LoadError, null);
+        if (entry.Load()) return (ModState.Loaded, null, new ForeignEntry(entry));
+        Why(entry); // a marked mod that failed keeps its answer, so its fixed DLL can be reloaded
+        return (ModState.Failed, entry.LoadError, null);
     }
 
-    // Task 8 adds UMM's rule.
-    public string? WhyNotReloadable(IForeignMod mod) => "not yet";
+    const string NotMarked = "Can't reload: UMM reloads only mods marked [EnableReloading]";
+    static readonly string[] JALib = { "JALib", "JALib.Bootstrap", "JAMod.Bootstrap" };
 
-    public void Teardown(IForeignMod mod) => throw new NotSupportedException("UMM reload is not implemented yet");
+    /// <summary>
+    /// UMM's rule (a class with [EnableReloading]); never JALib or its mods, which JALib loads and reloads itself.
+    /// A mod without a copy here (it failed) is reloadable when it was once.
+    /// </summary>
+    public string? WhyNotReloadable(string id, IForeignMod? mod) =>
+        mod is ForeignEntry f ? Why(f.Entry) : _reloadable.Contains(id) ? null : NotMarked;
+
+    string? Why(ModEntry e)
+    {
+        if (_reloadable.Contains(e.Info.Id!)) return null;
+        // JAMod.Setup points mAssembly at the JA mod's own assembly, which references JALib.
+        if (e.Assembly is { } a && (JALib.Contains(a.GetName().Name) || a.GetReferencedAssemblies().Any(r => JALib.Contains(r.Name))))
+            return "Can't reload: JALib and its mods reload through JALib";
+        if (!e.CanReload) return NotMarked;
+        _reloadable.Add(e.Info.Id!);
+        return null;
+    }
+
+    /// <summary>A reload's teardown, as UMM's Reload: OnSaveGUI, OnToggle(false), OnUnload; then the entry leaves modEntries. Never throws.</summary>
+    public void Teardown(IForeignMod mod)
+    {
+        if (mod is not ForeignEntry { Entry: var e }) return;
+        var id = e.Info.Id!;
+        _enabled[id] = e.Enabled;
+        if (e.Assembly != null) _previous[id] = e.Assembly;
+        Step(id, "OnSaveGUI", () => e.OnSaveGUI?.Invoke(e));
+        Step(id, "OnToggle(false)", () => e.Active = false);
+        Step(id, "OnUnload", () => e.OnUnload?.Invoke(e));
+        modEntries.Remove(e);
+        Runner.LogErrors(id, drop: true);
+    }
+
+    void Step(string id, string what, Action a)
+    {
+        try { a(); }
+        catch (Exception e) { _log.Error($"{id}: reload: {what} threw", e is TargetInvocationException { InnerException: { } inner } ? inner : e); }
+    }
 
     sealed class ForeignEntry : IForeignMod
     {
         readonly ModEntry _e;
         public ForeignEntry(ModEntry e) => _e = e;
+        internal ModEntry Entry => _e;
 
         public string Id => _e.Info.Id!;
         public bool Enabled => _e.Active;
         public bool CanToggle => _e.Toggleable;
         public bool HasGUI => _e.OnGUI != null;
-        public System.Reflection.Assembly? Assembly => _e.Assembly;
+        public Assembly? Assembly => _e.Assembly;
         public System.Collections.Generic.IReadOnlyList<SettingField> Fields => Array.Empty<SettingField>();
 
         // Active stays on for a mod without OnToggle; Enabled (what the player wants, UMM's flag) follows the switch.

@@ -28,8 +28,9 @@ public interface IForeignHost
 {
     (ModState State, string? Error, IForeignMod? Mod) Load(ModCandidate mod, string? gameVersion);
 
-    /// <summary>Null when <paramref name="mod"/> can be reloaded, else why not.</summary>
-    string? WhyNotReloadable(IForeignMod mod);
+    /// <summary>Null when mod <paramref name="id"/> can be reloaded, else why not ("Can't reload: …").</summary>
+    /// <param name="mod">Its loaded copy; null when it failed.</param>
+    string? WhyNotReloadable(string id, IForeignMod? mod);
 
     /// <summary>
     /// Saves the mod, calls its shutdown hook and drops everything the host relays for it (reload spec, steps 1-3,

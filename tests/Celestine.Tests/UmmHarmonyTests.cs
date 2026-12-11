@@ -13,7 +13,7 @@ using NUnit.Framework;
 namespace Celestine.Tests;
 
 /// <summary>
-/// Fixtures.UmmMod loaded rewritten through ModAssemblies, its Harmony 2.4.3 calls going through 0Harmony_UMM and
+/// Fixtures.UmmMod loaded rewritten through ModAssemblies, its Harmony 2.3.6 calls going through 0Harmony_UMM and
 /// UmmBridge, side by side with HarmonyX patches made here: one runtime per method entry.
 /// </summary>
 public class UmmHarmonyTests
@@ -150,6 +150,10 @@ public class UmmHarmonyTests
         Assert.That(Harmony.GetPatchInfo(M("BadPatched")), Is.Null, "nothing on HarmonyX");
         Assert.That(Call("Owners", M("BadPatched")), Is.Empty, "nothing in 0Harmony_UMM's registry");
     }
+
+    [Test]
+    public void ClassProcessor_UnannotatedClass_IsSkippedLikeUmmHarmony()
+        => Assert.That(Call("ProcessUnannotated", Umm), Is.Null);
 
     [Test]
     public void NullOriginal_ThrowsLikeHarmony()
