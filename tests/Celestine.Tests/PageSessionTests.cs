@@ -164,9 +164,27 @@ public class PageSessionTests
         Assert.That(s.Next(T("y")).Act, Is.EqualTo(PageAct.Hide), "other texts still mismatch");
         s.End();
 
-        s.Begin(new[] { I(PageControl.Label, "▶") }, null);
-        s.Next(I(PageControl.Label, "◢"));
+        s.Begin(new[] { I(PageControl.Button, "▶") }, null);
+        s.Next(I(PageControl.Button, "◢"));
         Assert.That(s.Mismatch, Is.True, "only Toggles are arrows");
+        s.End();
+    }
+
+    // JRP's 전체 색 설정 previews ("Progress: 60.9% -> 60.9%", colours that cycle) change every frame; a mismatch hid the
+    // rest of the page in the passes where one had, so the page flickered.
+    [Test]
+    public void LabelTextChange_IsNoMismatch()
+    {
+        var s = new PageSession();
+        s.Begin(new[] { I(PageControl.Label, "Progress: 60.9%"), I(PageControl.Button, "적용") }, null);
+        Assert.That(s.Next(I(PageControl.Label, "Progress: 61.0%")).Act, Is.EqualTo(PageAct.Show));
+        Assert.That(s.Next(I(PageControl.Button, "적용")).Act, Is.EqualTo(PageAct.Show));
+        Assert.That(s.Mismatch, Is.False);
+        s.End();
+
+        s.Begin(new[] { I(PageControl.Label, "a") }, null);
+        s.Next(I(PageControl.Button, "a"));
+        Assert.That(s.Mismatch, Is.True, "a different control still mismatches");
         s.End();
     }
 

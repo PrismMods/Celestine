@@ -385,4 +385,25 @@ public class MenuModelTests
         Assert.That(MenuReload.State(new ReloadAnswer("Can't reload: x depends on it", null), Array.Empty<string>()), Is.Null);
         Assert.That(MenuReload.Note, Is.EqualTo("The old copy stays in memory until the game quits."));
     }
+
+    [Test]
+    public void Dots()
+    {
+        Assert.That(MenuModel.DotOf(ModState.Loaded, false, null, 0), Is.EqualTo(MenuDot.Ok));
+        Assert.That(MenuModel.DotOf(ModState.Loaded, false, null, 0, update: true), Is.EqualTo(MenuDot.Update));
+        Assert.That(MenuModel.DotOf(ModState.Loaded, false, null, 2, update: true), Is.EqualTo(MenuDot.Attention), "an error before an update");
+        Assert.That(MenuModel.DotOf(ModState.Skipped, false, "needs JALib", 0), Is.EqualTo(MenuDot.Attention));
+        Assert.That(MenuModel.DotOf(ModState.Failed, false, "boom", 0), Is.EqualTo(MenuDot.Failed));
+        Assert.That(MenuModel.DotOf(ModState.Unsupported, false, null, 0), Is.EqualTo(MenuDot.Failed));
+        Assert.That(MenuModel.DotOf(ModState.Failed, true, "boom", 0), Is.EqualTo(MenuDot.Off), "off says off");
+    }
+
+    [Test]
+    public void SmoothScroll_EasesThenSnaps()
+    {
+        var p = SmoothScroll.Ease(0, 100, 1 / 60f);
+        Assert.That(p, Is.GreaterThan(10).And.LessThan(30), "a fifth of the way in one frame");
+        Assert.That(SmoothScroll.Ease(99.7f, 100, 1 / 60f), Is.EqualTo(100), "snaps when under half a pixel off");
+        Assert.That(SmoothScroll.Ease(100, 0, 1 / 60f), Is.LessThan(100).And.GreaterThan(70), "and back up");
+    }
 }

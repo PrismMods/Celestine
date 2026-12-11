@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using UnityEngine;
 
 namespace Celestine;
@@ -21,6 +22,8 @@ internal sealed class CelestineSettings
     [Toggle("Log mod page records")] public bool debugPageRecord;
     // The menu's size on top of the screen's own scale; MenuSizes are the choices the overview offers.
     [Slider("Menu size", 0.75f, 2f, 0.05f)] public float menuSize = 1.25f;
+    // Opens the menu once the warm-up has drawn it, at the splash; off in the overview.
+    [Toggle("Open on startup")] public bool openOnStart = true;
 }
 
 /// <summary>
@@ -34,15 +37,18 @@ public sealed class MenuBehaviour : MonoBehaviour
 {
     static readonly char[] Newlines = { '\r', '\n' };
     static readonly string[] StateNames = Enum.GetNames(typeof(ModState)); // Loaded, Failed, ... as FINAL's tags read
-    static GUIContent? _close, _on, _off, _fieldOn, _fieldOff;
+    static GUIContent? _close, _fieldOn, _fieldOff;
 
     enum Drag { None, Move, Resize, Split }
+    [Flags] enum Edge { None = 0, Left = 1, Right = 2, Top = 4, Bottom = 8 }
     const string OverviewId = "\0overview"; // the Overview row's id: no mod id has a NUL in it
 
     IReadOnlyList<MenuRow> _rows = Array.Empty<MenuRow>();
     ILog _log = null!;
     SettingsStore? _store;
     GamePaths? _paths;
+    OwnMenuKeys? _ownKeys;
+    Behaviour? _openOwn;
     MenuRow[] _attention = Array.Empty<MenuRow>(); // mods that didn't load, for the overview
     string _versions = "", _counts = "";
     int _countsOff = -1; // the off count _counts was built for
@@ -51,15 +57,15 @@ public sealed class MenuBehaviour : MonoBehaviour
     string? _pageRow; // the mod whose page record was last taken, in which frame, and that record (from a Layout pass)
     int _pageFrame;
     IReadOnlyList<PageItem> _pageRecord = Array.Empty<PageItem>();
-    MenuStyles? _statusFor; // the styles _statusW was measured with
-    float _statusW;
     readonly Dictionary<string, (ModPage Page, Action Draw)> _pages = new(); // per mod with a custom section, for the session
-    Vector2 _listScroll, _paneScroll;
+    readonly SmoothScroll _listScroll = new(), _paneScroll = new();
     string? _selected;
     Rect _rect; // screen pixels; empty until first drawn
     Drag _drag;
-    Vector2 _grab; // pointer offset from the window's corner while dragging
-    float _barH, _paneFree; // measured on Repaint: the bar (the drag handle), and the pane's empty height under its content
+    Vector2 _grab; // pointer offset from the window's corner while dragging; the pointer's start while resizing
+    Edge _edges; // which sides a resize moves
+    Rect _from; // the window when a resize started
+    float _barH, _paneFree, _paneRight; // measured on Repaint: the bar (the drag handle), and the pane's empty height under its content
     (string Row, string Field)? _capturing;
     readonly HashSet<string> _dirty = new(StringComparer.OrdinalIgnoreCase);
     readonly MenuErrors _errors = new();
@@ -80,6 +86,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         _session = session;
         _rows = session?.Rows ?? rows; _log = log; _store = store; _paths = paths;
+        if (paths != null) _ownKeys = new OwnMenuKeys(Path.Combine(paths.SettingsDir, "own-menu-keys.txt"));
         if (paths != null) MenuStyles.LoadFonts(Path.Combine(paths.LoaderDir, "Fonts"), log);
         _selected = OverviewId; // the menu opens on the overview
         _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} · ADOFAI {gameVersion ?? "unknown"}";
@@ -87,7 +94,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         catch (Exception e) { log.Error("menu: could not load celestine settings", e); }
         Refresh();
         _section = $"Mods · {_rows.Count}";
-        _hint = $"Changes save automatically · Ctrl+{_cfg.menuKey} closes";
+        _hint = $"Ctrl + {_cfg.menuKey} to toggle";
         _warmup = true;
         useGUILayout = true; // one Layout+Repaint for the warm-up, then only while open
     }
@@ -148,7 +155,13 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (!_visible && !(_warmup && (type == EventType.Layout || type == EventType.Repaint))) return; // the warm-up never handles input
 
         var timed = _visible ? !_openLogged : _warmup;
+        // Edges before drawing, so a control along the border never takes the press; the corner grip after (see MoveOrResize).
+        if (_visible && _s != null && type == EventType.MouseDown && e.button == 0 && EdgesAt(_s, e.mousePosition) is var ed and not Edge.None)
+            StartResize(ed, e);
         if (timed) _drawTime.Start();
+        var typing = _visible && type == EventType.KeyDown && e.character >= ' ' ? _s : null;
+        typing?.TypingFont(true);
+        if (type == EventType.Repaint) Cursors.Begin();
         try { DrawMenu(offscreen: !_visible); }
         catch (Exception ex) when (ex is not ExitGUIException)
         {
@@ -156,8 +169,9 @@ public sealed class MenuBehaviour : MonoBehaviour
             _visible = _warmup = false; useGUILayout = false; InputBlock.On = false;
             return;
         }
-        finally { if (timed) _drawTime.Stop(); }
+        finally { typing?.TypingFont(false); if (timed) _drawTime.Stop(); }
         if (_visible) MoveOrResize(e);
+        if (type == EventType.Repaint && (_visible || !_warmup)) { if (_visible) WindowCursor(_s!, e.mousePosition); Cursors.Apply(_visible); }
 
         if (timed && type == EventType.Repaint) LogDrawTime();
         if (_visible && (type == EventType.MouseUp || type == EventType.KeyUp)) FlushDirty();
@@ -167,7 +181,13 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         var ms = _drawTime.Elapsed.TotalMilliseconds.ToString("0.0", CultureInfo.InvariantCulture);
         if (_visible) { _openLogged = true; _log.Info($"menu: first open drawn in {ms} ms"); }
-        else { _warmup = false; useGUILayout = false; _log.Info($"menu: warmed up in {ms} ms"); }
+        else
+        {
+            _warmup = false; useGUILayout = false; _log.Info($"menu: warmed up in {ms} ms");
+            // Patching IMGUI for mod pages takes a moment: during the splash, not on the first mod page opened.
+            if (!_pageHooks) InstallPageHooks();
+            if (_cfg.openOnStart) Toggle();
+        }
         _drawTime.Reset();
     }
 
@@ -203,7 +223,28 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (_errors.Failed(row.Id)) _log.Error($"menu: {what} of {row.Id} failed (further errors counted; hidden if it keeps failing)", ex);
     }
 
-    void OnDestroy() { _s?.Destroy(); InputBlock.On = false; }
+    void Update()
+    {
+        // A mod's own menu opened from its page: shown, and this menu closed so it takes the input.
+        if (_openOwn != null)
+        {
+            try { OwnMenuKeys.Show(_openOwn); if (_visible) Toggle(); }
+            catch (Exception e) { _log.Error("menu: could not open a mod's own menu", e); }
+            _openOwn = null;
+        }
+        try { _ownKeys?.Tick(OwnMenuMods); }
+        catch (Exception e) { _log.Error("menu: watching for mods' own menu keys failed; stopped", e); _ownKeys = null; }
+    }
+
+    IReadOnlyDictionary<Assembly, string> OwnMenuMods()
+    {
+        var d = new Dictionary<Assembly, string>();
+        foreach (var r in _session?.Rows ?? _rows)
+            if ((r.Foreign?.Assembly ?? r.Mod?.Instance.GetType().Assembly) is { } a) d[a] = r.Id;
+        return d;
+    }
+
+    void OnDestroy() { _s?.Destroy(); InputBlock.On = false; Cursors.Apply(false); }
 
     // ---- window: drag by the bar, resize from the corner (after drawing, so the bar's Close button wins its clicks) ----
     void MoveOrResize(Event e)
@@ -216,7 +257,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             // The divider: a few pixels either side of the list's right edge, below the bar.
             var edge = _rect.x + SidebarPx(s);
             var split = new Rect(edge - s.Px(4), _rect.y + _barH, s.Px(8), _rect.height - _barH);
-            if (grip.Contains(m)) { _drag = Drag.Resize; _grab = _rect.size - m; e.Use(); }
+            if (grip.Contains(m)) StartResize(Edge.Right | Edge.Bottom, e);
             else if (split.Contains(m)) { _drag = Drag.Split; _grab = new Vector2(_cfg.sidebarW * s.Scale - m.x, 0); e.Use(); }
             else if (new Rect(_rect.x, _rect.y, _rect.width, _barH).Contains(m)) { _drag = Drag.Move; _grab = _rect.position - m; e.Use(); }
         }
@@ -224,7 +265,18 @@ public sealed class MenuBehaviour : MonoBehaviour
         {
             if (_drag == Drag.Move) _rect.position = m + _grab;
             else if (_drag == Drag.Split) _cfg.sidebarW = (m.x + _grab.x) / s.Scale;
-            else _rect.size = m + _grab;
+            else
+            {
+                // The opposite sides stay put; a side stops where the window would get under its minimum size.
+                var d = m - _grab;
+                var min = MinSize * s.Scale;
+                var r = _from;
+                if ((_edges & Edge.Left) != 0) r.xMin = Mathf.Min(_from.xMin + d.x, _from.xMax - min.x);
+                if ((_edges & Edge.Right) != 0) r.xMax = Mathf.Max(_from.xMax + d.x, _from.xMin + min.x);
+                if ((_edges & Edge.Top) != 0) r.yMin = Mathf.Min(_from.yMin + d.y, _from.yMax - min.y);
+                if ((_edges & Edge.Bottom) != 0) r.yMax = Mathf.Max(_from.yMax + d.y, _from.yMin + min.y);
+                _rect = r;
+            }
             _rect = Clamped(s);
             e.Use();
         }
@@ -238,6 +290,35 @@ public sealed class MenuBehaviour : MonoBehaviour
             e.Use();
         }
     }
+
+    // Over the edges, the corner grip and the divider, or while dragging them: their resize arrows, over any control.
+    void WindowCursor(MenuStyles s, Vector2 m)
+    {
+        var edges = _drag == Drag.Resize ? _edges : _drag == Drag.None ? EdgesAt(s, m) : Edge.None;
+        var grip = new Rect(_rect.xMax - s.Grip * 1.5f, _rect.yMax - s.Grip * 1.5f, s.Grip * 1.5f, s.Grip * 1.5f);
+        if (_drag == Drag.None && grip.Contains(m)) edges = Edge.Right | Edge.Bottom;
+        var split = new Rect(_rect.x + SidebarPx(s) - s.Px(4), _rect.y + _barH, s.Px(8), _rect.height - _barH);
+        if (_drag == Drag.Split || _drag == Drag.None && edges == Edge.None && split.Contains(m)) Cursors.Want(CursorKind.ResizeX);
+        else if (edges != Edge.None)
+        {
+            bool x = (edges & (Edge.Left | Edge.Right)) != 0, y = (edges & (Edge.Top | Edge.Bottom)) != 0;
+            bool nwse = edges is (Edge.Left | Edge.Top) or (Edge.Right | Edge.Bottom);
+            Cursors.Want(x && y ? (nwse ? CursorKind.ResizeNwSe : CursorKind.ResizeNeSw) : x ? CursorKind.ResizeX : CursorKind.ResizeY);
+        }
+    }
+
+    // A band just inside each side of the window; a press there resizes from that side (two at a corner).
+    Edge EdgesAt(MenuStyles s, Vector2 m)
+    {
+        if (!_rect.Contains(m)) return Edge.None;
+        var b = s.Px(10); // the pane draws no scrollbar, so the band covers nothing to click
+        var e = Edge.None;
+        if (m.x < _rect.xMin + b) e |= Edge.Left; else if (m.x > _rect.xMax - b) e |= Edge.Right;
+        if (m.y < _rect.yMin + b) e |= Edge.Top; else if (m.y > _rect.yMax - b) e |= Edge.Bottom;
+        return e;
+    }
+
+    void StartResize(Edge edges, Event e) { _drag = Drag.Resize; _edges = edges; _from = _rect; _grab = e.mousePosition; e.Use(); }
 
     float SidebarPx(MenuStyles s) => MenuWindow.Sidebar(_cfg.sidebarW * s.Scale, _rect.width, s.Px(SidebarMin), s.Px(PaneMin));
 
@@ -262,8 +343,6 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (_s == null || _s.Scale != scale) { _s?.Destroy(); _s = new MenuStyles(scale); _rect = default; }
         var s = _s;
         _close ??= new GUIContent("Close");
-        _on ??= new GUIContent("", "On: click to turn this mod off for this session");
-        _off ??= new GUIContent("", "Off: click to turn this mod on for this session");
         _fieldOn ??= new GUIContent("On"); _fieldOff ??= new GUIContent("Off");
 
         PlaceWindow(s);
@@ -292,7 +371,9 @@ public sealed class MenuBehaviour : MonoBehaviour
                         GUILayout.EndVertical();
                         GUILayout.Space(s.Px(16));
                         GUILayout.Label(_section, s.Section);
-                        _listScroll = GUILayout.BeginScrollView(_listScroll, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none);
+                        _listScroll.Before();
+                        _listScroll.Got(GUILayout.BeginScrollView(_listScroll.Pos, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none));
+                        float listH = 0;
                         try
                         {
                             if (_rows.Count == 0) GUILayout.Label("Put mods in the game's Mods folder, each with a mod.json.", s.Note);
@@ -302,13 +383,24 @@ public sealed class MenuBehaviour : MonoBehaviour
                                 try { foreach (var row in _rows) DrawRow(s, row); }
                                 finally { GUILayout.EndVertical(); }
                             }
+                            if (Event.current.type == EventType.Repaint) listH = GUILayoutUtility.GetLastRect().yMax;
+                            _listScroll.Wheel(s.Px(24));
                         }
                         finally { GUILayout.EndScrollView(); }
+                        if (Event.current.type == EventType.Repaint) _listScroll.Measured(GUILayoutUtility.GetLastRect(), listH);
                     }
                     finally { GUILayout.EndVertical(); }
+                    if (Event.current.type == EventType.Repaint)
+                    {
+                        // A faint line between the list and the pane, stopping short of both ends.
+                        var side = GUILayoutUtility.GetLastRect();
+                        float inset = s.Px(14);
+                        GUI.DrawTexture(new Rect(side.xMax, side.y + inset, s.Hair, side.height - 2 * inset), s.Divider);
+                    }
 
                     float contentH = 0;
-                    _paneScroll = GUILayout.BeginScrollView(_paneScroll, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none);
+                    _paneScroll.Before();
+                    _paneScroll.Got(GUILayout.BeginScrollView(_paneScroll.Pos, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none));
                     try
                     {
                         GUILayout.BeginVertical(s.Pane);
@@ -320,10 +412,22 @@ public sealed class MenuBehaviour : MonoBehaviour
                                 if (offscreen || row.Id == _selected) DrawPane(s, row);
                         }
                         finally { GUILayout.EndVertical(); }
-                        if (Event.current.type == EventType.Repaint) contentH = GUILayoutUtility.GetLastRect().height;
+                        if (Event.current.type == EventType.Repaint)
+                        {
+                            var pr = GUILayoutUtility.GetLastRect();
+                            contentH = pr.height;
+                        }
+                        _paneScroll.Wheel(s.Px(24));
                     }
                     finally { GUILayout.EndScrollView(); }
-                    if (Event.current.type == EventType.Repaint) _paneFree = GUILayoutUtility.GetLastRect().height - contentH;
+                    if (Event.current.type == EventType.Repaint)
+                    {
+                        var view = GUILayoutUtility.GetLastRect();
+                        _paneFree = view.height - contentH;
+                        // Where a mod's button strip wraps: the visible width, not the content's, which an overflowing row widens.
+                        _paneRight = view.width - s.Pane.padding.right;
+                        _paneScroll.Measured(view, contentH);
+                    }
                 }
                 finally { GUILayout.EndHorizontal(); }
 
@@ -343,6 +447,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     void DrawHeader(MenuStyles s)
     {
         GUILayout.BeginHorizontal(s.Bar);
+        if (s.Logo.normal.background != null) { GUILayout.Label(GUIContent.none, s.Logo, GUILayout.ExpandWidth(false)); GUILayout.Space(s.Px(8)); }
         GUILayout.Label("Celestine", s.Title, GUILayout.ExpandWidth(false));
         GUILayout.FlexibleSpace();
         GUILayout.Label(_summary, s.Summary, GUILayout.ExpandWidth(false));
@@ -355,25 +460,50 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         var chosen = row.Id == _selected;
         var off = row.Off;
-        GUILayout.BeginHorizontal(chosen ? s.RowSel : s.Row);
+        var rowStyle = chosen ? s.RowSel : s.Row;
+        var (dot, tip) = Dot(row);
+        var dotStyle = s.DotFor(dot, 0);
+        GUILayout.BeginHorizontal(rowStyle);
         GUILayout.Label(row.Name, s.Name);
-        GUILayout.Label(off ? "Off" : StateNames[(int)row.State], s.TagFor(row.State, off), GUILayout.ExpandWidth(false));
+        GUILayout.Space(dotStyle.fixedWidth);
         GUILayout.EndHorizontal();
+        // The dot goes on the laid-out row's middle: measuring the name (lineHeight, CalcSize) reads the game skin's
+        // font, not SUIT, and put it high.
+        if (Event.current.type != EventType.Layout)
+        {
+            var r = GUILayoutUtility.GetLastRect();
+            float w = dotStyle.fixedWidth, h = dotStyle.fixedHeight;
+            GUI.Label(new Rect(r.xMax - rowStyle.padding.right - w, Mathf.Round(r.center.y - h / 2), w, h), new GUIContent("", tip), dotStyle);
+        }
 
         Selectable(s, row.Id, chosen);
     }
 
-    /// <summary>Makes the group just drawn open <paramref name="id"/>'s pane on a click, with FINAL's accent strip when chosen.</summary>
+    /// <summary>The mod's status dot; hovering it names the status in the footer.</summary>
+    void DrawDot(MenuStyles s, MenuRow row, float lineH)
+    {
+        var (dot, tip) = Dot(row);
+        GUILayout.Label(new GUIContent("", tip), s.DotFor(dot, lineH));
+    }
+
+    (MenuDot Dot, string Tip) Dot(MenuRow row)
+    {
+        var dot = MenuModel.DotOf(row.State, row.Off, row.Error, _errors.Count(row.Id));
+        return (dot, row.Off ? "Off this session" : dot == MenuDot.Attention && _errors.Count(row.Id) > 0 ? "Its settings had an error; see celestine/Logs/latest.log"
+            : FirstLine(row.Error) ?? StateNames[(int)row.State]);
+    }
+
+    /// <summary>Makes the group just drawn open <paramref name="id"/>'s pane on a click.</summary>
     void Selectable(MenuStyles s, string id, bool chosen)
     {
         var r = GUILayoutUtility.GetLastRect();
         var e = Event.current;
-        if (chosen && e.type == EventType.Repaint) GUI.DrawTexture(new Rect(r.x, r.y, s.Px(3), r.height), s.Accent);
+        Cursors.Hover(r, CursorKind.Hand);
         // A control inside would Use() its own clicks, so a click that gets here is on the row.
         if (e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition))
         {
             // _paneFree was measured under the last pane: a mod page would size its scroll view by it for a frame.
-            if (!chosen) { _selected = id; _paneScroll = Vector2.zero; _paneFree = 0; _capturing = null; }
+            if (!chosen) { _selected = id; _paneScroll.Reset(); s.SnapSwitches(); _paneFree = 0; _capturing = null; }
             e.Use();
         }
     }
@@ -427,6 +557,17 @@ public sealed class MenuBehaviour : MonoBehaviour
 
         GUILayout.Space(s.Px(8));
         GUILayout.BeginHorizontal();
+        GUILayout.Label("Open on startup", s.Label, GUILayout.Width(s.Px(160)), GUILayout.Height(s.ControlH));
+        if (s.DrawSwitch(_cfg.openOnStart) != _cfg.openOnStart)
+        {
+            _cfg.openOnStart = !_cfg.openOnStart;
+            try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save open on startup", e); }
+        }
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+
+        GUILayout.Space(s.Px(8));
+        GUILayout.BeginHorizontal();
         GUILayout.Label("Menu size", s.Label, GUILayout.Width(s.Px(160)));
         foreach (var size in MenuSizes)
         {
@@ -464,30 +605,32 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.BeginHorizontal();
         // One height for the row, so the text sits level with the switch.
         var h = GUILayout.Height(s.ControlH);
-        DrawPath(s, row, h);
-        GUILayout.Label(row.Version, s.Version, GUILayout.ExpandWidth(false), h);
+        var deep = DrawPath(s, row, h);
+        // The version beside the mod's name on its top page only; on a sub-page an empty label, so the controls stay the same.
+        GUILayout.Label(deep ? "" : row.Version, s.Version, GUILayout.ExpandWidth(false), h);
         var reload = ReloadOf(row);
         if (reload != null)
         {
             var was = GUI.enabled;
             GUI.enabled = was && reload.Enabled;
+            GUILayout.Space(s.Px(12));
             if (GUILayout.Button("Reload", s.Button, GUILayout.ExpandWidth(false), h)) _reloadPending = row.Id;
             GUI.enabled = was;
         }
         GUILayout.FlexibleSpace();
-        // The mod's session on/off switch, as on FINAL's Installed tab.
-        if (row.CanToggleNow)
+        // The mod's session on/off switch, as on FINAL's Installed tab; on the mod's top page only.
+        if (row.CanToggleNow && !deep)
         {
-            var on = GUILayout.Toggle(!off, off ? _off : _on, s.Switch);
+            var on = s.DrawSwitch(!off);
             if (on == off)
             {
                 try { row.SetEnabled(on); }
                 catch (Exception ex) { Fail(row, "enable/disable", ex); }
             }
         }
-        else GUILayout.Space(0); // CanToggleNow is read live: the same control count in every pass
-        // One width for every status, so the switch before it stays put when "Loaded" turns "Off".
-        GUILayout.Label(off ? "Off" : StateNames[(int)row.State], s.TagFor(row.State, off), GUILayout.Width(StatusWidth(s)), h);
+        else GUILayout.Space(0); // CanToggleNow and the path are read live: the same control count in every pass
+        // Green says nothing next to the switch; yellow and red do (the list shows every dot).
+        if (MenuModel.DotOf(row.State, row.Off, row.Error, 0) is not (MenuDot.Ok or MenuDot.Off)) DrawDot(s, row, s.ControlH);
         GUILayout.EndHorizontal();
         if (reload != null)
         {
@@ -511,15 +654,6 @@ public sealed class MenuBehaviour : MonoBehaviour
         return st;
     }
 
-    float StatusWidth(MenuStyles s)
-    {
-        if (_statusFor == s) return _statusW;
-        _statusFor = s;
-        _statusW = s.TagDim.CalcSize(new GUIContent("Off")).x;
-        foreach (var n in StateNames) _statusW = Mathf.Max(_statusW, s.TagDim.CalcSize(new GUIContent(n)).x);
-        return _statusW;
-    }
-
     void DrawDetails(MenuStyles s, MenuRow row)
     {
         if (row.Mod == null && row.Foreign == null)
@@ -533,7 +667,24 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (_errors.Hidden.Contains(row.Id)) { GUILayout.Label("Settings hidden after an error; see celestine/Logs/latest.log", s.Error); return; }
         var obj = SettingsTarget(row);
         var hasFields = obj != null && row.Fields.Count > 0;
-        if (!hasFields && !row.HasCustomSection) { GUILayout.Label("This mod has no settings.", s.Note); return; }
+        var own = _ownKeys?.For(row.Id);
+        if (own != null)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"Opens its own menu with {own}.", s.Note, GUILayout.ExpandWidth(false));
+            if (_ownKeys!.MenuOf(row.Id) is { } menu)
+            {
+                GUILayout.Space(s.Px(10));
+                if (GUILayout.Button("Open menu", s.Button, GUILayout.ExpandWidth(false))) _openOwn = menu;
+            }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+        }
+        if (!hasFields && !row.HasCustomSection)
+        {
+            if (own == null) GUILayout.Label("No settings here. If it has its own menu, open and close that menu with its shortcut; the shortcut then shows here.", s.Note);
+            return;
+        }
         GUILayout.Space(s.Px(14));
 
         // Our own group around the mod's code. A mod that leaves its own groups open on throw can still upset Unity's layout stack for that frame.
@@ -562,7 +713,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             var layout = Event.current.type == EventType.Layout;
             var page = Page(row);
             // ModPage ends the page session and closes its own groups before this finally.
-            try { page.Page.Draw(s, page.Draw, _paneFree); _errors.Succeeded(row.Id); }
+            try { page.Page.Draw(s, page.Draw, _paneFree, _paneRight); _errors.Succeeded(row.Id); }
             catch (Exception ex) { Fail(row, row.Foreign != null ? "OnGUI" : "OnCustomGUI", ex); }
             finally
             {
@@ -580,10 +731,11 @@ public sealed class MenuBehaviour : MonoBehaviour
     }
 
     /// <summary>
-    /// The pane title: the path bar on a mod page ("JipperResourcePack › BPM"; the mod's name goes back to the root), the
+    /// The pane title: the path bar on a mod page ("JipperResourcePack › 상태창 › 진행도 색"; the mod's name goes back to the root), the
     /// mod's name elsewhere. Always three controls, so a path that changes during a frame keeps every pass's count.
     /// </summary>
-    void DrawPath(MenuStyles s, MenuRow row, GUILayoutOption h)
+    /// <returns>Whether a sub-page is open (the path goes past the mod's name).</returns>
+    bool DrawPath(MenuStyles s, MenuRow row, GUILayoutOption h)
     {
         var page = row.HasCustomSection ? Page(row).Page : null;
         var crumbs = page?.Crumbs(row.Name);
@@ -591,9 +743,35 @@ public sealed class MenuBehaviour : MonoBehaviour
         var noExpand = GUILayout.ExpandWidth(false);
         // A sub-page's back button. On the root a zero-width button instead, so every pass has the same controls.
         var back = deep ? GUILayout.Button("‹", s.PathBack, noExpand, h) : GUILayout.Button(GUIContent.none, GUIStyle.none, GUILayout.Width(0), h);
-        if ((GUILayout.Button(row.Name, deep ? s.PathDim : s.PathLast, noExpand, h) || back) && deep) { page!.Open(null); _paneScroll = Vector2.zero; }
+        // ‹ goes up one level, the mod's name to the root.
+        if (deep && back) { page!.Open(page.Path?.Parent); _paneScroll.Reset(); }
+        if (GUILayout.Button(row.Name, deep ? s.PathDim : s.PathLast, noExpand, h) && deep) { page!.Open(null); _paneScroll.Reset(); }
         GUILayout.Label(deep ? " › " : "", s.PathDim, noExpand, h);
-        GUILayout.Label(deep ? crumbs![1] : "", s.PathLast, noExpand, h);
+        // The crumbs after the name: one rect, so the control count holds; each but the last a button back to its level.
+        float w = 0;
+        if (deep)
+            for (int k = 1; k < crumbs!.Count; k++)
+                w += (k < crumbs.Count - 1 ? s.PathDim.CalcSize(new GUIContent(crumbs[k] + " › ")) : s.PathLast.CalcSize(new GUIContent(crumbs[k]))).x;
+        var r = GUILayoutUtility.GetRect(w, s.ControlH, s.PathLast, noExpand, h);
+        if (deep && Event.current.type != EventType.Layout)
+        {
+            float x = r.x;
+            for (int k = 1; k < crumbs!.Count; k++)
+            {
+                bool last = k == crumbs.Count - 1;
+                var c = new GUIContent(last ? crumbs[k] : crumbs[k] + " › ");
+                var cw = (last ? s.PathLast : s.PathDim).CalcSize(c).x;
+                var cr = new Rect(x, r.y, cw, r.height);
+                if (last) GUI.Label(cr, c, s.PathLast);
+                else
+                {
+                    Cursors.Hover(cr, CursorKind.Hand);
+                    if (GUI.Button(cr, c, s.PathDim)) { page!.OpenCrumb(k); _paneScroll.Reset(); }
+                }
+                x += cw;
+            }
+        }
+        return deep;
     }
 
     // Before the first mod page draws, so the mod's GUI code compiles against the patched methods.
@@ -603,7 +781,10 @@ public sealed class MenuBehaviour : MonoBehaviour
         try { PageHooks.Install(new HarmonyLib.Harmony("celestine.pages")); }
         catch (Exception e) { _log.Error("menu: could not hook IMGUI for mod pages", e); }
         SettingsWhileOff.Install(new HarmonyLib.Harmony("celestine.settings-while-off"), _log);
+        KeyNames.Install(new HarmonyLib.Harmony("celestine.key-names"), _log);
+        Cursors.Install(new HarmonyLib.Harmony("celestine.cursors"), _log);
     }
+
 
     void TookPageRecord(string rowId, IReadOnlyList<PageItem> record)
     {
@@ -630,7 +811,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (id == OverviewId)
         {
             _cfg.menuKey = k;
-            _hint = $"Changes save automatically · Ctrl+{_cfg.menuKey} closes";
+            _hint = $"Ctrl + {_cfg.menuKey} to toggle";
             try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the menu key", e); }
             return;
         }
@@ -651,7 +832,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             switch (f.Kind)
             {
                 case SettingKind.Toggle:
-                    var b = GUILayout.Toggle(cur is true, GUIContent.none, s.Switch);
+                    var b = s.DrawSwitch(cur is true);
                     GUILayout.Label(cur is true ? _fieldOn : _fieldOff, s.Value, GUILayout.ExpandWidth(false));
                     GUILayout.FlexibleSpace();
                     if (b != (cur is true)) Apply(row, obj, f, b);

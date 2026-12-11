@@ -81,7 +81,7 @@ public class ModPageTests
         var renamed = items.Select((it, i) => i == 22 ? it with { Text = "Tempo" } : it).ToList();
         var d = page.Decide(renamed);
         Assert.That(page.Path, Is.Null);
-        Assert.That(d[21], Is.EqualTo(Force("0")), "root: arrows closed");
+        Assert.That(d[21], Is.EqualTo(Force("1")), "root: a foldout beside a switch that is on is held open, hidden");
         Assert.That(d[30], Is.EqualTo(Hide), "root: bodies hidden");
         Assert.That(page.Crumbs("JRP"), Is.EqualTo(new[] { "JRP" }));
 
@@ -166,20 +166,10 @@ public class ModPageTests
         var page = new ModPage();
         var d = Page(page, at, new PagePath(0, "Planet Color"));
         Assert.That(d[61], Is.EqualTo(Hide)); Assert.That(d[62], Is.EqualTo(Hide));
-        Assert.That(d[67], Is.EqualTo(Show), "the body");
-        Assert.That(page.Rows, Is.EqualTo(new[] { new ModPage.Row(58, 63, -1, -1, -1, true) }), "not clickable on its own page; its body follows");
-    }
-
-    [Test]
-    public void Rows_LastOfARunDrawsTheBottomLine()
-    {
-        var jrp = Load("jrp-root");
-        var page = new ModPage();
-        page.Decide(jrp);
-        Assert.That(page.Rows.Where(r => r.Bottom).Select(r => r.Start), Is.EqualTo(new[] { 44 }), "only 키뷰어, before 크레딧");
-        var at = Load("at-root");
-        page.Decide(at);
-        Assert.That(page.Rows.Where(r => r.Bottom).Select(r => r.Start), Is.EqualTo(new[] { 79 }), "a hidden body and its Space between rows count as nothing");
+        Assert.That(page.Rows.First(), Is.EqualTo(new ModPage.Row(58, 63, -1, -1, -1, true)), "not clickable on its own page: a plain header");
+        // Its body's toggles are rows with switches; off, with no settings drawn, they open nothing.
+        Assert.That(page.Rows.Skip(1).Select(r => (r.Start, r.Section)), Is.EqualTo(new[] { (67, -1), (68, -1), (69, -1) }));
+        Assert.That(page.Marks, Does.Contain(new ModPage.Mark(67, ModPage.MarkKind.Switch, 67)));
     }
 
     [Test]
@@ -202,6 +192,57 @@ public class ModPageTests
             "nested foldouts: rows that toggle their arrow");
         Assert.That(d[34], Is.EqualTo(Show), "BPM 색: the mod's own Button title on a chevron row (M16)"); Assert.That(d[35], Is.EqualTo(Show), "색상 초기화 stays");
     }
+
+    [Test]
+    public void NestedPage_ToggleWithSettings()
+    {
+        var items = Load("jrp-status-nested");
+        var page = new ModPage();
+        var status = new PagePath(2, "상태창");
+        page.Open(status);
+        page.Decide(items);
+        var d = page.Decide(items);
+        Assert.That(page.Path, Is.EqualTo(status));
+        // 진행도 표시, 절대 정확도 표시, 진행도바 표시 have pages of settings (they are on); 노래 시간 표시's and 노래가 없을 때…'s
+        // one row stays under them (노래 시간 색's foldout a row of its own, last); the rest are plain switches.
+        Assert.That(page.Rows.Where(r => r.Start > 18).Select(r => (r.Start, r.Section)), Is.EqualTo(new[]
+            { (23, 0), (93, -1), (94, 2), (114, -1), (115, -1), (121, -1), (122, -1), (129, -1), (130, -1), (131, -1), (132, 10), (116, -1) }));
+        for (int i = 24; i <= 92; i++) Assert.That(d[i], Is.EqualTo(Hide), $"진행도 표시's settings, item {i}");
+        Assert.That(page.Marks, Does.Contain(new ModPage.Mark(23, ModPage.MarkKind.Switch, 23)));
+
+        var progress = new PagePath(0, "진행도 표시", status);
+        page.Open(progress);
+        for (int pass = 0; pass < 2; pass++) page.Decide(items);
+        d = page.Decide(items);
+        Assert.That(page.Path, Is.EqualTo(progress));
+        Assert.That(d[17], Is.EqualTo(Force("1")), "상태창 held open");
+        foreach (var i in new[] { 20, 22, PageStructure.Close(items, 22), PageStructure.Close(items, 20) })
+            Assert.That(d[i], Is.EqualTo(Show), $"상태창's groups, item {i}");
+        for (int i = 93; i <= 147; i++) Assert.That(d[i], Is.EqualTo(Hide), $"the other toggles, item {i}");
+        Assert.That(d[88], Is.EqualTo(Show), "진행도 소숫점 단위");
+        Assert.That(page.Rows.Select(r => (r.Start, r.Section, r.Arrow)).Take(2), Is.EqualTo(new[] { (23, -1, -1), (24, -1, 25) }),
+            "the toggle's row, then 진행도 색 as an inline chevron");
+        Assert.That(page.Crumbs("JipperResourcePack"), Is.EqualTo(new[] { "JipperResourcePack", "상태창", "진행도 표시" }));
+        page.OpenCrumb(1);
+        Assert.That(page.Path, Is.EqualTo(progress.Parent), "a middle crumb opens its level");
+    }
+
+    [Test]
+    public void NestedPage_Gone_OpensTheDeepestLeft()
+    {
+        var items = Load("jrp-status-nested");
+        var page = new ModPage();
+        page.Open(new PagePath(0, "Nope", new PagePath(2, "상태창")));
+        for (int pass = 0; pass < 3; pass++) page.Decide(items);
+        Assert.That(page.Path, Is.EqualTo(new PagePath(2, "상태창")));
+    }
+
+    [TestCase(new float[] { 50, 50, 50 }, 200f, new int[0])]
+    [TestCase(new float[] { 50, 50, 50 }, 150f, new[] { 2 })]       // 10 + 50 + 5 + 50 + 5 = 120; + 50 passes 150
+    [TestCase(new float[] { 300, 50, 50 }, 200f, new[] { 1 })]      // a first button wider than the pane stays put
+    [TestCase(new float[] { 50, 50, 50, 50, 50 }, 130f, new[] { 2, 4 })]
+    public void Breaks_WrapBeforeTheEdge(float[] widths, float right, int[] want)
+        => Assert.That(ModPage.Breaks(10, widths, 5, right), Is.EqualTo(want));
 
     [Test]
     public void Root_RowMarks_OpenAtEachHeader()

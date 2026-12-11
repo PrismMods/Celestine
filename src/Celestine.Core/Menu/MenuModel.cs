@@ -53,8 +53,68 @@ public sealed class MenuRow
     }
 }
 
+/// <summary>
+/// A scroll view the wheel moves smoothly: the wheel sets a target, and each Layout event eases the shown position
+/// toward it, so Layout and Repaint of one frame see the same position. A mod's own scroll view inside takes the wheel
+/// first (it uses the event); only a wheel left unused over this view moves it.
+/// </summary>
+sealed class SmoothScroll
+{
+    public Vector2 Pos;
+    float _target, _content;
+    Rect _view;
+    bool _wheel;
+
+    public void Reset() { Pos = Vector2.zero; _target = 0; }
+
+    /// <summary>Exponential ease toward the target, snapping when under half a pixel off.</summary>
+    internal static float Ease(float pos, float target, float dt)
+    {
+        var next = Mathf.Lerp(pos, target, 1f - Mathf.Exp(-dt * 14f));
+        return Mathf.Abs(target - next) < 0.5f ? target : next;
+    }
+
+    /// <summary>Call before BeginScrollView, then Begin with <see cref="Pos"/> and pass what it returns to <see cref="Got"/>.</summary>
+    public void Before()
+    {
+        var e = Event.current;
+        _wheel = e.type == EventType.ScrollWheel && _view.Contains(e.mousePosition);
+        if (e.type == EventType.Layout) Pos.y = Ease(Pos.y, _target, Time.unscaledDeltaTime);
+    }
+
+    /// <summary>IMGUI moved it itself (keyboard focus): follow without easing.</summary>
+    public void Got(Vector2 p) { if (p != Pos) { Pos = p; _target = p.y; } }
+
+    /// <summary>Call inside the scroll view after its content, before EndScrollView: a wheel no inner view used is ours.</summary>
+    public void Wheel(float step)
+    {
+        var e = Event.current;
+        if (!_wheel || e.type != EventType.ScrollWheel) return;
+        _target = Mathf.Clamp(_target + e.delta.y * step, 0, Mathf.Max(0, _content - _view.height));
+        e.Use();
+    }
+
+    /// <summary>At Repaint: the view's rect (its parent's space) and its content's height.</summary>
+    public void Measured(Rect view, float content)
+    {
+        _view = view; _content = content;
+        _target = Mathf.Clamp(_target, 0, Mathf.Max(0, content - view.height));
+    }
+}
+
+/// <summary>The mod list's status dot: green, yellow (needs the player: skipped, or an error), red, grey (off this session), blue (an update; FINAL will report them).</summary>
+internal enum MenuDot { Ok, Attention, Failed, Off, Update }
+
 static class MenuModel
 {
+    public static MenuDot DotOf(ModState state, bool off, string? error, int guiErrors, bool update = false)
+    {
+        if (off) return MenuDot.Off;
+        if (state is ModState.Failed or ModState.Unsupported) return MenuDot.Failed;
+        if (state == ModState.Skipped || error != null || guiErrors > 0) return MenuDot.Attention;
+        return update ? MenuDot.Update : MenuDot.Ok;
+    }
+
     /// <summary>One row per report entry, in report order; loaded ones are matched to their <see cref="LoadedMod"/> or UMM mod by id.</summary>
     public static IReadOnlyList<MenuRow> Build(LoadResult mods, LoadReport report)
     {

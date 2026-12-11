@@ -88,7 +88,8 @@ internal static class PageHooks
             (One(G, "Button", rect, typeof(int), content, style), nameof(FixedButton), false, false),
             (One(G, "DoToggle", rect, typeof(int), typeof(bool), content, style), nameof(FixedToggle), false, false),
         };
-        patches.AddRange(All(L, "Label").Select(m => (m, nameof(Label), true, true)));
+        bool Styled(MethodInfo m) => m.GetParameters().Any(p => p.ParameterType == style);
+        patches.AddRange(All(L, "Label").Select(m => (m, Styled(m) ? nameof(StyledLabel) : nameof(Label), true, true)));
         patches.AddRange(All(L, "Box").Select(m => (m, nameof(Unhidden), false, false)));
         patches.AddRange(All(G, "TextField", RectFirst).Select(m => (m, nameof(FixedTextField), false, false)));
         patches.AddRange(All(G, "HorizontalSlider", RectFirst).Select(m => (m, nameof(FixedSlider), false, false)));
@@ -99,7 +100,8 @@ internal static class PageHooks
         {
             foreach (var (target, prefix, hasDone, recorded) in patches)
                 h.Patch(target, prefix: new HarmonyMethod(typeof(PageHooks), prefix),
-                    postfix: recorded ? after : prefix == nameof(EndScrollView) ? new HarmonyMethod(typeof(PageHooks), nameof(EndedScrollView)) : null,
+                    postfix: prefix == nameof(Slider) ? new HarmonyMethod(typeof(PageHooks), nameof(SliderAfter))
+                        : recorded ? after : prefix == nameof(EndScrollView) ? new HarmonyMethod(typeof(PageHooks), nameof(EndedScrollView)) : null,
                     finalizer: hasDone ? done : null);
         }
         catch { h.UnpatchSelf(); throw; }
@@ -107,7 +109,11 @@ internal static class PageHooks
 
     // Runs whether the prefix skipped the original or not: the item is done (Celestine closes a row after its header's End).
     static void After() => S.After();
-    static bool Shown(PageDecision d) => _inLayout = d.Act == PageAct.Show;
+    static bool Shown(PageDecision d)
+    {
+        if (d.Act == PageAct.Show) Styles?.KeepModTextSize();
+        return _inLayout = d.Act == PageAct.Show;
+    }
     // A finalizer, so a control that throws can't leave the flag set.
     static void Done() => _inLayout = false;
     // A skipped control whose returned value differs from the incoming one: GUI.changed, as the control would set it.
@@ -117,11 +123,19 @@ internal static class PageHooks
     static PageItem Item(PageControl k, string? text, string value = "", float min = 0, float max = 0) => new(k, text ?? "", value, 0, 0, min, max);
 
     // ---- GUILayout controls ----
-    static bool Toggle(bool value, GUIContent content, ref bool __result, ref GUILayoutOption[]? options)
+    static bool Toggle(bool value, GUIContent content, GUIStyle style, ref bool __result, ref GUILayoutOption[]? options)
     {
         if (!S.Active) return true;
         var d = S.Next(Item(PageControl.Toggle, content?.text, value ? "1" : "0"));
-        if (Shown(d)) { options = Scaled(options); return true; }
+        if (Shown(d))
+        {
+            options = Scaled(options);
+            // The mod skin's switch, drawn by Celestine so it slides like the menu's own.
+            if (Styles == null || style == null || GUI.skin == null || style != GUI.skin.toggle) return true;
+            __result = Styles.DrawModToggle(value, content ?? GUIContent.none, style, options);
+            if (__result != value) Changed();
+            return false;
+        }
         __result = d.Act == PageAct.Hide ? value : d.Value == "1";
         if (__result != value) Changed();
         return false;
@@ -133,13 +147,13 @@ internal static class PageHooks
         var d = S.Next(Item(PageControl.Button, content?.text));
         if (Shown(d))
         {
-            options = Scaled(options);
+            options = Compact(Scaled(options));
             // In a scroll view (JRP's font list, each button in its own font) nothing is "chosen": a list row instead.
             if (S.Scrolls > 0) { if (ListButton != null && style == GUI.skin.button) style = ListButton; }
             else if (Styles != null && style != null)
             {
                 var skin = GUI.skin.button;
-                if (style != skin) style = Styles.ModSized(style, skin);
+                if (style != skin) style = MenuStyles.NoWrap(Styles.ModSized(style, skin));
                 if (Chosen(content?.text, style == skin, style.fontStyle is FontStyle.Bold or FontStyle.BoldAndItalic, style.font != null && style.font.name.IndexOf("bold", StringComparison.OrdinalIgnoreCase) >= 0)) style = Styles.ChosenButton(style);
             }
             return true;
@@ -153,8 +167,18 @@ internal static class PageHooks
     static bool Label(object __0, ref GUILayoutOption[]? options)
     {
         if (!S.Active) return true;
-        if (!Shown(S.Next(Item(PageControl.Label, __0 as string ?? (__0 as GUIContent)?.text)))) return false;
-        options = Scaled(options);
+        var text = __0 as string ?? (__0 as GUIContent)?.text;
+        if (!Shown(S.Next(Item(PageControl.Label, text)))) return false;
+        options = Compact(Scaled(options), text);
+        return true;
+    }
+
+    // AdofaiTweaks' "언어:" is a copy of the label style at its own size, 15 unscaled pixels: half the menu's text on a
+    // Retina screen. Sized as Button sizes a mod's own style.
+    static bool StyledLabel(object __0, ref GUIStyle style, ref GUILayoutOption[]? options)
+    {
+        if (!Label(__0, ref options)) return false;
+        if (S.Active && Styles != null && style != null && style != GUI.skin.label) style = Styles.ModSized(style, GUI.skin.label);
         return true;
     }
 
@@ -162,7 +186,7 @@ internal static class PageHooks
     {
         if (!S.Active) return true;
         var d = S.Next(Item(PageControl.TextField, "", text ?? ""));
-        if (d.Act == PageAct.Show) { options = Scaled(options); return true; }
+        if (d.Act == PageAct.Show) { Styles?.KeepModTextSize(); options = Fit(Scaled(options), text); return true; }
         __result = d.Act == PageAct.Override ? d.Value : text;
         if (__result != text) Changed();
         return false;
@@ -176,6 +200,44 @@ internal static class PageHooks
         __result = d.Act == PageAct.Override && float.TryParse(d.Value, NumberStyles.Float, Inv, out var v) ? v : value;
         if (__result != value) Changed();
         return false;
+    }
+
+    // A slider the player moved lands on a round value for its range (JRP's 크기 0.5–2 in 0.01s, not 1.00933123).
+    static void SliderAfter(float value, float leftValue, float rightValue, ref float __result)
+    {
+        if (_inLayout && __result != value) __result = Snap(__result, leftValue, rightValue);
+        After();
+    }
+
+    /// <summary>
+    /// <paramref name="v"/> rounded to the power of ten nearest a hundredth of the range (0.01 for 0.5–2, 1 for
+    /// 0–255), kept inside it.
+    /// </summary>
+    internal static float Snap(float v, float min, float max)
+    {
+        var range = Math.Abs(max - min);
+        if (range <= 0 || float.IsNaN(v) || float.IsInfinity(range)) return v;
+        var digits = -(int)Math.Floor(Math.Log10((double)range / 100) + 1e-6); // 1e-6: 0.01f is just under 0.01
+        var r = digits >= 0 ? Math.Round(v, Math.Min(digits, 15)) : Math.Round(v / Math.Pow(10, -digits)) * Math.Pow(10, -digits);
+        return (float)Math.Max(Math.Min(min, max), Math.Min(Math.Max(min, max), r));
+    }
+
+    static readonly GUIContent FitText = new();
+    // A field the mod gave a fixed width too narrow for its text (JRP's value boxes) widens to fit it.
+    static GUILayoutOption[]? Fit(GUILayoutOption[]? options, string? text)
+    {
+        if (options == null || string.IsNullOrEmpty(text)) return options;
+        for (int i = 0; i < options.Length; i++)
+        {
+            if (options[i] == null || (int)OptionType.GetValue(options[i]) != 0 || OptionValue.GetValue(options[i]) is not float w) continue;
+            FitText.text = text;
+            var need = GUI.skin.textField.CalcSize(FitText).x;
+            if (need <= w) return options;
+            var o = (GUILayoutOption[])options.Clone();
+            o[i] = GUILayout.Width(need);
+            return o;
+        }
+        return options;
     }
 
     static bool Space(ref float pixels)
@@ -241,6 +303,31 @@ internal static class PageHooks
             o[i] = scaled;
         }
         return o ?? options;
+    }
+
+    static readonly GUILayoutOption[] NoExpand = { GUILayout.ExpandWidth(false) };
+
+    /// <summary>
+    /// A Button or Label in a row of the mod's (outside scroll views) keeps its own width unless the mod set one:
+    /// KeyboardChatterBlocker's language buttons each took a quarter of the pane and squeezed "Language" to a letter a line.
+    /// </summary>
+    /// <para>A label's text also sets its least width (up to a cap): KeyboardChatterBlocker's four Width(200) buttons still
+    /// squeezed the word-wrapped "Language" beside them; now the row overflows and its strip wraps instead.</para>
+    internal static GUILayoutOption[]? Compact(GUILayoutOption[]? options, string? label = null)
+    {
+        if (!S.InRow || S.Scrolls > 0) return options;
+        if (options != null)
+            foreach (var o in options)
+                if (o != null && (int)OptionType.GetValue(o) is 0 or 2 or 3 or 6) return options; // Width, MinWidth, MaxWidth, ExpandWidth
+        // Rounded up with a pixel spare: at the text's exact width word wrap broke EnhancedEffectRemover's "Miscs" and "Save is Off".
+        float min = string.IsNullOrEmpty(label) || GUI.skin == null ? 0 : Mathf.Min(Mathf.Ceil(GUI.skin.label.CalcSize(new GUIContent(label)).x) + 2, Styles?.Px(280) ?? 280);
+        if (min <= 0 && (options == null || options.Length == 0)) return NoExpand;
+        int n = options?.Length ?? 0;
+        var r = new GUILayoutOption[n + (min > 0 ? 2 : 1)];
+        options?.CopyTo(r, 0);
+        r[n] = NoExpand[0];
+        if (min > 0) r[n + 1] = GUILayout.MinWidth(min);
+        return r;
     }
 
     internal static GUILayoutOption[]? Taller(GUILayoutOption[]? options, float height)

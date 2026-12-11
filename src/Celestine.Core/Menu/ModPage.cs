@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using UnityEngine;
 
 namespace Celestine;
@@ -20,16 +21,16 @@ internal sealed class ModPage
     static readonly PageDecision Show = new(PageAct.Show), Hide = new(PageAct.Hide), Open1 = new(PageAct.ForceBool, "1");
 
     /// <summary>What Celestine draws before item Index. At one index they run in this order.</summary>
-    internal enum MarkKind { RowOpen, Switch, Chevron, Title, Color }
-    /// <summary>Ref: the row (RowOpen, into <see cref="Rows"/>), the mod's toggle (Switch), arrow (Chevron) or title (Title), the colour run (Color).</summary>
+    internal enum MarkKind { RowOpen, Switch, Chevron, Title, Color, Wrap }
+    /// <summary>Ref: the row (RowOpen, into <see cref="Rows"/>), the mod's toggle (Switch), arrow (Chevron) or title (Title), the colour run (Color), the button strip (Wrap, into its indents).</summary>
     internal readonly record struct Mark(int Index, MarkKind Kind, int Ref);
 
     /// <summary>
     /// A row Celestine draws around a mod's header, items Start..End. A click opens Section (≥ 0, on the root) or
     /// toggles Arrow (≥ 0, a nested foldout); neither: a plain row. Value: the label drawn at the row's end in Dim, or -1.
-    /// Bottom: something shown follows, so the row draws the bottom hairline the next row's top would otherwise give.
     /// </summary>
-    internal readonly record struct Row(int Start, int End, int Section, int Arrow, int Value, bool Bottom);
+    /// <summary>Head: a section page's own header, drawn plain (no box, no line), its title before its switch.</summary>
+    internal readonly record struct Row(int Start, int End, int Section, int Arrow, int Value, bool Head = false);
 
     public PagePath? Path { get; private set; }
     internal IReadOnlyList<Mark> Marks => _marks;
@@ -37,9 +38,17 @@ internal sealed class ModPage
     /// <summary>The last Layout pass's record.</summary>
     public IReadOnlyList<PageItem> Last => _last;
 
-    bool _probe;
+    int _probes; // passes left that open the path's arrows unseen, one per level: each records the next level open
     PageStructure? _structure;
+    IReadOnlyList<Section>? _level; // the sections the rows' Section indexes: the root's, or those nested in the open page
+    // Button strips (AdofaiTweaks' languages) wrap at the pane's edge: each control's rect from the last Repaint, in the
+    // pane's coordinates, and per strip the indent its new lines start at (under its first button).
+    readonly Dictionary<int, Rect> _rects = new();
+    readonly HashSet<int> _measure = new();
+    readonly List<float> _indents = new();
+    float _paneRight, _gap;
     bool _rootPlan;
+    bool _flat; // the page has one section, opened as its top page
     IReadOnlyList<PageItem> _last = Array.Empty<PageItem>(), _planned = Array.Empty<PageItem>();
     PageDecision[]? _plan;
     PageDecision[] _live = Array.Empty<PageDecision>();
@@ -67,19 +76,46 @@ internal sealed class ModPage
     public void Open(PagePath? p)
     {
         Path = p;
-        _probe = p != null;
-        _hex.Clear();
+        _probes = p?.Depth ?? 0;
+        _s?.SnapSwitches();
+        _hex.Clear(); _rects.Clear();
         _hover = -1; _toggle = -1; _scrollH = 0;
     }
 
-    /// <summary>The path bar: the mod's name, then the open section's title. A list is built only when the path changes.</summary>
+    /// <summary>Opens the level crumb <paramref name="k"/> of <see cref="Crumbs"/> names (0: the mod's root).</summary>
+    public void OpenCrumb(int k)
+    {
+        int depth = k + (_flat ? 1 : 0);
+        var q = Path;
+        while (q != null && q.Depth > depth) q = q.Parent;
+        Open(depth == 0 ? null : q);
+    }
+
+    // Nothing but Spaces outside section s: the page is that section.
+    static bool Alone(IReadOnlyList<PageItem> items, Section s)
+    {
+        for (int i = 0; i < items.Count; i++)
+            if ((i < s.Start || i >= s.End) && items[i].Kind != PageControl.Space) return false;
+        return true;
+    }
+
+    /// <summary>The path bar: the mod's name, then the open sections' titles. A list is built only when the path changes.</summary>
     public IReadOnlyList<string> Crumbs(string modName)
     {
-        var title = _structure?.Fallback != true && !_degraded && Path is { } p ? p.Title : null;
-        if (_crumbs == null || _crumbs[0] != modName || (_crumbs.Length > 1 ? _crumbs[1] : null) != title)
-            _crumbs = title == null ? new[] { modName } : new[] { modName, title };
-        return _crumbs;
+        var p = _structure?.Fallback != true && !_degraded ? Path : null;
+        int skip = _flat ? 1 : 0; // a lone section is the top page: not a crumb of its own
+        int n = 1 + Math.Max(0, (p?.Depth ?? 0) - skip);
+        bool same = _crumbs != null && _crumbs.Length == n && _crumbs[0] == modName;
+        for (var q = p; same && q != null && q.Depth > skip; q = q.Parent) same = _crumbs![q.Depth - skip] == q.Title;
+        if (!same)
+        {
+            _crumbs = new string[n];
+            _crumbs[0] = modName;
+            for (var q = p; q != null && q.Depth > skip; q = q.Parent) _crumbs[q.Depth - skip] = q.Title;
+        }
+        return _crumbs!;
     }
+
 
     // ---- planning (pure) ----
 
@@ -88,39 +124,50 @@ internal sealed class ModPage
     /// section is the probe: its arrow open, everything else hidden, so the mod draws the opened body unseen and the next
     /// record holds it. A path whose section is gone opens the root.
     /// </summary>
+    readonly HashSet<string> _loose = new();
+
     internal IReadOnlyList<PageDecision> Decide(IReadOnlyList<PageItem> last)
     {
-        _marks.Clear(); _rows.Clear();
+        _marks.Clear(); _rows.Clear(); _level = null;
         var st = _structure = PageStructure.Read(last);
-        var sec = !st.Fallback && Path is { } p ? st.Find(p) : null;
-        if (!st.Fallback && sec == null) Path = null; // a fallback page keeps the path for when it reads again
-        _rootPlan = sec == null;
+        st.Loose = _loose; // ponytail: per session; a toggle seen only on still opens a page until it is seen off
+        // A page of one section (KeyLimiter's 키 제한) opens it: its settings are the top page.
+        _flat = !st.Fallback && st.Sections.Count == 1 && st.StrayArrows.Count == 0 && Alone(last, st.Sections[0]);
+        if (_flat && Path == null) Open(new PagePath(st.Sections[0].Position, st.Sections[0].Title));
+        var chain = st.Fallback ? Array.Empty<Section>() : st.Chain(Path);
+        var probe = _probes > 0 && chain.Count > 0;
+        _probes = probe ? _probes - 1 : 0;
+        // A level gone (or never recorded open, after the probes): the deepest page still there. A fallback page keeps
+        // the path for when it reads again.
+        if (!st.Fallback && !probe) while (Path != null && Path.Depth > chain.Count) Path = Path.Parent;
+        var sec = !st.Fallback && Path != null && chain.Count == Path.Depth ? chain[chain.Count - 1] : null;
+        _rootPlan = Path == null;
         var d = (PageDecision[])st.Plan(last, Path); // a fresh array, ours to change
-        var probe = _probe;
-        _probe = false;
-        if (st.Fallback) return d;
-        if (sec != null && probe)
+        foreach (var i in st.Lifted) if (d[i].Act == PageAct.Show) d[i] = Hide;
+        // A page with no sections (KeyboardChatterBlocker) still wraps its button strips.
+        if (st.Fallback) { Strips(last, d); return d; }
+        if (probe)
         {
             Array.Fill(d, Hide);
-            if (PageStructure.IsGlyph(last, sec.Arrow)) d[sec.Arrow] = Open1;
+            foreach (var x in chain) if (PageStructure.IsGlyph(last, x.Arrow)) d[x.Arrow] = Open1;
             return d;
         }
 
-        if (sec == null)
+        _level = sec == null ? st.Sections : st.Inside(sec);
+        if (sec != null) AddRow(last, d, sec.Start, -1, -1, true);
+        // A nested toggle opens a page only while it has settings (JRP draws them only while it is on).
+        for (int k = 0; k < _level.Count; k++) AddRow(last, d, _level[k].Start, sec == null || st.HasBody(_level[k]) ? k : -1, -1);
+        // Headers that open nothing (JRP's 판정 타이밍 범위, AdofaiTweaks' tweaks while off): plain rows in the list.
+        if (sec == null) foreach (var a in st.StrayArrows)
         {
-            for (int k = 0; k < st.Sections.Count; k++) AddRow(last, d, st.Sections[k].Start, k, -1);
-            // Headers that open nothing (JRP's 판정 타이밍 범위, AdofaiTweaks' tweaks while off): plain rows in the list.
-            foreach (var a in st.StrayArrows)
-            {
-                int b = a - 1;
-                while (b > 0 && last[b].Kind == PageControl.Space) b--;
-                if (last[b].Kind == PageControl.BeginHorizontal) AddRow(last, d, b, -1, -1);
-            }
+            int b = a - 1;
+            while (b > 0 && last[b].Kind == PageControl.Space) b--;
+            if (last[b].Kind == PageControl.BeginHorizontal) AddRow(last, d, b, -1, -1);
         }
-        else
+        if (sec != null)
         {
-            AddRow(last, d, sec.Start, -1, -1);
-            // Deeper arrows: Celestine's chevron row in place of the mod's arrow, which is hidden and so keeps its own state.
+            // Foldouts on a page (JRP's 진행도 색): Celestine's chevron row in place of the mod's arrow, which is hidden and
+            // so keeps its own state.
             for (int i = sec.HeaderEnd; i < sec.End; i++)
             {
                 if (last[i].Kind != PageControl.BeginHorizontal || d[i].Act != PageAct.Show) continue;
@@ -132,15 +179,59 @@ internal sealed class ModPage
             }
         }
 
-        for (int r = 0; r < st.Colors.Count; r++)
-        {
-            var run = st.Colors[r];
-            if (d[First(run)].Act != PageAct.Show) continue;
-            _marks.Add(new Mark(HideRun(run, last, d), MarkKind.Color, r));
-        }
-        Bottoms(last, d);
+        // Which runs show is read before any is hidden: side-by-side colours share their rows (AdofaiTweaks' key viewer),
+        // so hiding the first would hide the second's sliders too.
+        var shownRuns = Enumerable.Range(0, st.Colors.Count).Where(r => d[First(st.Colors[r])].Act == PageAct.Show).ToList();
+        foreach (var r in shownRuns) _marks.Add(new Mark(HideRun(st.Colors[r], last, d), MarkKind.Color, r));
+        Strips(last, d);
         _marks.Sort((a, b) => a.Index != b.Index ? a.Index.CompareTo(b.Index) : a.Kind.CompareTo(b.Kind));
         return d;
+    }
+
+    /// <summary>
+    /// A shown horizontal group of only Labels, Spaces and three or more Buttons (AdofaiTweaks' languages, JRP's 절대 정확도
+    /// 표시 방식) is a strip: its children are measured on Repaint, and once they are, a Wrap mark before each button that
+    /// would pass the pane's edge ends the line and starts the next under the first button.
+    /// </summary>
+    void Strips(IReadOnlyList<PageItem> items, PageDecision[] d)
+    {
+        _measure.Clear(); _indents.Clear();
+        var rowStarts = new HashSet<int>(_rows.Select(r => r.Start));
+        for (int b = 0; b < items.Count; b++)
+        {
+            if (items[b].Kind != PageControl.BeginHorizontal || d[b].Act != PageAct.Show || rowStarts.Contains(b)) continue;
+            int end = PageStructure.Close(items, b), child = items[b].Depth + 1;
+            var shown = new List<int>();
+            bool strip = true;
+            for (int i = b + 1; i < end && strip; i++)
+            {
+                if (items[i].Depth != child || d[i].Act != PageAct.Show) continue;
+                strip = items[i].Kind is PageControl.Button or PageControl.Label or PageControl.Space;
+                if (items[i].Kind != PageControl.Space) shown.Add(i);
+            }
+            var buttons = shown.Where(i => items[i].Kind == PageControl.Button).ToArray();
+            if (!strip || buttons.Length < 3) continue;
+            foreach (var i in shown) _measure.Add(i);
+            if (_paneRight <= 0 || !shown.All(_rects.ContainsKey)) continue;
+            float start = _rects[buttons[0]].xMin;
+            var breaks = Breaks(start, buttons.Select(i => _rects[i].width).ToArray(), _gap, _paneRight);
+            if (breaks.Count == 0) continue;
+            foreach (var k in breaks) _marks.Add(new Mark(buttons[k], MarkKind.Wrap, _indents.Count));
+            _indents.Add(start - _rects[shown[0]].xMin);
+        }
+    }
+
+    /// <summary>Which buttons start a new line: laid out from <paramref name="start"/>, <paramref name="gap"/> apart, each line ending by <paramref name="right"/>. The first never does.</summary>
+    internal static List<int> Breaks(float start, IReadOnlyList<float> widths, float gap, float right)
+    {
+        var r = new List<int>();
+        float x = start;
+        for (int k = 0; k < widths.Count; k++)
+        {
+            if (k > 0 && x + widths[k] > right) { r.Add(k); x = start; }
+            x += widths[k] + gap;
+        }
+        return r;
     }
 
     /// <summary>
@@ -150,7 +241,7 @@ internal sealed class ModPage
     /// colour…"); after a Button or Label title one Label is a value, moved to the row's end (JRP's 폰트 … 기본), and
     /// several stay where the mod put them. A heuristic on two mods' shapes.</para>
     /// </summary>
-    void AddRow(IReadOnlyList<PageItem> items, PageDecision[] d, int start, int section, int arrow)
+    void AddRow(IReadOnlyList<PageItem> items, PageDecision[] d, int start, int section, int arrow, bool head = false)
     {
         _marks.Add(new Mark(start, MarkKind.RowOpen, _rows.Count));
         int end = start, value = -1;
@@ -182,7 +273,7 @@ internal sealed class ModPage
                 Title(items, d, t, section);
             }
         }
-        _rows.Add(new Row(start, end, section, arrow, value, false));
+        _rows.Add(new Row(start, end, section, arrow, value, head));
     }
 
     // A Button title stays the mod's own control on a row that opens no page (a section page's header, a chevron row),
@@ -195,21 +286,6 @@ internal sealed class ModPage
     }
 
     // Rows stack like the mod list's: each draws its top line, and the last before anything else shown draws a bottom one.
-    void Bottoms(IReadOnlyList<PageItem> items, PageDecision[] d)
-    {
-        for (int r = 0; r < _rows.Count; r++)
-        {
-            var x = _rows[r];
-            int next = items.Count;
-            foreach (var o in _rows) if (o.Start > x.End && o.Start < next) next = o.Start;
-            bool shown = next == items.Count;
-            for (int j = x.End + 1; !shown && j < next; j++)
-                shown = d[j].Act == PageAct.Show && items[j].Kind is not (PageControl.BeginHorizontal or PageControl.BeginVertical or PageControl.EndHorizontal or PageControl.EndVertical);
-            foreach (var m in _marks) shown |= m.Kind == MarkKind.Color && m.Index > x.End && m.Index < next;
-            if (shown) _rows[r] = x with { Bottom = true };
-        }
-    }
-
     static int First(ColorRun run) => run.Sliders.Length > 0 ? run.Sliders[0] : run.Hex;
 
     /// <summary>Hides every row of the run (its labels, sliders, boxes, value labels, the hex field and its label); returns the first row's Begin.</summary>
@@ -227,6 +303,7 @@ internal sealed class ModPage
         }
         foreach (var s in run.Sliders) HideRow(s);
         if (run.Hex >= 0) HideRow(run.Hex);
+        if (run.Title >= 0) HideRow(run.Title); // side-by-side titles: each goes over its own colour instead
         return first;
     }
 
@@ -279,10 +356,12 @@ internal sealed class ModPage
     /// throws. <paramref name="paneFree"/>: the pane's empty height under its content at the last Repaint (negative:
     /// the content is taller; 0 if not known).
     /// </summary>
-    public void Draw(MenuStyles s, Action drawCustom, float paneFree = 0)
+    /// <param name="paneRight">The pane's content right edge, in the coordinates its controls are laid out in (0: not known, no wrapping).</param>
+    public void Draw(MenuStyles s, Action drawCustom, float paneFree = 0, float paneRight = 0)
     {
         var type = Event.current.type; // controls Use() the event, so read it first
         var session = PageSession.Current;
+        if (type == EventType.Layout) { _paneRight = paneRight; _gap = s.Px(6); }
         if (type == EventType.Layout)
         {
             _planned = _last;
@@ -294,13 +373,13 @@ internal sealed class ModPage
         _s = s; _type = type; _cursor = 0; _row = -1;
         if (type == EventType.Repaint) _hoverNext = -1;
         if (_plan == null) session.Begin(Array.Empty<PageItem>(), Array.Empty<PageDecision>()); // nothing recorded yet: draw nothing, record all
-        else if (_structure!.Fallback || _degraded) session.Begin(null, null);
+        else if (_degraded || _structure!.Fallback && _measure.Count == 0) session.Begin(null, null);
         else
         {
             if (_live.Length != _plan.Length) _live = new PageDecision[_plan.Length];
             Array.Copy(_plan, _live, _plan.Length);
             session.Begin(_planned, _live);
-            if (_marks.Count > 0) { session.BeforeItem = _before; session.AfterItem = _after; }
+            if (_marks.Count > 0 || _measure.Count > 0) { session.BeforeItem = _before; session.AfterItem = _after; }
             // A section page gives a fixed-height scroll view (JRP's 150-pixel font list) the pane's empty height: the
             // next frame's page then fills the pane exactly, and the target holds there.
             if (!_rootPlan && _scrollH > 0) session.ScrollTarget = _scrollH + paneFree;
@@ -335,8 +414,11 @@ internal sealed class ModPage
                     case MarkKind.RowOpen: OpenRow(m.Ref, i); break;
                     case MarkKind.Switch: Switch(m.Ref); break;
                     case MarkKind.Chevron: Chevron(m.Ref); break;
-                    case MarkKind.Title: GUILayout.Label(_planned[m.Ref].Text, _s!.Name, GUILayout.ExpandWidth(false), GUILayout.Height(_s.ControlH)); break;
+                    // A section page's heading says nothing the path bar doesn't (BetterCalibration › 보정 노래 설정, then 보정
+                    // 노래 설정 again): its title goes. A heading switch keeps its label (Switch), as it names what it turns on.
+                    case MarkKind.Title when !(_row >= 0 && _rows[_row].Head): GUILayout.Label(_planned[m.Ref].Text, _s!.Name, GUILayout.ExpandWidth(false), GUILayout.Height(_s.ControlH)); break;
                     case MarkKind.Color: DrawColor(m.Ref); break;
+                    case MarkKind.Wrap: GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); GUILayout.Space(_indents[m.Ref]); break;
                 }
             }
         }
@@ -357,18 +439,19 @@ internal sealed class ModPage
     // counts the mod's groups.
     void After(int i)
     {
+        if (_type == EventType.Repaint && _measure.Contains(i)) _rects[i] = GUILayoutUtility.GetLastRect();
         try { if (_row >= 0 && i >= _rowStart && PageSession.Current.Depth == _rowDepth) CloseRow(); }
         catch (Exception e) when (e is not ExitGUIException) { Broke(e); }
     }
 
-    bool Opens(Row x) => _rootPlan && x.Section >= 0;
+    bool Opens(Row x) => x.Section >= 0;
 
     void OpenRow(int r, int start)
     {
         if (_row >= 0) CloseRow();
         _row = r; _rowStart = start; _rowDepth = PageSession.Current.Depth; // before the header's Begin is counted
         var x = _rows[r];
-        GUILayout.BeginHorizontal((Opens(x) || x.Arrow >= 0) && x.Start == _hover ? _s!.SectionRowHover : _s!.SectionRow);
+        GUILayout.BeginHorizontal(x.Head ? _s!.SectionHead : !Opens(x) && x.Arrow < 0 ? _s!.SectionPlain : x.Start == _hover ? _s!.SectionRowHover : _s!.SectionRow);
     }
 
     /// <summary>
@@ -392,16 +475,15 @@ internal sealed class ModPage
             var e = Event.current;
             if (r.Contains(e.mousePosition))
             {
-                if (_type == EventType.Repaint) _hoverNext = x.Start;
+                if (_type == EventType.Repaint) { _hoverNext = x.Start; Cursors.Want(CursorKind.Hand); }
                 if (e.type == EventType.MouseDown && e.button == 0)
                 {
                     if (!opens) _toggle = x.Arrow;
-                    else if (_structure is { } st && x.Section < st.Sections.Count) Open(new PagePath(st.Sections[x.Section].Position, st.Sections[x.Section].Title));
+                    else if (_level is { } lv && x.Section < lv.Count) Open(new PagePath(lv[x.Section].Position, lv[x.Section].Title, Path));
                     e.Use();
                 }
             }
         }
-        if (x.Bottom) GUILayout.Label(GUIContent.none, s.RowEnd);
     }
 
     // The header's on/off toggle as Celestine's switch, its text as the row's title. The value is the mod's incoming
@@ -411,8 +493,14 @@ internal sealed class ModPage
         var s = _s!;
         var it = PageSession.Current.Incoming(t);
         var on = it.Value == "1";
-        var now = GUILayout.Toggle(on, GUIContent.none, s.Switch);
-        if (it.Text.Length > 0) GUILayout.Label(it.Text, s.Name, GUILayout.ExpandWidth(false), GUILayout.Height(s.ControlH));
+        bool head = _row >= 0 && _rows[_row].Head;
+        // A group of its own: in the row's group the row's top padding would stand in for the switch's top margin,
+        // which centres it on the title, and the switch would sit high.
+        GUILayout.BeginHorizontal();
+        if (head && it.Text.Length > 0) { GUILayout.Label(it.Text, s.PaneTitle, GUILayout.ExpandWidth(false), GUILayout.Height(s.ControlH)); GUILayout.Space(s.Px(12)); }
+        var now = s.DrawSwitch(on, heading: head);
+        if (!head && it.Text.Length > 0) GUILayout.Label(it.Text, s.Name, GUILayout.ExpandWidth(false), GUILayout.Height(s.ControlH));
+        GUILayout.EndHorizontal();
         if (now != on) _live[t] = new PageDecision(PageAct.ForceBool, now ? "1" : "0");
     }
 
@@ -444,6 +532,7 @@ internal sealed class ModPage
             h = (same ? h.Text : ColorControl.Hex(c, run.Alpha, h.Text.StartsWith("#", StringComparison.Ordinal), !ColorControl.HasLower(h.Text)), c);
         }
         var text = h.Text;
+        if (run.Title >= 0) GUILayout.Label(_planned[run.Title].Text.Trim().TrimEnd(':').Trim(), _s!.Name, GUILayout.Height(_s.ControlH));
         GUILayout.BeginHorizontal();
         var (now, changed, typed) = ColorControl.Draw(_s!, c, run.Alpha, ref text);
         GUILayout.EndHorizontal();

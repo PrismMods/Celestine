@@ -8,8 +8,9 @@ using Object = UnityEngine.Object;
 namespace Celestine;
 
 /// <summary>
-/// The menu's look, after FINAL's window (app/web/app.css in FINAL): flat, square corners, 1-pixel hairlines,
-/// no shadows or gradients, one accent; the on/off switch is the one round shape. Every style is built here,
+/// The menu's look: FINAL's dark palette (app/web/app.css in FINAL), made quiet. Tonal fills and space part things
+/// instead of hairlines: soft rounded controls a step lighter than the window, fields a step darker, the chosen row a
+/// filled pill, one accent. No shadows or gradients. Every style is built here,
 /// sized for one UI scale, so the game's skin never shows through and text is rasterised at its real size
 /// (GUI.matrix scaling would blur it).
 /// </summary>
@@ -18,16 +19,21 @@ internal sealed class MenuStyles
     // FINAL's dark palette.
     public static readonly Color Bg = Hex(0x1c1c1c), Panel = Hex(0x252525), Line = Hex(0x383838),
         Text = Hex(0xe6e6e6), Dim = Hex(0x9a9a9a), Acc = Hex(0x4a8cf0), AccFill = Hex(0x2f6fe2),
-        Bad = Hex(0xef6a50), Ok = Hex(0x5fb36a), Sel = Hex(0x2e2e2e);
+        Bad = Hex(0xef6a50), Ok = Hex(0x5fb36a), Sel = Hex(0x2b2b2b),
+        // The quiet steps: controls raised a step, fields inset a step, hover a half step; the chosen option a dark accent tint.
+        Raised = Hex(0x2a2a2a), RaisedHover = Hex(0x323232), Pressed = Hex(0x3a3a3a), Inset = Hex(0x161616),
+        RowHover = Hex(0x232323), Chosen = Hex(0x1f3354), Warn = Hex(0xe0b341);
     static readonly Color Clear = new(0, 0, 0, 0);
 
     public readonly float Scale;
     public readonly GUIStyle Window, Bar, Title, Summary, Side, Section, List, Row, RowSel, Name, Pane, PaneTitle, Version,
-        TagOk, TagBad, TagDim, Label, Small, Value, Error, Note, Reason, ReasonDim, Button, Primary, Switch, Field, Slider, Thumb, Swatch, Foot, Hint,
-        SectionRow, SectionRowHover, RowEnd, Chevron, Fold, ListButton, PathDim, PathLast, PathBack;
+        Label, Small, Value, Error, Note, Reason, ReasonDim, Button, Primary, Switch, SwitchHead, Field, Slider, Thumb, Swatch, Foot, Hint,
+        SectionRow, SectionRowHover, SectionPlain, SectionHead, Chevron, Fold, ListButton, PathDim, PathLast, PathBack, Logo;
     public readonly float ControlH, Grip;
-    public readonly Texture2D Accent, GripTex;
-    readonly int _line;
+    public readonly Texture2D GripTex, Divider;
+    public float Hair => _line;
+    readonly int _line, _rs, _rr; // hairline; small and row corner radii
+    readonly GUIStyle[] _dots = new GUIStyle[5];
     readonly List<Texture2D> _textures = new();
     readonly Dictionary<string, Texture2D> _cache = new();
 
@@ -40,31 +46,38 @@ internal sealed class MenuStyles
     {
         Scale = scale;
         _line = Mathf.Max(1, (int)Px(1));
+        _rs = (int)Px(3); _rr = (int)Px(4);
 
-        Window = Box(Bg, Line, Sides.All); Window.padding = new RectOffset(_line, _line, _line, _line);
+        // The one outline left: the window's edge against the game.
+        Window = Soft(Bg, Line, (int)Px(6)); Window.padding = new RectOffset(_line, _line, _line, _line);
         // One height for every control in a settings line, so labels sit level with what they name.
-        ControlH = Px(28);
-        Bar = Box(Panel, Line, Sides.Bottom); Bar.padding = Offsets(Px(18), Px(12), Px(10), Px(10));
+        ControlH = Px(31);
+        Bar = new GUIStyle { padding = Offsets(Px(18), Px(12), Px(12), Px(6)) };
         Title = TextStyle(18, Text); Title.alignment = TextAnchor.MiddleLeft; Title.fixedHeight = ControlH;
+        // The logo's symbol (docs/brand/celestine-mark.svg), the orbit C, before the title; none if it can't be read.
+        Logo = new GUIStyle();
+        if (Wordmark() is { } wm)
+        {
+            float lh = Px(24);
+            Logo = new GUIStyle { fixedHeight = lh, fixedWidth = Mathf.Round(lh * wm.width / wm.height), margin = Offsets(0, 0, (ControlH - lh) / 2, (ControlH - lh) / 2) };
+            Logo.normal.background = wm;
+        }
         Summary = TextStyle(12, Dim); Summary.alignment = TextAnchor.MiddleRight; Summary.margin = Offsets(0, Px(12), 0, 0);
         Summary.fixedHeight = ControlH;
 
         // Left: the mod list, a hairline to its right. Right: the chosen mod's pane.
-        Side = Box(Bg, Line, Sides.Right); Side.padding = Offsets(Px(14), Px(14), Px(12), Px(14));
+        Side = new GUIStyle { padding = Offsets(Px(10), Px(6), Px(8), Px(14)) };
         Section = TextStyle(12, Dim); Section.fontStyle = FontStyle.Bold; Section.margin = Offsets(Px(2), 0, 0, Px(8));
 
-        // Rows stack inside List: each draws its top and sides, List the bottom line under the last one.
-        List = Box(Clear, Line, Sides.All);
-        Row = Box(Panel, Line, Sides.Top | Sides.Left | Sides.Right); Row.padding = Offsets(Px(12), Px(12), Px(10), Px(10));
-        RowSel = Box(Sel, Line, Sides.Top | Sides.Left | Sides.Right); RowSel.padding = Row.padding;
-        Name = TextStyle(13, Text); Name.fontStyle = FontStyle.Bold; Name.alignment = TextAnchor.MiddleLeft;
+        // Rows: no lines; two pixels apart, the chosen one a filled rounded pill.
+        List = new GUIStyle();
+        Row = new GUIStyle { border = new RectOffset(_rr, _rr, _rr, _rr), padding = Offsets(Px(12), Px(10), Px(9), Px(9)), margin = Offsets(0, 0, 0, Px(2)) };
+        RowSel = new GUIStyle(Row); RowSel.normal.background = RoundTex(Sel, Sel, _rr);
+        Name = TextStyle(13, Text); Name.alignment = TextAnchor.MiddleLeft;
         Name.clipping = TextClipping.Clip;
         Pane = new GUIStyle { padding = Offsets(Px(22), Px(22), Px(16), Px(18)) };
         PaneTitle = TextStyle(16, Text); PaneTitle.fontStyle = FontStyle.Bold; PaneTitle.alignment = TextAnchor.MiddleLeft;
         Version = TextStyle(13, Dim); Version.alignment = TextAnchor.MiddleLeft; Version.padding = Offsets(Px(8), 0, Px(2), 0);
-        TagOk = TextStyle(12, Ok); TagBad = TextStyle(12, Bad); TagDim = TextStyle(12, Dim);
-        // Left: the pane header gives the status a fixed width, and the text sits right after the switch.
-        foreach (var t in new[] { TagOk, TagBad, TagDim }) t.alignment = TextAnchor.MiddleLeft;
 
         Label = TextStyle(13, Dim); Label.alignment = TextAnchor.MiddleLeft; Label.margin = Offsets(0, Px(12), 0, 0);
         Label.fixedHeight = ControlH;
@@ -77,48 +90,65 @@ internal sealed class MenuStyles
         ReasonDim = new GUIStyle(Reason); SetText(ReasonDim, Dim);
 
         // .btn: an outline; hover darkens nothing, it lightens the outline. The chosen SelectionGrid cell is .chip.on.
-        Button = Box(Clear, Line, Sides.All); Button.normal.textColor = Text;
+        Button = Soft(Raised, Raised, _rs);
         Button.fontSize = (int)Px(13); Button.alignment = TextAnchor.MiddleCenter; Button.wordWrap = false;
         Button.padding = Offsets(Px(12), Px(12), 0, 0); Button.margin = Offsets(0, Px(6), 0, 0); Button.fixedHeight = ControlH;
-        Button.hover.background = BoxTex(Clear, Dim, Sides.All); Button.active.background = BoxTex(Line, Line, Sides.All);
-        Button.onNormal.background = Button.onHover.background = Button.onActive.background = BoxTex(Clear, Acc, Sides.All);
+        Button.hover.background = RoundTex(RaisedHover, RaisedHover, _rs); Button.active.background = RoundTex(Pressed, Pressed, _rs);
+        Button.onNormal.background = Button.onHover.background = Button.onActive.background = RoundTex(Chosen, Chosen, _rs);
         SetText(Button, Text);
         Primary = new GUIStyle(Button);
-        Primary.normal.background = Primary.hover.background = Primary.active.background = BoxTex(AccFill, AccFill, Sides.All);
+        Primary.normal.background = Primary.active.background = RoundTex(AccFill, AccFill, _rs); Primary.hover.background = RoundTex(Acc, Acc, _rs);
         SetText(Primary, Color.white);
 
         // The on/off switch: a pill track with a round knob, accent fill when on, line colour when off; centred in ControlH.
-        int sh = Mathf.Max(12, (int)Px(16)), sw = sh * 7 / 4;
+        int sh = Mathf.Max(10, (int)Px(14)), sw = sh * 12 / 7;
         Switch = new GUIStyle { fixedWidth = sw, fixedHeight = sh, margin = Offsets(0, Px(10), (ControlH - sh) / 2, (ControlH - sh) / 2) };
-        Switch.normal.background = Switch.active.background = Pill(sw, sh, Line, false); Switch.hover.background = Pill(sw, sh, Dim, false);
-        Switch.onNormal.background = Switch.onActive.background = Pill(sw, sh, AccFill, true); Switch.onHover.background = Pill(sw, sh, Acc, true);
+        // No backgrounds: DrawSwitch paints the track and slides the knob.
+        _art = SwitchArt(sw, sh);
+        // A section page's heading switch (JRP's 콤보): a size up, beside its title in the PaneTitle style.
+        int bh = Mathf.Max(12, (int)Px(19)), bw = bh * 12 / 7;
+        SwitchHead = new GUIStyle { fixedWidth = bw, fixedHeight = bh, margin = Offsets(0, Px(10), (ControlH - bh) / 2, (ControlH - bh) / 2) };
+        _artHead = SwitchArt(bw, bh);
 
-        // Mod page rows (the list row's look, hover-lit; the last of a run adds RowEnd, the line List draws under the mod
-        // list), their › at the row end, a foldout's ▸/▾, and the path bar's crumbs.
+        // Mod page rows (the list row's look, hover-lit), their › at the row end, a foldout's ▸/▾, and the path bar's crumbs.
         SectionRow = new GUIStyle(Row);
-        SectionRowHover = new GUIStyle(Row); SectionRowHover.normal.background = BoxTex(Sel, Line, Sides.Top | Sides.Left | Sides.Right);
-        // Its bottom margin parts a section page's header row from the body under it (and the last root row from what follows).
-        RowEnd = new GUIStyle { fixedHeight = _line, margin = Offsets(0, 0, 0, Px(10)), padding = new RectOffset() };
-        RowEnd.normal.background = Flat(Line);
+        SectionRowHover = new GUIStyle(Row); SectionRowHover.normal.background = RoundTex(RowHover, RowHover, _rr);
+        SectionHead = new GUIStyle(Row); SectionHead.normal.background = SectionHead.hover.background = null; // a section page's header: no box
+        SectionHead.margin = Offsets(0, 0, 0, Px(14)); // and room before its settings
+        // Every row at the mod's own row pitch (BetterCalibration's 보정 팝업 beside 보정 노래 설정): no vertical padding.
+        // One that opens and folds nothing has no hover box.
+        foreach (var st in new[] { SectionRow, SectionRowHover }) { st.padding.top = st.padding.bottom = 0; st.margin = new RectOffset(); }
+        SectionPlain = new GUIStyle(SectionRow);
+        SectionPlain.normal.background = SectionPlain.hover.background = null;
+        // Their text starts where the mod's own rows do (BetterCalibration's 소수점 입력 오프셋 over 입력 오프셋): the box
+        // reaches out to the left past it instead of pushing it in.
+        foreach (var st in new[] { SectionRow, SectionRowHover, SectionPlain, SectionHead })
+        {
+            st.overflow = Offsets(st.padding.left, 0, 0, 0);
+            st.padding.left = 0;
+        }
         Chevron = TextStyle(15, Dim); Chevron.alignment = TextAnchor.MiddleRight; Chevron.padding = Offsets(Px(8), 0, 0, 0);
         Fold = TextStyle(20, Dim); Fold.alignment = TextAnchor.MiddleCenter; Fold.fixedWidth = Px(16); Fold.fixedHeight = ControlH;
         Fold.margin = Offsets(0, Px(6), 0, 0);
         // A mod's button inside its own scroll view (JRP's font list): a flat list row, not an outlined button.
-        ListButton = Box(Panel, Line, Sides.Bottom); ListButton.fontSize = (int)Px(13); ListButton.alignment = TextAnchor.MiddleLeft;
+        ListButton = new GUIStyle { border = new RectOffset(_rs, _rs, _rs, _rs) }; ListButton.fontSize = (int)Px(13); ListButton.alignment = TextAnchor.MiddleLeft;
         ListButton.wordWrap = false; ListButton.clipping = TextClipping.Clip; ListButton.richText = true;
         ListButton.padding = Offsets(Px(10), Px(10), Px(6), Px(6));
-        ListButton.hover.background = BoxTex(Sel, Line, Sides.Bottom); ListButton.active.background = BoxTex(Line, Line, Sides.Bottom);
+        ListButton.hover.background = RoundTex(RowHover, RowHover, _rs); ListButton.active.background = RoundTex(Pressed, Pressed, _rs);
         SetText(ListButton, Text);
         PathLast = new GUIStyle(PaneTitle);
         PathDim = new GUIStyle(PaneTitle); SetText(PathDim, Dim); PathDim.hover.textColor = Text;
         // The path bar's back button: a square outline button, dim until hovered.
         PathBack = new GUIStyle(Button) { fontSize = (int)Px(18), padding = new RectOffset(), margin = Offsets(0, Px(10), 0, 0), fixedWidth = ControlH };
         SetText(PathBack, Dim); PathBack.hover.textColor = Text;
+        foreach (var st in new[] { PathBack.normal, PathBack.hover, PathBack.active, PathBack.focused, PathBack.onNormal, PathBack.onHover, PathBack.onActive, PathBack.onFocused })
+            st.background = null; // the glyph alone, no outline; hover brightens it
+        PathBack.active.textColor = Text;
 
-        Field = Box(Bg, Line, Sides.All); Field.fontSize = (int)Px(13); Field.wordWrap = false; Field.clipping = TextClipping.Clip;
+        Field = Soft(Inset, Inset, _rs); Field.fontSize = (int)Px(13); Field.wordWrap = false; Field.clipping = TextClipping.Clip;
         Field.padding = Offsets(Px(8), Px(8), 0, 0); Field.margin = Offsets(0, Px(6), 0, 0); Field.fixedHeight = ControlH;
         Field.alignment = TextAnchor.MiddleLeft;
-        Field.hover.background = BoxTex(Bg, Dim, Sides.All); Field.focused.background = BoxTex(Bg, Acc, Sides.All);
+        Field.hover.background = RoundTex(Inset, Line, _rs); Field.focused.background = RoundTex(Inset, Acc, _rs);
         SetText(Field, Text);
 
         // .meter: a 4-pixel line-coloured bar; the thumb is a flat accent block. Unity sizes the thumb from the
@@ -132,10 +162,9 @@ internal sealed class MenuStyles
         Swatch = Box(Color.white, Line, Sides.All); Swatch.fixedWidth = Px(44); Swatch.fixedHeight = Px(44);
         Swatch.margin = Offsets(Px(6), 0, Px(4), Px(4));
 
-        Foot = Box(Panel, Line, Sides.Top); Foot.padding = Offsets(Px(18), Px(18), Px(7), Px(8));
+        Foot = new GUIStyle { padding = Offsets(Px(18), Px(18), Px(6), Px(9)) };
         Hint = TextStyle(12, Dim); Hint.alignment = TextAnchor.MiddleLeft;
 
-        Accent = Flat(Acc);
         // The resize grip: three short diagonals in the bottom-right corner.
         Grip = Px(14);
         int g = (int)Grip;
@@ -144,6 +173,14 @@ internal sealed class MenuStyles
             int d = x - y; // y counts up from the bottom row: d = g - 1 is the corner's diagonal
             return (d == g - 1 - (int)Px(2) || d == g - 1 - (int)Px(6) || d == g - 1 - (int)Px(10)) ? Dim : Clear;
         });
+
+        Divider = Flat(new Color(1, 1, 1, 0.06f));
+
+        // Status dots, centred on a list row's name: green, yellow, red, a grey ring (off), blue.
+        int dd = (int)Px(8);
+        var dotColors = new[] { (Ok, false), (Warn, false), (Bad, false), (Dim, true), (Acc, false) };
+        for (int i = 0; i < _dots.Length; i++)
+            _dots[i] = new GUIStyle { fixedWidth = dd, fixedHeight = dd, margin = Offsets(Px(8), 0, 0, 0), normal = { background = Dot(dd, dotColors[i].Item1, dotColors[i].Item2) } };
 
         // SUIT on every menu style; a bold one takes SUIT Bold itself rather than Unity's synthetic bold.
         if (_regular == null) return;
@@ -154,6 +191,14 @@ internal sealed class MenuStyles
             st.font = bold ? _bold : _regular;
             if (bold) st.fontStyle = FontStyle.Normal;
         }
+    }
+
+    /// <summary>The list row's status dot, its top margin centring it on <paramref name="lineH"/> (the row's text line).</summary>
+    public GUIStyle DotFor(MenuDot d, float lineH)
+    {
+        var st = _dots[(int)d];
+        st.margin.top = Mathf.Max(0, (int)Mathf.Round((lineH - st.fixedHeight) / 2));
+        return st;
     }
 
     static Font? _regular, _bold;
@@ -175,11 +220,33 @@ internal sealed class MenuStyles
         catch (Exception e) { _regular = _bold = null; log.Error("menu: could not load the SUIT font; the menu uses the game's font", e); }
     }
 
+    static Font? _typing;
+
+    /// <summary>
+    /// For the KeyDown pass that types a character: the text fields' font swapped to an OS font, then back. IMGUI
+    /// inserts a typed character only if the field's font HasCharacter it, and SUIT, loaded from a path, is not dynamic
+    /// and answers false for every character, so nothing could be typed. Nothing is drawn in a KeyDown pass.
+    /// </summary>
+    public void TypingFont(bool on)
+    {
+        if (_regular == null) return;
+        if (on && _typing == null)
+        {
+            _typing = Font.CreateDynamicFontFromOSFont(new[] { "Helvetica Neue", "Apple SD Gothic Neo", "PingFang SC", "Hiragino Sans", "Arial", "Arial Unicode MS" }, 16);
+            _typing.hideFlags = HideFlags.HideAndDontSave;
+        }
+        var f = on ? _typing : _regular;
+        Field.font = f; // Celestine's own fields (strings, hex)
+        foreach (var k in _modSkins.Values) k.font = f; // mods' fields draw in the skin's font
+    }
+
     GUISkin? _modSkin;
     readonly Dictionary<string, GUISkin> _modSkins = new();
     readonly Dictionary<(Font?, int, FontStyle, bool), GUIStyle> _chosen = new();
 
-    readonly Dictionary<(Font?, int, FontStyle, bool), GUIStyle> _sized = new();
+    // Keyed also by the skin style it was sized against: AdofaiTweaks' bold "언어:" label and bold 한국어 button share
+    // font, size and style, and the button was drawn as the label's copy, its outline stretched into a solid fill.
+    readonly Dictionary<(GUIStyle, Font?, int, FontStyle, bool), GUIStyle> _sized = new();
 
     /// <summary>
     /// A mod's chosen-option button (<see cref="PageHooks.Chosen"/>) with the accent outline the menu's toggles and
@@ -192,20 +259,32 @@ internal sealed class MenuStyles
     /// </summary>
     public GUIStyle ModSized(GUIStyle from, GUIStyle skin)
     {
-        if (from.fontSize <= 0 || from.fontSize == skin.fontSize || Scale == 1f) return from;
-        var key = (from.font, from.fontSize, from.fontStyle, from.richText);
+        if (from.fontSize <= 0 || from.fontSize == skin.fontSize) return from;
+        // Body-sized text (UMM's is 13-16) takes the menu's own size: AdofaiTweaks' 15-pixel language strip then matches
+        // BetterCalibration's, which uses the skin. Larger sizes are headings and keep their proportion.
+        int size = from.fontSize <= 16 ? skin.fontSize : Mathf.RoundToInt(from.fontSize * Scale);
+        if (size == from.fontSize) return from;
+        var key = (skin, from.font, from.fontSize, from.fontStyle, from.richText);
         if (_sized.TryGetValue(key, out var s)) return s;
-        s = new GUIStyle(from) { fontSize = Mathf.RoundToInt(from.fontSize * Scale) };
+        s = new GUIStyle(from) { fontSize = size };
         return _sized[key] = s;
     }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GUIStyle, GUIStyle> _noWrap = new();
+
+    /// <summary>
+    /// <paramref name="from"/> without word wrap, cached per style. A wrapping style in a row gets its narrowest width,
+    /// so JRP's gradient stop, a Button in the label style, broke "0%" over two lines.
+    /// </summary>
+    public static GUIStyle NoWrap(GUIStyle from) => from.wordWrap ? _noWrap.GetValue(from, f => new GUIStyle(f) { wordWrap = false }) : from;
 
     public GUIStyle ChosenButton(GUIStyle from)
     {
         var key = (from.font, from.fontSize, from.fontStyle, from.richText);
         if (_chosen.TryGetValue(key, out var s)) return s;
         s = new GUIStyle(from);
-        s.normal.background = s.hover.background = s.onNormal.background = s.onHover.background = BoxTex(Clear, Acc, Sides.All);
-        s.active.background = s.onActive.background = BoxTex(Line, Acc, Sides.All);
+        s.normal.background = s.hover.background = s.onNormal.background = s.onHover.background = s.active.background = s.onActive.background = RoundTex(Chosen, Chosen, _rs);
+        s.border = new RectOffset(_rs, _rs, _rs, _rs);
         return _chosen[key] = s;
     }
 
@@ -230,7 +309,27 @@ internal sealed class MenuStyles
         k.toggle.font = t.toggle.font; k.toggle.fontSize = t.toggle.fontSize;
         k.textField.font = t.textField.font; k.textField.fontSize = t.textField.fontSize;
         k.textArea.font = t.textArea.font; k.textArea.fontSize = t.textArea.fontSize;
+        _drawing = k; _drawingFrom = t;
         return k;
+    }
+
+    GUISkin? _drawing, _drawingFrom;
+
+    /// <summary>
+    /// Call before a mod's control draws: the skin's text styles back to the menu's size if the mod changed them since
+    /// <see cref="ModSkin"/>. AdofaiTweaks sets size 15 (unscaled) with its own font at the start of every OnGUI in
+    /// Korean, Chinese and Japanese, which drew smaller than its English. Its font stays (it has the glyphs).
+    /// </summary>
+    public void KeepModTextSize()
+    {
+        var k = _drawing;
+        if (k == null || GUI.skin != k) return;
+        var t = _drawingFrom!;
+        if (k.label.fontSize != t.label.fontSize) k.label.fontSize = t.label.fontSize;
+        if (k.button.fontSize != t.button.fontSize) k.button.fontSize = t.button.fontSize;
+        if (k.toggle.fontSize != t.toggle.fontSize) k.toggle.fontSize = t.toggle.fontSize;
+        if (k.textField.fontSize != t.textField.fontSize) k.textField.fontSize = t.textField.fontSize;
+        if (k.textArea.fontSize != t.textArea.fontSize) k.textArea.fontSize = t.textArea.fontSize;
     }
 
     /// <summary>
@@ -243,48 +342,59 @@ internal sealed class MenuStyles
         var k = Object.Instantiate(from);
         k.hideFlags = HideFlags.HideAndDontSave;
         int font = (int)Px(13);
-        if (_regular != null) k.font = _regular; // every style below draws in the skin's font, SUIT
+        if (_regular != null) k.font = _regular;
         foreach (var st in new[] { k.label, k.button, k.toggle, k.textField, k.textArea, k.box, k.window })
         {
-            if (_regular != null) st.font = null;
+            // SUIT on the style itself, not inherited from the skin: Unity finishes GUILayout's layout after OnGUI
+            // returns, under the game's skin again, so an inherited font measured word-wrapped labels in the game's
+            // font and KeyboardChatterBlocker's one-line labels came out two lines tall.
+            if (_regular != null) st.font = _regular;
             st.fontSize = font;
             st.fixedHeight = 0;
         }
         SetText(k.label, Text);
-        // One line pitch for every control a mod lays out (ControlH): a one-line label pads its text out to it, buttons
-        // and fields are ControlH less a 2-pixel margin above and below (buttons 4: touching margins collapse, so that is the gap between stacked buttons), and the
-        // toggle centres its pill in it. Labels in a row with buttons then sit level with them.
+        // One line pitch for every control a mod lays out (ControlH), with no margin above or below: GUILayout keeps the
+        // larger of two touching margins, not both, so a margin made stacked buttons 52 pixels apart, a toggle and a
+        // button 46 and labels 62 (KeyboardChatterBlocker's rows). A one-line label pads its text out to the pitch;
+        // buttons, fields and the toggle's pill draw inset inside it (a negative overflow), so every row is one pitch.
         float pitch = ControlH, gap = Px(2), bgap = Px(4), lineH = Mathf.Ceil(font * 1.2f);
         k.label.padding = Offsets(0, 0, Mathf.Floor((pitch - lineH) / 2), Mathf.Ceil((pitch - lineH) / 2));
         k.label.margin = Offsets(0, Px(8), 0, 0);
+        // IMGUI clips text to the rect inside the padding, one font line high, which cut SUIT's descenders ("g").
+        k.label.clipping = TextClipping.Overflow;
 
-        // Buttons and fields: the menu's outlines, sized by their text rather than ControlH (mods lay out their own rows).
-        var button = Box(Clear, Line, Sides.All);
+        // Buttons and fields: the menu's soft fills, sized by their text rather than ControlH (mods lay out their own rows).
+        var button = Soft(Raised, Raised, _rs);
         k.button.normal.background = button.normal.background;
-        k.button.hover.background = BoxTex(Clear, Dim, Sides.All);
-        k.button.active.background = BoxTex(Line, Line, Sides.All);
-        k.button.onNormal.background = k.button.onHover.background = k.button.onActive.background = BoxTex(Clear, Acc, Sides.All);
+        k.button.hover.background = RoundTex(RaisedHover, RaisedHover, _rs);
+        k.button.active.background = RoundTex(Pressed, Pressed, _rs);
+        k.button.onNormal.background = k.button.onHover.background = k.button.onActive.background = RoundTex(Chosen, Chosen, _rs);
         k.button.border = button.border;
         k.button.padding = Offsets(Px(12), Px(12), 0, 0);
-        k.button.margin = Offsets(0, Px(6), bgap, bgap); // GUILayout keeps the larger of two touching margins, not both
-        k.button.fixedHeight = pitch - 2 * bgap;
+        k.button.margin = Offsets(0, Px(6), 0, 0);
+        k.button.fixedHeight = pitch;
+        k.button.overflow = Offsets(0, 0, -bgap, -bgap);
         k.button.alignment = TextAnchor.MiddleCenter;
+        // A mod's narrow fixed-width button (BetterCalibration's − and +, Width 30) is narrower than the padding allows:
+        // centred text overflows the padding instead of being clipped to a sliver.
+        k.button.clipping = TextClipping.Overflow;
         SetText(k.button, Text);
         foreach (var f in new[] { k.textField, k.textArea })
         {
             // Every state: the game skin's active and on* states are a bright outline.
-            f.normal.background = f.onNormal.background = BoxTex(Bg, Line, Sides.All);
-            f.hover.background = f.onHover.background = BoxTex(Bg, Dim, Sides.All);
-            f.focused.background = f.onFocused.background = f.active.background = f.onActive.background = BoxTex(Bg, Acc, Sides.All);
+            f.normal.background = f.onNormal.background = RoundTex(Inset, Inset, _rs);
+            f.hover.background = f.onHover.background = RoundTex(Inset, Line, _rs);
+            f.focused.background = f.onFocused.background = f.active.background = f.onActive.background = RoundTex(Inset, Acc, _rs);
             f.border = button.border;
             f.overflow = new RectOffset();
             f.padding = Offsets(Px(8), Px(8), Px(4), Px(4));
             f.margin = Offsets(0, Px(6), gap, gap);
             SetText(f, Text);
         }
-        k.textField.fixedHeight = pitch - 2 * gap; k.textField.alignment = TextAnchor.MiddleLeft;
-        k.box.normal.background = BoxTex(Panel, Line, Sides.All);
-        k.box.border = button.border;
+        k.textField.fixedHeight = pitch; k.textField.alignment = TextAnchor.MiddleLeft;
+        k.textField.margin = Offsets(0, Px(6), 0, 0); k.textField.overflow = Offsets(0, 0, -gap, -gap);
+        k.box.normal.background = RoundTex(Panel, Panel, _rr);
+        k.box.border = new RectOffset(_rr, _rr, _rr, _rr);
         SetText(k.box, Text);
 
         // Toggle: the menu's switch at the left (one pill switch everywhere), drawn once at its real size from the
@@ -301,9 +411,10 @@ internal sealed class MenuStyles
         k.toggle.alignment = TextAnchor.MiddleLeft;
         k.toggle.imagePosition = ImagePosition.ImageLeft;
         k.toggle.contentOffset = Vector2.zero;
-        // Exactly the pill's height, so a mod's smaller font never makes stacked toggles overlap; the text centres on it.
-        k.toggle.fixedHeight = sh;
-        k.toggle.margin = Offsets(0, Px(8), Mathf.Floor((pitch - sh) / 2), Mathf.Ceil((pitch - sh) / 2));
+        // One pitch tall, the pill inset to its middle; the text centres on it.
+        k.toggle.fixedHeight = pitch;
+        k.toggle.overflow = Offsets(0, 0, -Mathf.Floor((pitch - sh) / 2), -Mathf.Ceil((pitch - sh) / 2));
+        k.toggle.margin = Offsets(0, Px(8), 0, 0);
         SetText(k.toggle, Text);
 
         k.horizontalSlider.normal.background = Slider.normal.background;
@@ -339,13 +450,6 @@ internal sealed class MenuStyles
         k.settings.cursorColor = Text;
         return _modSkin = k;
     }
-
-    public GUIStyle TagFor(ModState s, bool off) => off ? TagDim : s switch
-    {
-        ModState.Loaded => TagOk,
-        ModState.Failed => TagBad,
-        _ => TagDim,
-    };
 
     public void Destroy()
     {
@@ -396,14 +500,82 @@ internal sealed class MenuStyles
 
     Texture2D Flat(Color c) => BoxTex(c, c, Sides.All);
 
+    GUIStyle Soft(Color fill, Color line, int r)
+    {
+        var s = new GUIStyle { border = new RectOffset(r, r, r, r), padding = new RectOffset(), margin = new RectOffset() };
+        s.normal.background = RoundTex(fill, line, r);
+        return s;
+    }
+
+    /// <summary>A 9-slice rounded box, anti-aliased: <paramref name="fill"/> inside a hairline of <paramref name="line"/> (none when the two are equal), corners of radius r.</summary>
+    Texture2D RoundTex(Color fill, Color line, int r)
+    {
+        var key = $"round{fill}{line}{r}";
+        if (_cache.TryGetValue(key, out var hit)) return hit;
+        int n = 2 * r + 1;
+        bool edge = line != fill;
+        return _cache[key] = Paint(n, n, (x, y) =>
+        {
+            float px = x + 0.5f, py = y + 0.5f;
+            float cx = Mathf.Clamp(px, r, n - r), cy = Mathf.Clamp(py, r, n - r);
+            float d = Mathf.Sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
+            float cover = Mathf.Clamp01(r - d + 0.5f), inner = edge ? Mathf.Clamp01(r - _line - d + 0.5f) : 1f;
+            var c = Color.Lerp(line, fill, inner);
+            c.a *= cover;
+            return c;
+        });
+    }
+
+    /// <summary>A status dot: a d-wide disc of <paramref name="c"/>, or a ring of it.</summary>
+    Texture2D Dot(int d, Color c, bool ring)
+    {
+        float r = d / 2f, w = Mathf.Max(1.5f, Px(1.5f));
+        return Paint(d, d, (x, y) =>
+        {
+            float dist = Mathf.Sqrt((x + 0.5f - r) * (x + 0.5f - r) + (y + 0.5f - r) * (y + 0.5f - r));
+            float a = Mathf.Clamp01(r - dist + 0.5f);
+            if (ring) a -= Mathf.Clamp01(r - w - dist + 0.5f);
+            return new Color(c.r, c.g, c.b, a);
+        });
+    }
+
+    /// <summary>The logo's symbol from the embedded copy tools/brand/logo.py writes: size, then deflated RGBA rows, top first.</summary>
+    Texture2D? Wordmark()
+    {
+        try
+        {
+            using var res = typeof(MenuStyles).Assembly.GetManifestResourceStream("Celestine.wordmark");
+            if (res == null) return null;
+            var head = new byte[4];
+            if (res.Read(head, 0, 4) != 4) return null;
+            int w = head[0] | head[1] << 8, h = head[2] | head[3] << 8;
+            var px = new byte[w * h * 4];
+            using (var z = new System.IO.Compression.DeflateStream(res, System.IO.Compression.CompressionMode.Decompress))
+                for (int n = 0, got; n < px.Length; n += got)
+                    if ((got = z.Read(px, n, px.Length - n)) == 0) return null;
+            var c = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int k = ((h - 1 - y) * w + x) * 4; // Unity's rows start at the bottom
+                c[y * w + x] = new Color32(px[k], px[k + 1], px[k + 2], px[k + 3]);
+            }
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, true) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp };
+            t.SetPixels32(c); t.Apply(true, true);
+            _textures.Add(t);
+            return t;
+        }
+        catch { return null; }
+    }
+
     /// <summary>
     /// The switch: a w x h pill of <paramref name="track"/> with a Text-coloured knob at its right end when on, left when
     /// off; anti-aliased. <paramref name="corner"/> adds a clear column at the right and row at the bottom (the mod
     /// skin's toggle stretches those behind its label).
     /// </summary>
-    Texture2D Pill(int w, int h, Color track, bool on, bool corner = false)
+    Texture2D Pill(int w, int h, Color track, bool on, bool corner = false, bool knob = true)
     {
-        float r = h / 2f, kr = r - Mathf.Max(2, Px(3)), kx = on ? w - r : r;
+        float r = h / 2f, kr = knob ? r - Mathf.Max(2, Px(2.5f)) : -1f, kx = on ? w - r : r;
         int e = corner ? 1 : 0;
         return Paint(w + e, h + e, (x, y) =>
         {
@@ -417,6 +589,78 @@ internal sealed class MenuStyles
             c.a = pill;
             return c;
         });
+    }
+
+    // A switch's textures, at one size: the off and on tracks (each with a hover tint) and the knob.
+    sealed class Art { public Texture2D Off = null!, OffHover = null!, On = null!, OnHover = null!, Knob = null!; public int KnobD; }
+    Art _art = null!, _artHead = null!;
+    Art SwitchArt(int sw, int sh)
+    {
+        int d = 2 * (int)(sh / 2f - Mathf.Max(2, Px(2.5f) * sh / Mathf.Max(10, (int)Px(14))));
+        float kr = d / 2f;
+        return new Art
+        {
+            Off = Pill(sw, sh, Line, false, knob: false), OffHover = Pill(sw, sh, Dim, false, knob: false),
+            On = Pill(sw, sh, AccFill, true, knob: false), OnHover = Pill(sw, sh, Acc, true, knob: false), KnobD = d,
+            Knob = Paint(d, d, (x, y) => { var c = Text; float dx = x + 0.5f - kr, dy = y + 0.5f - kr; c.a = Mathf.Clamp01(kr - Mathf.Sqrt(dx * dx + dy * dy) + 0.5f); return c; }),
+        };
+    }
+    // Per switch (by position): how far on its knob is, 0-1, and the frame it was last drawn.
+    readonly Dictionary<int, (float T, int Frame)> _slide = new();
+
+    /// <summary>The on/off switch, laid out in the <see cref="Switch"/> style: a click flips it, and its knob and colour slide over 0.12 s.</summary>
+    public bool DrawSwitch(bool on, bool heading = false)
+    {
+        var r = GUILayoutUtility.GetRect(GUIContent.none, heading ? SwitchHead : Switch);
+        var now = GUI.Toggle(r, on, GUIContent.none, GUIStyle.none);
+        if (Event.current.type == EventType.Repaint) Slide(r, now, heading ? _artHead : _art);
+        return now;
+    }
+
+    /// <summary>
+    /// A mod's own toggle in the mod skin's style (KeyboardChatterBlocker's Enable Key Limiter): its label where the
+    /// style puts it, and the sliding switch where the style's pill would be, at the rect's top left.
+    /// </summary>
+    public bool DrawModToggle(bool on, GUIContent content, GUIStyle style, GUILayoutOption[]? options)
+    {
+        var r = GUILayoutUtility.GetRect(content, style, options);
+        var now = GUI.Toggle(r, on, content, _bare.GetValue(style, Bare));
+        if (Event.current.type == EventType.Repaint) Slide(new Rect(r.x, r.y + Mathf.Floor((r.height - Switch.fixedHeight) / 2), Switch.fixedWidth, Switch.fixedHeight), now, _art);
+        return now;
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GUIStyle, GUIStyle> _bare = new();
+    static GUIStyle Bare(GUIStyle from)
+    {
+        var s = new GUIStyle(from);
+        foreach (var st in new[] { s.normal, s.hover, s.active, s.focused, s.onNormal, s.onHover, s.onActive, s.onFocused }) st.background = null;
+        return s;
+    }
+
+    /// <summary>A page or mod opened: its switches start where they are, not slide from the last page's at the same spots.</summary>
+    public void SnapSwitches() => _slide.Clear();
+
+    void Slide(Rect r, bool now, Art art)
+    {
+        // Keyed by where the switch is: a control id shifts when a control appears before it (the Reload button a
+        // mod turned off gets). One not drawn last frame starts where it is.
+        int key = Mathf.RoundToInt(r.x) * 65536 + Mathf.RoundToInt(r.y);
+        float target = now ? 1f : 0f; int frame = Time.frameCount;
+        float t = _slide.TryGetValue(key, out var a) && frame - a.Frame <= 1 ? Mathf.MoveTowards(a.T, target, Time.unscaledDeltaTime / 0.12f) : target;
+        _slide[key] = (t, frame);
+        bool hover = r.Contains(Event.current.mousePosition) && GUI.enabled;
+        Cursors.Hover(r, CursorKind.Hand);
+        float e = t * t * (3f - 2f * t); // smoothstep
+        GUI.DrawTexture(r, hover ? art.OffHover : art.Off);
+        if (e > 0f)
+        {
+            var was = GUI.color;
+            GUI.color = new Color(was.r, was.g, was.b, was.a * e);
+            GUI.DrawTexture(r, hover ? art.OnHover : art.On);
+            GUI.color = was;
+        }
+        float pad = (r.height - art.KnobD) / 2f, x = Mathf.Lerp(r.x + pad, r.xMax - pad - art.KnobD, e);
+        GUI.DrawTexture(new Rect(x, r.y + pad, art.KnobD, art.KnobD), art.Knob);
     }
 
     /// <summary>A slider track: an h-tall, 1-wide texture with a <paramref name="bar"/>-pixel line across its middle.</summary>

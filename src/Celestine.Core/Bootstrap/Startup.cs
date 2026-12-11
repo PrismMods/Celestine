@@ -111,6 +111,7 @@ internal static class Startup
     // From the first scnSplash.Start. One store serves the mods and the menu.
     internal static void LoadMods()
     {
+        OwnMenuKeys.TrackLoads(); // before any mod loads, so Quartz.Bootstrap is seen loading Quartz
         IReadOnlyList<ModCandidate> mods = Array.Empty<ModCandidate>();
         IReadOnlyList<Planned> plan = Array.Empty<Planned>();
         var loaded = new LoadResult(Array.Empty<LoadedMod>(), Array.Empty<IForeignMod>());

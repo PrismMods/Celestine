@@ -12,6 +12,15 @@ public class PageHooksTests
 {
     static int _changed;
     static bool CountChanged() { _changed++; return false; } // GUI.changed is native: count instead
+    [TestCase(1.00933123f, 0.5f, 2f, 1.01f)]
+    [TestCase(127.6f, 0f, 255f, 128f)]
+    [TestCase(0.123456f, 0f, 1f, 0.01f * 12)]
+    [TestCase(1234f, 0f, 10000f, 1200f)]
+    [TestCase(2.004f, 0.5f, 2f, 2f)]
+    [TestCase(0.3f, 0.5f, 0.5f, 0.3f)]
+    public void Snap_RoundsToAHundredthOfTheRange(float v, float min, float max, float want)
+        => Assert.That(PageHooks.Snap(v, min, max), Is.EqualTo(want).Within(1e-5f));
+
     [Test]
     public void SkippedControls_ReturnPlannedValues_AndAreRecorded()
     {

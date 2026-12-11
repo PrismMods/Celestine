@@ -1,0 +1,248 @@
+BeginHorizontal			0	0	0	0
+Label	크기		1	0	0	0
+Space		4	1	0	0	0
+Slider		1	1	4	0	2
+TextField		1	1	4	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle	▶	0	1	0	0	0
+Button	폰트		1	0	0	0
+Label	기본		1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle	▶	0	1	0	0	0
+Space		15	1	0	0	0
+Label	전체 색 설정		1	15	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle	◢	1	1	0	0	0
+Toggle	상태창	1	1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Space		24	1	0	0	0
+BeginVertical			1	24	0	0
+Toggle	진행도 표시	1	2	24	0	0
+BeginHorizontal			2	24	0	0
+Toggle	▶	0	3	24	0	0
+Button	진행도 색		3	24	0	0
+Button	색상 초기화		3	24	0	0
+EndHorizontal			2	24	0	0
+BeginHorizontal			2	24	0	0
+Label	진행도 소숫점 단위		3	24	0	0
+Space		4	3	24	0	0
+Slider		2	3	28	0	4
+TextField		2	3	28	0	0
+EndHorizontal			2	24	0	0
+Toggle	정확도 표시	0	2	24	0	0
+Toggle	절대 정확도 표시	0	2	24	0	0
+Toggle	절대 점수 표시	0	2	24	0	0
+Toggle	노래 시간 표시	0	2	24	0	0
+Toggle	맵 시간 표시	0	2	24	0	0
+Toggle	노래가 없을 때 맵 시간으로 변경	1	2	24	0	0
+BeginHorizontal			2	24	0	0
+Label	시간 텍스트 언어		3	24	0	0
+Space		4	3	24	0	0
+Button	한국어		3	28	0	0
+Button	<b>English</b>		3	28	0	0
+EndHorizontal			2	24	0	0
+Toggle	체크포인트 표시	0	2	24	0	0
+Toggle	최고 기록 표시	0	2	24	0	0
+Toggle	입력 타이밍 표시	0	2	24	0	0
+Toggle	진행도바 표시	1	2	24	0	0
+BeginHorizontal			2	24	0	0
+Toggle	▶	0	3	24	0	0
+Button	진행도바 색		3	24	0	0
+Button	색상 초기화		3	24	0	0
+EndHorizontal			2	24	0	0
+BeginHorizontal			2	24	0	0
+Toggle	▶	0	3	24	0	0
+Button	진행도바 배경 색		3	24	0	0
+Button	색상 초기화		3	24	0	0
+EndHorizontal			2	24	0	0
+BeginHorizontal			2	24	0	0
+Toggle	▶	0	3	24	0	0
+Button	진행도바 윤곽 색		3	24	0	0
+Button	색상 초기화		3	24	0	0
+EndHorizontal			2	24	0	0
+EndVertical			1	24	0	0
+EndHorizontal			0	0	0	0
+Space		12	0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle	◢	1	1	0	0	0
+Toggle	BPM	1	1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Space		24	1	0	0	0
+BeginVertical			1	24	0	0
+BeginHorizontal			2	24	0	0
+Label	색 최대 BPM값		3	24	0	0
+Space		4	3	24	0	0
+TextField		8000	3	28	0	0
+EndHorizontal			2	24	0	0
+BeginHorizontal			2	24	0	0
+Toggle	▶	0	3	24	0	0
+Button	BPM 색		3	24	0	0
+Button	색상 초기화		3	24	0	0
+EndHorizontal			2	24	0	0
+BeginHorizontal			2	24	0	0
+Label	BPM 소숫점 단위		3	24	0	0
+Space		4	3	24	0	0
+Slider		2	3	28	0	4
+TextField		2	3	28	0	0
+EndHorizontal			2	24	0	0
+EndVertical			1	24	0	0
+EndHorizontal			0	0	0	0
+Space		12	0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle	◢	1	1	0	0	0
+Toggle	콤보	1	1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Space		24	1	0	0	0
+BeginVertical			1	24	0	0
+Toggle	자동 플레이 타일 콤보 추가	1	2	24	0	0
+BeginHorizontal			2	24	0	0
+Label	콤보 판정 범위		3	24	0	0
+Space		4	3	24	0	0
+Button	하얀 판정		3	28	0	0
+Button	<b>초록 판정</b>		3	28	0	0
+Button	노란 판정		3	28	0	0
+EndHorizontal			2	24	0	0
+BeginHorizontal			2	24	0	0
+Label	색 최대 콤보값		3	24	0	0
+Space		4	3	24	0	0
+TextField		1000	3	28	0	0
+EndHorizontal			2	24	0	0
+BeginHorizontal			2	24	0	0
+Toggle	▶	0	3	24	0	0
+Button	콤보 색		3	24	0	0
+Button	색상 초기화		3	24	0	0
+EndHorizontal			2	24	0	0
+EndVertical			1	24	0	0
+EndHorizontal			0	0	0	0
+Space		12	0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle	◢	1	1	0	0	0
+Toggle	판정	1	1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Space		24	1	0	0	0
+BeginVertical			1	24	0	0
+Toggle	위치 입력 계기판 위로 설정	0	2	24	0	0
+EndVertical			1	24	0	0
+EndHorizontal			0	0	0	0
+Space		12	0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle		1	1	0	0	0
+Toggle	판정 타이밍 범위	1	1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Space		24	1	0	0	0
+BeginVertical			1	24	0	0
+EndVertical			1	24	0	0
+EndHorizontal			0	0	0	0
+Space		12	0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle	◢	1	1	0	0	0
+Toggle	시도 횟수	1	1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Space		24	1	0	0	0
+BeginVertical			1	24	0	0
+Toggle	시도 횟수 표시	1	2	24	0	0
+Toggle	맵 전체 시도 횟수 표시	1	2	24	0	0
+EndVertical			1	24	0	0
+EndHorizontal			0	0	0	0
+Space		12	0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle	◢	1	1	0	0	0
+Toggle	에셋 변경	1	1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Space		24	1	0	0	0
+BeginVertical			1	24	0	0
+Toggle	토끼 모양 변경	1	2	24	0	0
+Toggle	공 색상 변경	1	2	24	0	0
+Toggle	타일 색상 변경	1	2	24	0	0
+EndVertical			1	24	0	0
+EndHorizontal			0	0	0	0
+Space		12	0	0	0	0
+BeginHorizontal			0	0	0	0
+Toggle	▶	0	1	0	0	0
+Toggle	키뷰어	1	1	0	0	0
+EndHorizontal			0	0	0	0
+BeginHorizontal			0	0	0	0
+Space		24	1	0	0	0
+BeginVertical			1	24	0	0
+Toggle	키 공유	0	2	24	0	0
+BeginHorizontal			2	24	0	0
+BeginHorizontal			3	24	0	0
+Label	Y좌표		4	24	0	0
+Space		4	4	24	0	0
+Slider		200	4	28	0	940
+TextField		200	4	28	0	0
+EndHorizontal			3	24	0	0
+EndHorizontal			2	24	0	0
+BeginHorizontal			2	24	0	0
+Toggle	레인 사용	1	3	24	0	0
+Toggle	가상 레인 사용	0	3	24	0	0
+EndHorizontal			2	24	0	0
+BeginHorizontal			2	24	0	0
+Label	레인 속도		3	24	0	0
+Space		4	3	24	0	0
+Slider		100	3	28	1	800
+TextField		100	3	28	0	0
+EndHorizontal			2	24	0	0
+BeginHorizontal			2	24	0	0
+Label	레인 길이		3	24	0	0
+Space		4	3	24	0	0
+Slider		200	3	28	1	1000
+TextField		200	3	28	0	0
+EndHorizontal			2	24	0	0
+Toggle	키 제한 키 자동 설정	1	2	24	0	0
+BeginHorizontal			2	24	0	0
+Label	키뷰어 스타일		3	24	0	0
+Space		4	3	24	0	0
+Button	Key4		3	28	0	0
+Button	Key8		3	28	0	0
+Button	Key10		3	28	0	0
+Button	Key12		3	28	0	0
+Button	<b>Key16</b>		3	28	0	0
+Button	Key20		3	28	0	0
+EndHorizontal			2	24	0	0
+BeginHorizontal			2	24	0	0
+Label	키뷰어 스타일		3	24	0	0
+Space		4	3	24	0	0
+Button	None		3	28	0	0
+Button	Key2		3	28	0	0
+Button	<b>Key4</b>		3	28	0	0
+Button	Key6		3	28	0	0
+Button	Key8		3	28	0	0
+Button	Key16		3	28	0	0
+EndHorizontal			2	24	0	0
+Toggle	Total, Kps 표시	1	2	24	0	0
+BeginHorizontal			2	24	0	0
+Label	크기		3	24	0	0
+Space		4	3	24	0	0
+Slider		1	3	28	0	2
+TextField		1	3	28	0	0
+EndHorizontal			2	24	0	0
+Space		12	2	24	0	0
+BeginHorizontal			2	24	0	0
+Toggle	▶	0	3	24	0	0
+Button	키 변경		3	24	0	0
+EndHorizontal			2	24	0	0
+BeginHorizontal			2	24	0	0
+Toggle	▶	0	3	24	0	0
+Button	텍스트 변경		3	24	0	0
+EndHorizontal			2	24	0	0
+BeginHorizontal			2	24	0	0
+Toggle	▶	0	3	24	0	0
+Button	색상 변경		3	24	0	0
+EndHorizontal			2	24	0	0
+Button	키 갯수 초기화		2	24	0	0
+EndVertical			1	24	0	0
+EndHorizontal			0	0	0	0
+Space		12	0	0	0	0
+Button	크레딧		0	0	0	0
+

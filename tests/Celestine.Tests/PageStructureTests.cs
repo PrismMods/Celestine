@@ -61,6 +61,98 @@ public class PageStructureTests
     }
 
     [Test]
+    public void SideBySideColours_AreTwoRuns_WithTheirTitles()
+    {
+        // AdofaiTweaks' key viewer: the pressed and released keys' outline colours in one block, a row per channel.
+        var items = new List<PageItem>
+        {
+            I(PageControl.BeginHorizontal), I(PageControl.Label, "누른 키의 테두리 색상:", depth: 1), I(PageControl.Space, "", "8", 1),
+            I(PageControl.Label, "뗀 키의 테두리 색상:", depth: 1), I(PageControl.EndHorizontal),
+            I(PageControl.BeginHorizontal), I(PageControl.Space, "", "20", 1), I(PageControl.BeginVertical, depth: 1),
+        };
+        void Channel(string ch, float a, float b)
+        {
+            items.Add(I(PageControl.BeginHorizontal, depth: 2));
+            items.Add(I(PageControl.Label, ch + ":", depth: 3)); items.Add(new PageItem(PageControl.Slider, "", a.ToString(), 3, 0, 0, 255)); items.Add(I(PageControl.Label, a.ToString(), depth: 3));
+            items.Add(I(PageControl.Label, ch + ":", depth: 3)); items.Add(new PageItem(PageControl.Slider, "", b.ToString(), 3, 0, 0, 255)); items.Add(I(PageControl.Label, b.ToString(), depth: 3));
+            items.Add(I(PageControl.EndHorizontal, depth: 2));
+        }
+        Channel("R", 255, 0); Channel("G", 255, 0); Channel("B", 255, 0); Channel("A", 255, 255);
+        items.Add(I(PageControl.BeginHorizontal, depth: 2));
+        items.Add(I(PageControl.Label, "Hex:", depth: 3)); items.Add(I(PageControl.TextField, "", "FFFFFFFF", 3));
+        items.Add(I(PageControl.Label, "Hex:", depth: 3)); items.Add(I(PageControl.TextField, "", "000000FF", 3));
+        items.Add(I(PageControl.EndHorizontal, depth: 2));
+        items.Add(I(PageControl.EndVertical, depth: 1)); items.Add(I(PageControl.EndHorizontal));
+
+        var colors = PageStructure.Read(items).Colors;
+        Assert.That(colors.Select(c => c.Sliders), Is.EqualTo(new[] { new[] { 10, 18, 26, 34 }, new[] { 13, 21, 29, 37 } }));
+        Assert.That(colors.Select(c => c.Title), Is.EqualTo(new[] { 1, 3 }));
+        Assert.That(colors.Select(c => c.Hex), Is.EqualTo(new[] { 42, 44 }));
+        Assert.That(colors.Select(c => ModPage.Current(c, items)), Is.EqualTo(new[] { UnityEngine.Color.white, UnityEngine.Color.black }));
+        // A section after, so the page is laid out by Celestine rather than drawn as the mod draws it.
+        items.AddRange(new[] { I(PageControl.Toggle, "Keys", "1"), I(PageControl.BeginHorizontal), I(PageControl.Space, "", "20", 1), I(PageControl.BeginVertical, depth: 1),
+            I(PageControl.Label, "a", depth: 2), I(PageControl.Label, "b", depth: 2), I(PageControl.EndVertical, depth: 1), I(PageControl.EndHorizontal) });
+        var page = new ModPage();
+        page.Decide(items);
+        Assert.That(page.Marks.Where(m => m.Kind == ModPage.MarkKind.Color).Select(m => m.Ref), Is.EqualTo(new[] { 0, 1 }), "both colours drawn, not just the first");
+    }
+
+    [Test]
+    public void ToggleAloneInAGroup_IsANestedToggle()
+    {
+        // AdofaiTweaks' 이펙트 비활성화: its first toggle sits in a group of its own, the rest straight in the body.
+        var items = new List<PageItem>
+        {
+            I(PageControl.BeginHorizontal), I(PageControl.Toggle, "◢", "1", 1), I(PageControl.Toggle, "이펙트 비활성화", "1", 1),
+            I(PageControl.Label, "-", depth: 1), I(PageControl.EndHorizontal),
+            I(PageControl.BeginHorizontal), I(PageControl.Space, "", "24", 1), I(PageControl.BeginVertical, depth: 1),
+            I(PageControl.BeginHorizontal, depth: 2), I(PageControl.Toggle, "VFX 필터 끄기", "1", 3), I(PageControl.Button, "제외 필터들 (0)", depth: 3),
+            I(PageControl.EndHorizontal, depth: 2),
+            I(PageControl.Toggle, "블룸 끄기", "0", 2), I(PageControl.Toggle, "화면 흔들림 끄기", "0", 2),
+            I(PageControl.BeginHorizontal, depth: 2), I(PageControl.Label, "타일의 개수:", depth: 3), I(PageControl.Slider, "", "30", 3), I(PageControl.EndHorizontal, depth: 2),
+            I(PageControl.EndVertical, depth: 1), I(PageControl.EndHorizontal),
+        };
+        var p = PageStructure.Read(items);
+        var inside = p.Inside(p.Sections[0]);
+        Assert.That(inside.Select(x => x.Title), Is.EqualTo(new[] { "VFX 필터 끄기", "블룸 끄기", "화면 흔들림 끄기" }));
+        Assert.That(inside[0], Is.EqualTo(new Section(0, "VFX 필터 끄기", 8, 12, 12, -1, 9)), "the group, its button included, is the header");
+        Assert.That(inside[1], Is.EqualTo(new Section(1, "블룸 끄기", 12, 13, 13, -1, 12)));
+        Assert.That(inside[2], Is.EqualTo(new Section(2, "화면 흔들림 끄기", 13, 14, 14, -1, 13)), "off: the slider after it is not its settings");
+        Assert.That(inside.Select(p.HasBody), Is.All.False);
+
+        // BetterCalibration's 보정 노래 설정: 최소 보정값 on, its field in its row, then a row of its own.
+        var bc = new List<PageItem>
+        {
+            I(PageControl.BeginHorizontal), I(PageControl.Toggle, "◢", "1", 1), I(PageControl.Label, "보정 노래 설정", depth: 1), I(PageControl.EndHorizontal),
+            I(PageControl.BeginHorizontal), I(PageControl.Space, "", "24", 1), I(PageControl.BeginVertical, depth: 1),
+            I(PageControl.BeginHorizontal, depth: 2), I(PageControl.Toggle, "최소 보정값", "1", 3), I(PageControl.TextField, "", "0", 3), I(PageControl.EndHorizontal, depth: 2),
+            I(PageControl.BeginHorizontal, depth: 2), I(PageControl.Label, "보정 노래 반복횟수", depth: 3), I(PageControl.TextField, "", "0", 3), I(PageControl.EndHorizontal, depth: 2),
+            I(PageControl.EndVertical, depth: 1), I(PageControl.EndHorizontal),
+        };
+        var q = PageStructure.Read(bc);
+        var min = q.Inside(q.Sections[0]).Single();
+        Assert.That((min.Start, min.HeaderEnd, min.End), Is.EqualTo((7, 11, 11)), "its row only, so no page");
+    }
+
+    [Test]
+    public void Jrp_Status_NestedSections()
+    {
+        var items = Load("jrp-status-nested");
+        var p = PageStructure.Read(items);
+        var status = p.Find(new PagePath(2, "상태창"))!;
+        var inside = p.Inside(status);
+        Assert.That(inside.Select(x => x.Title), Is.EqualTo(new[] { "진행도 표시", "정확도 표시", "절대 정확도 표시", "절대 점수 표시",
+            "노래 시간 표시", "맵 시간 표시", "노래가 없을 때 맵 시간으로 변경", "체크포인트 표시", "최고 기록 표시", "입력 타이밍 표시", "진행도바 표시" }));
+        Assert.That(inside.Select(x => (x.Start, x.End)).Take(3), Is.EqualTo(new[] { (23, 93), (93, 94), (94, 114) }));
+        Assert.That(inside[inside.Count - 1].End, Is.EqualTo(148));
+        Assert.That(inside.Select(p.HasBody), Is.EqualTo(new[] { true, false, true, false, false, false, false, false, false, false, true }),
+            "노래 시간 표시's and 노래가 없을 때's one row of settings stays under them: no page");
+        Assert.That(p.Inside(inside[0]), Is.Empty, "a toggle's settings hold no pages: 진행도 색 unfolds in place");
+        Assert.That(p.Chain(new PagePath(2, "절대 정확도 표시", new PagePath(2, "상태창"))), Has.Count.EqualTo(2));
+        Assert.That(p.Chain(new PagePath(0, "진행도 표시", new PagePath(2, "Other"))), Is.Empty, "the parent is gone");
+    }
+
+    [Test]
     public void Jrp_ColorRun_Found()
     {
         var p = PageStructure.Read(Load("jrp-color"));
@@ -155,8 +247,8 @@ public class PageStructureTests
         var arrows = new[] { 7, 12, 17, 21, 47, 51, 59, 63, 67 };
         for (int i = 0; i < items.Count; i++)
         {
-            var want = arrows.Contains(i) ? closed
-                : i == 55 ? Hide // the empty-text arrow of a header that is not a section
+            var want = arrows.Contains(i) ? (items[i + 1].Value == "1" ? new PageDecision(PageAct.ForceBool, "1") : closed) // held open beside a switch that is on
+                : i == 55 ? new PageDecision(PageAct.ForceBool, "1") // a non-section header's empty checkbox, its switch on: held open
                 : i >= 24 && i <= 45 ? Hide
                 : Show;
             Assert.That(d[i], Is.EqualTo(want), $"item {i} {items[i].Kind} {items[i].Text}");
@@ -173,6 +265,7 @@ public class PageStructureTests
         for (int i = 0; i < items.Count; i++)
         {
             var want = i == 21 ? new PageDecision(PageAct.ForceBool, "1")
+                : i == 25 ? new PageDecision(PageAct.Hide) // the body's indent
                 : i >= 20 && i < 46 ? Show
                 : Hide;
             Assert.That(d[i], Is.EqualTo(want), $"item {i} {items[i].Kind} {items[i].Text}");
@@ -221,6 +314,23 @@ public class PageStructureTests
     }
 
     [Test]
+    public void OneSectionPage_OpensIt_AsTheTopPage()
+    {
+        // KeyLimiter: 키 제한 and its settings, nothing else.
+        var items = new List<PageItem>
+        {
+            I(PageControl.Toggle, "키 제한", "1"), I(PageControl.BeginHorizontal), I(PageControl.Space, "", "24", 1),
+            I(PageControl.BeginVertical, depth: 1), I(PageControl.Label, "사용 가능한 키:", depth: 2), I(PageControl.Label, "초과 시 액션", depth: 2),
+            I(PageControl.EndVertical, depth: 1),
+            I(PageControl.EndHorizontal), I(PageControl.Space, "", "12"),
+        };
+        var page = new ModPage();
+        page.Decide(items);
+        Assert.That(page.Path, Is.EqualTo(new PagePath(0, "키 제한")));
+        Assert.That(page.Crumbs("KeyLimiter"), Is.EqualTo(new[] { "KeyLimiter" }), "no crumb, no back button");
+    }
+
+    [Test]
     public void LoneToggle_WithIndentedBody_IsSection()
     {
         var items = new List<PageItem>
@@ -230,12 +340,55 @@ public class PageStructureTests
             I(PageControl.Space, "", "20", 1),
             I(PageControl.BeginVertical, depth: 1),
             I(PageControl.Label, "Speed", depth: 2),
+            I(PageControl.Label, "Size", depth: 2),
             I(PageControl.EndVertical, depth: 1),
             I(PageControl.EndHorizontal),
             I(PageControl.Toggle, "Plain", "0"),
         };
         var p = PageStructure.Read(items);
-        Assert.That(p.Sections, Is.EqualTo(new[] { new Section(0, "Enable X", 0, 1, 7, -1, 0) }));
-        Assert.That(p.Plan(items, null), Is.EqualTo(new[] { Show, Hide, Hide, Hide, Hide, Hide, Hide, Show }));
+        Assert.That(p.Sections, Is.EqualTo(new[] { new Section(0, "Enable X", 0, 1, 8, -1, 0) }));
+        Assert.That(p.Plan(items, null), Is.EqualTo(new[] { Show, Hide, Hide, Hide, Hide, Hide, Hide, Hide, Show }));
+
+        items.RemoveAt(5); // one row of settings: no section, the row stays under the toggle
+        Assert.That(PageStructure.Read(items).Sections, Is.Empty);
+
+        // BetterCalibration's [empty checkbox][소수점 입력 오프셋], on, with its one row: no section either.
+        var bc = new List<PageItem>
+        {
+            I(PageControl.BeginHorizontal), I(PageControl.Toggle, "", "0", 1), I(PageControl.Toggle, "소수점 입력 오프셋", "1", 1), I(PageControl.EndHorizontal),
+            I(PageControl.BeginHorizontal), I(PageControl.Space, "", "24", 1), I(PageControl.BeginVertical, depth: 1),
+            I(PageControl.BeginHorizontal, depth: 2), I(PageControl.Label, "입력 오프셋", depth: 3), I(PageControl.TextField, "", "72", 3), I(PageControl.EndHorizontal, depth: 2),
+            I(PageControl.EndVertical, depth: 1), I(PageControl.EndHorizontal),
+        };
+        Assert.That(PageStructure.Read(bc).Sections, Is.Empty);
+        var bp = PageStructure.Read(bc);
+        Assert.That(bp.Plan(bc, null)[1], Is.EqualTo(new PageDecision(PageAct.ForceBool, "1")), "JALib draws the row only while its checkbox is open");
+        Assert.That(bp.Lifted, Is.EqualTo(new[] { 5 }), "its indent goes: the row is the switch's sibling");
+
+        // JALib's 보정 팝업: held open, it draws an empty block. Nothing to open, so no chevron.
+        var popup = new List<PageItem>
+        {
+            I(PageControl.BeginHorizontal), I(PageControl.Toggle, "", "1", 1), I(PageControl.Toggle, "보정 팝업", "1", 1), I(PageControl.EndHorizontal),
+            I(PageControl.BeginHorizontal), I(PageControl.Space, "", "24", 1), I(PageControl.BeginVertical, depth: 1),
+            I(PageControl.EndVertical, depth: 1), I(PageControl.EndHorizontal),
+        };
+        Assert.That(PageStructure.Read(popup).Sections, Is.Empty);
+
+        // JRP's 키뷰어: Total, Kps 표시 holds its 크기 row, up to the gap; the 키 변경 foldouts after are the page's own.
+        var kv = Load("jrp-keyviewer");
+        var ks = PageStructure.Read(kv);
+        var inner = ks.Inside(ks.Sections.First(x => x.Title == "키뷰어"));
+        var kps = inner.First(x => x.Title.StartsWith("Total"));
+        Assert.That(ks.HasBody(kps), Is.False, "one row: under the switch, no page");
+        Assert.That(ks.HasBody(inner.First(x => x.Title.StartsWith("키 제한"))), Is.True, "two rows: a page");
+
+        // Seen off with its rows, they are the page's own, on too.
+        int t = kv.FindIndex(x => x.Text.StartsWith("키 제한"));
+        var offRec = kv.ToList(); offRec[t] = offRec[t] with { Value = "0" };
+        var loose = new HashSet<string>();
+        var os = PageStructure.Read(offRec); os.Loose = loose;
+        os.Inside(os.Sections.First(x => x.Title == "키뷰어"));
+        var on = PageStructure.Read(kv); on.Loose = loose;
+        Assert.That(on.HasBody(on.Inside(on.Sections.First(x => x.Title == "키뷰어")).First(x => x.Title.StartsWith("키 제한"))), Is.False);
     }
 }

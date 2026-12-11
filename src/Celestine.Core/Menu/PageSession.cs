@@ -33,6 +33,8 @@ internal sealed class PageSession
     public Action<int>? AfterItem { get; set; }
     /// <summary>The number of groups open in the mod's draw.</summary>
     public int Depth => _groups.Count;
+    /// <summary>The innermost open group is a horizontal one.</summary>
+    public bool InRow => _groups.Count > 0 && _groups[_groups.Count - 1].Horizontal;
     /// <summary>The mod's scroll views open now, and its outermost ones begun this pass (the hooks count both).</summary>
     public int Scrolls { get; set; }
     public int ScrollViews { get; set; }
@@ -118,9 +120,12 @@ internal sealed class PageSession
         finally { Active = true; }
     }
 
-    // An arrow's text follows its state (▶/◢, empty while an AdofaiTweaks tweak is off): any two arrow texts match.
+    // An arrow's text follows its state (▶/◢, empty while an AdofaiTweaks tweak is off): any two arrow texts match. A
+    // label's text may change from frame to frame (JRP's live previews, a value beside a slider being dragged); no
+    // decision depends on it.
     static bool SameText(PageItem planned, PageItem incoming) =>
-        planned.Text == incoming.Text || incoming.Kind == PageControl.Toggle && PageStructure.IsArrowText(planned.Text) && PageStructure.IsArrowText(incoming.Text);
+        planned.Text == incoming.Text || incoming.Kind == PageControl.Label
+        || incoming.Kind == PageControl.Toggle && PageStructure.IsArrowText(planned.Text) && PageStructure.IsArrowText(incoming.Text);
 
     public IReadOnlyList<PageItem> End()
     {

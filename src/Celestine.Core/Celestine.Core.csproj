@@ -4,6 +4,9 @@
     <Version>0.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Menu/wordmark.rgba.z" LogicalName="Celestine.wordmark" /> <!-- tools/brand/wordmark.py -->
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Celestine.Tests" />
     <InternalsVisibleTo Include="UnityModManager" />
     <InternalsVisibleTo Include="MelonLoader" />
@@ -14,6 +17,7 @@
     <Reference Include="UnityEngine.IMGUIModule" HintPath="$(GameManaged)UnityEngine.IMGUIModule.dll" Private="false" />
     <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(GameManaged)UnityEngine.InputLegacyModule.dll" Private="false" />
     <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(GameManaged)UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(GameManaged)UnityEngine.UIModule.dll" Private="false" /> <!-- Canvas: OwnMenuKeys -->
   </ItemGroup>
   <ItemGroup>
     <!-- Compile-only: the game ships Newtonsoft 13.0.0.0, so the DLL must not be copied into celestine/ (Task 7 packaging: do not ship it). -->
