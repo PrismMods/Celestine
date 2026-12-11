@@ -130,14 +130,14 @@ public class ReloadTests
 
     string DepCall(string id) => (string)Native(id).Instance.GetType().GetMethod("Call")!.Invoke(null, null)!;
 
-    ModSession Start()
+    ModSession Start(ISet<string>? off = null)
     {
         var plan = LoadOrder.Plan(Discovery.Scan(_paths, _log));
         var store = new SettingsStore(_paths.SettingsDir, _log);
         Func<IForeignHost> umm = () => _umm ??= new CelestineHost(_paths, _log);
         Func<IForeignHost> ml = () => _ml ??= new MelonHost(_paths, _log);
-        var loaded = NativeLoader.LoadAll(plan, _paths, "2.9.0", _report, _log, store, umm, ml);
-        return _session = new ModSession(plan, loaded, _report, _paths, "2.9.0", _log, store, umm, ml);
+        var loaded = NativeLoader.LoadAll(plan, _paths, "2.9.0", _report, _log, store, umm, ml, off);
+        return _session = new ModSession(plan, loaded, _report, _paths, "2.9.0", _log, store, umm, ml, off);
     }
 
     LoadedMod Native(string id) => _session.Loaded.Native.Single(m => m.Context.Id == id);
@@ -544,5 +544,216 @@ public class ReloadTests
         Assert.That(now.GetField("Reset")!.GetValue(null), Is.EqualTo(0));
         Assert.That(now.GetField("KeptSettings")!.GetValue(null), Is.Null, "its type is the old copy's: not carried");
         Assert.That(_log.Lines.Count(l => l.StartsWith("WARN") && l.Contains("KeptSettings")), Is.EqualTo(1));
+    }
+
+    // ── Switching ──
+
+    HashSet<string> OffFile() => OffList.Read(_paths.OffListPath, _log);
+    ModState ReportState(string id) => _report.Entries.Single(e => e.Mod.Id == id).State;
+    static HashSet<string> Ids(params string[] ids) => new(ids, StringComparer.OrdinalIgnoreCase);
+
+    [Test]
+    public void Switch_OffToggleable_DisablesLive_WritesList()
+    {
+        NativeMod("a", "Good");
+        var s = Start();
+        var a = Native("a");
+
+        var r = s.Switch("a", false);
+        Assert.That(r.Live, Is.True);
+        Assert.That(r.Also, Is.Empty);
+        Assert.That(a.Enabled, Is.False);
+        Assert.That(Native("a"), Is.SameAs(a), "still loaded: its own toggle, not an unload");
+        Assert.That(Target.Value(), Is.EqualTo("base"));
+        Assert.That(s.IsOn("a"), Is.False);
+        Assert.That(OffFile(), Is.EquivalentTo(new[] { "a" }));
+        Assert.That(s.NeedsRestart, Is.Empty);
+    }
+
+    [Test]
+    public void Switch_OffNoToggle_UnloadsLive()
+    {
+        NativeMod("q", "Plain");
+        var s = Start();
+
+        Assert.That(s.Preview("q", false).Live, Is.True);
+        s.Switch("q", false);
+
+        Assert.That(s.Loaded.Native, Is.Empty);
+        Assert.That(ReportState("q"), Is.EqualTo(ModState.Off));
+        Assert.That(ReportFile()["q"].State, Is.EqualTo("off"));
+        Assert.That(s.Rows.Single(r => r.Id == "q").Off, Is.True);
+        Assert.That(s.NeedsRestart, Is.Empty);
+    }
+
+    [Test]
+    public void Switch_OffThenOn_FreshCopyRuns()
+    {
+        NativeMod("q", "Plain");
+        var s = Start();
+        var old = Native("q").Instance.GetType().Assembly;
+        string Version() => (string)Native("q").Instance.GetType().Assembly.GetType("Fixtures.Mods.Lib", true)!.GetMethod("Version")!.Invoke(null, null)!;
+
+        s.Switch("q", false);
+        ChangeConstant(NativeDll("q"), "lib-v1", "lib-v2");
+        Assert.That(s.Preview("q", true).Live, Is.True);
+        s.Switch("q", true);
+
+        Assert.That(ReportState("q"), Is.EqualTo(ModState.Loaded));
+        Assert.That(Version(), Is.EqualTo("lib-v2"));
+        Assert.That(Native("q").Instance.GetType().Assembly.GetName().Name, Does.StartWith(old.GetName().Name + ".r"));
+        Assert.That(s.Rows.Single(r => r.Id == "q").Mod, Is.SameAs(Native("q")));
+
+        // Again: another fresh copy, not the first one back.
+        var first = Native("q").Instance.GetType().Assembly;
+        s.Switch("q", false);
+        ChangeConstant(NativeDll("q"), "lib-v2", "lib-v3");
+        s.Switch("q", true);
+        Assert.That(Native("q").Instance.GetType().Assembly, Is.Not.SameAs(first));
+        Assert.That(Version(), Is.EqualTo("lib-v3"));
+    }
+
+    [Test]
+    public void Switch_OffAtLaunch_OnLoadsLive()
+    {
+        NativeMod("q", "Plain");
+        var s = Start(off: Ids("q"));
+        Assert.That(ReportState("q"), Is.EqualTo(ModState.Off));
+        Assert.That(s.IsOn("Q"), Is.False);
+
+        s.Switch("q", true);
+
+        Assert.That(s.Loaded.Native.Select(m => m.Context.Id), Is.EqualTo(new[] { "q" }));
+        Assert.That(OffFile(), Is.Empty);
+        Assert.That(s.Rows.Single(r => r.Id == "q").State, Is.EqualTo(ModState.Loaded));
+        Assert.That(s.NeedsRestart, Is.Empty);
+    }
+
+    [Test]
+    public void Switch_OffLib_TurnsDependentOff()
+    {
+        NativeMod("a", "Good");
+        DependentMod("d", "a");
+        var s = Start();
+
+        var p = s.Preview("a", false);
+        Assert.That(p.Also, Is.EqualTo(new[] { "d" }));
+        Assert.That(p.Live, Is.True);
+        s.Switch("a", false);
+
+        Assert.That(OffFile(), Is.EquivalentTo(new[] { "a", "d" }));
+        Assert.That(Native("a").Enabled, Is.False);
+        Assert.That(s.Loaded.Native.Select(m => m.Context.Id), Is.EqualTo(new[] { "a" }), "d has no toggle: unloaded");
+        Assert.That(ReportState("d"), Is.EqualTo(ModState.Off));
+        Assert.That(s.NeedsRestart, Is.Empty);
+    }
+
+    [Test]
+    public void Switch_OnDependent_TurnsLibOn_BindsIt()
+    {
+        NativeMod("a", "Good");
+        DependentMod("d", "a");
+        var s = Start(off: Ids("a", "d"));
+        Assert.That(s.Preview("d", true).Also, Is.EqualTo(new[] { "a" }));
+
+        s.Switch("d", true);
+
+        Assert.That(s.Loaded.Native.Select(m => m.Context.Id), Is.EqualTo(new[] { "a", "d" }));
+        Assert.That(DepCall("d"), Is.EqualTo("lib-v1"));
+        Assert.That(Native("d").Instance.GetType().Assembly.GetReferencedAssemblies().Select(r => r.Name),
+            Does.Contain(Native("a").Instance.GetType().Assembly.GetName().Name), "d binds the copy that just started");
+        Assert.That(OffFile(), Is.Empty);
+    }
+
+    [Test]
+    public void Switch_UmmNoToggleUnmarked_NeedsRestart_FlipBackClears()
+    {
+        var dir = UmmFixture.Write(_paths.ModsDir, "u", "NoToggle.Load").Path;
+        UmmFixture.Edit(dir, reloadable: false, name: "Rl" + Guid.NewGuid().ToString("N"));
+        var s = Start();
+        Assert.That(Foreign("u").CanToggle, Is.False);
+
+        Assert.That(s.Preview("u", false).Live, Is.False);
+        Assert.That(s.Switch("u", false).Live, Is.False);
+
+        Assert.That(Foreign("u").Enabled, Is.True, "still loaded and running");
+        Assert.That(OffFile(), Is.EquivalentTo(new[] { "u" }));
+        Assert.That(s.NeedsRestart, Is.EqualTo(new[] { "u" }));
+
+        Assert.That(s.Switch("u", true).Live, Is.True);
+        Assert.That(s.NeedsRestart, Is.Empty);
+        Assert.That(OffFile(), Is.Empty);
+    }
+
+    [Test]
+    public void Switch_OffListNamesMissingMod_Ignored()
+    {
+        NativeMod("q", "Plain");
+        Directory.CreateDirectory(_paths.LoaderDir);
+        File.WriteAllText(_paths.OffListPath, "[\"gone\"]");
+        var s = Start(OffFile());
+        Assert.That(ReportState("q"), Is.EqualTo(ModState.Loaded));
+        Assert.That(_log.Lines, Has.None.StartsWith("ERROR"));
+
+        s.Switch("q", false);
+        Assert.That(OffFile(), Is.EquivalentTo(new[] { "gone", "q" }));
+        s.Switch("q", true);
+        Assert.That(OffFile(), Is.EquivalentTo(new[] { "gone" }));
+    }
+
+    [Test]
+    public void Switch_DependentAlreadyFailed_DoesNotBlock()
+    {
+        NativeMod("a", "Plain");
+        DependentMod("d", "a");
+        File.WriteAllText(Path.Combine(_paths.ModsDir, "d", "Dep.dll"), "not a dll");
+        var s = Start();
+        Assert.That(ReportState("d"), Is.EqualTo(ModState.Failed));
+
+        Assert.That(s.Preview("a", false).Live, Is.True);
+        s.Switch("a", false);
+        Assert.That(ReportState("a"), Is.EqualTo(ModState.Off));
+        Assert.That(ReportState("d"), Is.EqualTo(ModState.Failed));
+    }
+
+    // A dependent switched off for the restart still runs and calls the lib: the lib can't be unloaded under it.
+    [Test]
+    public void Switch_OffLib_DependentStillRunning_Blocks()
+    {
+        NativeMod("a", "Plain");
+        var dir = UmmFixture.Write(_paths.ModsDir, "u", "NoToggle.Load", i => i["Requirements"] = new JArray("a")).Path;
+        UmmFixture.Edit(dir, reloadable: false, name: "Rl" + Guid.NewGuid().ToString("N"));
+        var s = Start();
+        s.Switch("u", false);
+
+        Assert.That(s.Preview("a", false).Live, Is.False);
+        s.Switch("a", false);
+        Assert.That(ReportState("a"), Is.EqualTo(ModState.Loaded));
+        Assert.That(s.NeedsRestart, Is.EqualTo(new[] { "a", "u" }));
+    }
+
+    // Reloading a lib must not start a dependent that is off.
+    [Test]
+    public void Reload_Lib_LeavesOffDependentOff()
+    {
+        NativeMod("q", "Plain");
+        DependentMod("d", "q");
+        var s = Start(off: Ids("d"));
+
+        Assert.That(s.Reload("q").Mods, Is.EqualTo(new[] { ("q", ModState.Loaded, (string?)null) }));
+        Assert.That(ReportState("d"), Is.EqualTo(ModState.Off));
+    }
+
+    [Test]
+    public void Switch_LiveStartFails_ReportsFailed_DoesNotThrow()
+    {
+        NativeMod("q", "Plain");
+        var s = Start(off: Ids("q"));
+        File.WriteAllText(NativeDll("q"), "not a dll");
+
+        Assert.That(() => s.Switch("q", true), Throws.Nothing);
+        Assert.That(ReportState("q"), Is.EqualTo(ModState.Failed));
+        Assert.That(s.IsOn("q"), Is.True);
+        Assert.That(s.NeedsRestart, Is.Empty);
     }
 }

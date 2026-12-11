@@ -117,6 +117,20 @@ public static class LoadOrder
         return mods.Where(m => !m.Id.Equals(id, StringComparison.OrdinalIgnoreCase) && found.Contains(m.Id)).Select(m => m.Id).ToList();
     }
 
+    /// <summary>Every mod <paramref name="id"/> requires, directly or through another requirement; in the order of <paramref name="mods"/> (load order).</summary>
+    public static IReadOnlyList<string> Requirements(string id, IReadOnlyList<ModCandidate> mods)
+    {
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { id };
+        bool more;
+        do
+        {
+            more = false;
+            foreach (var m in mods)
+                if (found.Contains(m.Id)) foreach (var d in m.Requires) more |= found.Add(d.Id);
+        } while (more);
+        return mods.Where(m => !m.Id.Equals(id, StringComparison.OrdinalIgnoreCase) && found.Contains(m.Id)).Select(m => m.Id).ToList();
+    }
+
     /// <summary>Path s, x, ..., s following dependencies (lowest id first), or null if s is not on a cycle.</summary>
     static List<int>? FindCycle(int s, Dictionary<int, SortedSet<int>> deps, List<int> within, IReadOnlyList<ModCandidate> mods, StringComparer cmp)
     {

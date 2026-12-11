@@ -111,4 +111,12 @@ public class LoadOrderTests
         var plan = LoadOrder.Plan(new[] { M("p", version: "0.0.0", problem: "broken"), M("a", requires: ("p", ">=1.0.0")) });
         Assert.That(Reason(plan, "a"), Is.EqualTo("needs p, which was skipped"));
     }
+
+    [Test]
+    public void Requirements_Transitive_InLoadOrder()
+    {
+        var mods = new[] { M("a"), M("other"), M("b", requires: ("A", "*")), M("c", requires: ("b", "*")), M("d", requires: ("c", "*")) };
+        Assert.That(LoadOrder.Requirements("c", mods), Is.EqualTo(new[] { "a", "b" }));
+        Assert.That(LoadOrder.Requirements("a", mods), Is.Empty);
+    }
 }

@@ -164,7 +164,7 @@ internal static class Startup
         try { Log.Info($"Loaded {loaded.Native.Count + loaded.Foreign.Count} of {r.Mods.Count} mods; patching backend: {Patching.Backend}{SinceStart()}"); }
         catch (Exception e) { Fail("summary log", e); }
         ModSession? session = null;
-        try { session = new ModSession(r.Plan, loaded, r.Report, _paths, r.GameVersion, Log, r.Store, () => r.Umm.Value, () => r.Ml.Value); }
+        try { session = new ModSession(r.Plan, loaded, r.Report, _paths, r.GameVersion, Log, r.Store, () => r.Umm.Value, () => r.Ml.Value, r.Off); }
         catch (Exception e) { Fail("starting the mod session", e); }
         try { CreateMenu(session?.Rows ?? MenuModel.Build(loaded, r.Report), r.Store, r.GameVersion, session); } catch (Exception e) { Fail("creating the menu", e); }
         // What is loaded at quit, after any reloads.
