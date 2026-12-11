@@ -234,9 +234,9 @@ static class MenuOverview
             }
         }
         var parts = new List<string>();
-        void Add(int n, string what) { if (n > 0) parts.Add($"{n} {what}"); }
+        void Add(int n, string what) { if (n > 0) parts.Add(MenuText.T("{0} " + what, n)); }
         Add(loaded, "loaded"); Add(off, "off"); Add(failed, "failed"); Add(skipped, "skipped"); Add(unsupported, "unsupported");
-        return parts.Count == 0 ? "No mods" : string.Join(" · ", parts);
+        return parts.Count == 0 ? MenuText.T("No mods") : string.Join(" · ", parts);
     }
 }
 

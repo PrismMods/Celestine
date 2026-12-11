@@ -266,14 +266,14 @@ internal sealed class LoadingScreen : MonoBehaviour
         float y = Mathf.Round(H * 0.95f - s.Px(20));
         if (_p.Phase == LoadPhase.Waiting)
         {
-            var c = new GUIContent($"continuing in {Mathf.CeilToInt(Mathf.Max(0, _waitLeft))} s · any key to continue now");
+            var c = new GUIContent(MenuText.T("continuing in {0} s · any key to continue now", Mathf.CeilToInt(Mathf.Max(0, _waitLeft))));
             var w = _hint.CalcSize(c).x;
             GUI.Label(new Rect(Mathf.Round((W - w) / 2), y, w, s.Px(20)), c, _hint);
             return;
         }
         if (_p.ForceDetails || _p.Phase == LoadPhase.Done) return;
         var key = new GUIContent("Tab");
-        var word = new GUIContent(_details ? "hide" : "details");
+        var word = new GUIContent(MenuText.T(_details ? "hide" : "details"));
         float kw = _kbd.CalcSize(key).x + s.Px(12), ww = _hint.CalcSize(word).x, gap = s.Px(6), h = s.Px(20);
         float x = Mathf.Round((W - kw - gap - ww) / 2);
         GUI.DrawTexture(new Rect(x, y, kw, h), Texture2D.whiteTexture, ScaleMode.StretchToFill, false, 0, A(KbdLine), s.Hair, s.Px(4));
@@ -323,18 +323,18 @@ internal sealed class LoadingScreen : MonoBehaviour
             y += SubH(s);
         }
 
-        Section("GAME");
+        Section(MenuText.T("GAME"));
         var gameRow = new Rect(0, y, w, RowH(s));
-        Row(g.HadError ? MenuDot.Failed : MenuDot.Ok, "Startup", null,
-            $"{g.Count} steps · {g.Total.ToString("0.00", CultureInfo.InvariantCulture)} s", _rowDim);
+        Row(g.HadError ? MenuDot.Failed : MenuDot.Ok, MenuText.T("Startup"), null,
+            MenuText.T("{0} steps · {1} s", g.Count, g.Total.ToString("0.00", CultureInfo.InvariantCulture)), _rowDim);
         if (GUI.Button(gameRow, GUIContent.none, GUIStyle.none)) _gameOpen = !_gameOpen;
         if (_gameOpen)
             foreach (var st in g.Steps)
                 Sub(st.Line, st.Error ? _whyBad ??= Colored(_why, MenuStyles.Bad) : _small, $"{st.Took * 1000:0} ms");
 
         var n = _p.Planned.Count;
-        Section($"MODS · {_p.Outcomes.Count} OF {n}");
-        if (n == 0) { GUI.Label(new Rect(0, y, w, RowH(s)), "No mods", _rowDim); return; }
+        Section(MenuText.T("MODS · {0} OF {1}", _p.Outcomes.Count, n));
+        if (n == 0) { GUI.Label(new Rect(0, y, w, RowH(s)), MenuText.T("No mods"), _rowDim); return; }
         for (int i = 0; i < n; i++)
         {
             var (name, version) = _p.Planned[i];
@@ -344,8 +344,8 @@ internal sealed class LoadingScreen : MonoBehaviour
                 var (d, right) = o.State switch
                 {
                     ModState.Loaded => (MenuDot.Ok, $"{o.Seconds.ToString("0.00", CultureInfo.InvariantCulture)} s"),
-                    ModState.Failed => (MenuDot.Failed, "failed"),
-                    _ => (MenuDot.Attention, "skipped"),
+                    ModState.Failed => (MenuDot.Failed, MenuText.T("failed")),
+                    _ => (MenuDot.Attention, MenuText.T("skipped")),
                 };
                 Row(d, name, version, right, _rowDim);
                 if (o.State != ModState.Loaded && !string.IsNullOrEmpty(o.Error))

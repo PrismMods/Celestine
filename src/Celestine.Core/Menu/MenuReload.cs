@@ -18,7 +18,7 @@ static class MenuReload
     /// </summary>
     internal static ReloadState? State(ReloadAnswer answer, IReadOnlyList<string> alsoReloads)
     {
-        if (answer.Reason == null) return new ReloadState(true, null, alsoReloads.Count == 0 ? null : "Also reloads: " + string.Join(", ", alsoReloads));
+        if (answer.Reason == null) return new ReloadState(true, null, alsoReloads.Count == 0 ? null : MenuText.T("Also reloads: {0}", string.Join(", ", alsoReloads)));
         return answer.BlockedBy != null ? new ReloadState(false, answer.Reason, null) : null;
     }
 }

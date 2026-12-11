@@ -23,7 +23,7 @@ internal sealed class LoadingProgress
         _planned = planned;
         _game = game;
         Corner = $"ADOFAI {gameVersion ?? "?"} · Celestine {celestineVersion}";
-        Branch = string.IsNullOrEmpty(branch) || branchIsPublic ? null : $" · beta branch \"{branch}\"";
+        Branch = string.IsNullOrEmpty(branch) || branchIsPublic ? null : " · " + MenuText.T("beta branch \"{0}\"", branch);
     }
 
     /// <summary>"3.4.0 (r150)": the game's version and its release number, either alone if the other is unknown.</summary>
@@ -76,16 +76,16 @@ internal sealed class LoadingProgress
     {
         get
         {
-            if (Current is { } name) return $"Loading {name} · {_outcomes.Count + 1} of {N} mods";
-            if (Phase == LoadPhase.Preparing) return "Preparing menu";
-            var head = N == 0 ? "No mods" : !Problem ? $"{N} mods loaded" : $"{Loaded} of {N} mods loaded";
-            if (Skipped > 0) head += $" · {Skipped} skipped";
-            if (Failed > 0) head += $" · {Failed} failed";
+            if (Current is { } name) return MenuText.T("Loading {0} · {1} of {2} mods", name, _outcomes.Count + 1, N);
+            if (Phase == LoadPhase.Preparing) return MenuText.T("Preparing menu");
+            var head = N == 0 ? MenuText.T("No mods") : !Problem ? MenuText.T("{0} mods loaded", N) : MenuText.T("{0} of {1} mods loaded", Loaded, N);
+            if (Skipped > 0) head += " · " + MenuText.T("{0} skipped", Skipped);
+            if (Failed > 0) head += " · " + MenuText.T("{0} failed", Failed);
             return head + Target switch
             {
-                Scene.LevelSelect => " · Opening level select",
-                Scene.Calibration => " · Opening calibration",
-                _ => " · Starting ADOFAI",
+                Scene.LevelSelect => " · " + MenuText.T("Opening level select"),
+                Scene.Calibration => " · " + MenuText.T("Opening calibration"),
+                _ => " · " + MenuText.T("Starting ADOFAI"),
             };
         }
     }

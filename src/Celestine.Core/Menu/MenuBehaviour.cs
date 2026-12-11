@@ -100,11 +100,11 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (paths != null) _ownKeys = new OwnMenuKeys(Path.Combine(paths.SettingsDir, "own-menu-keys.txt"));
         if (paths != null) MenuStyles.LoadFonts(Path.Combine(paths.LoaderDir, "Fonts"), log);
         _selected = OverviewId; // the menu opens on the overview
-        _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} · ADOFAI {gameVersion ?? "unknown"}";
+        _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} · ADOFAI {gameVersion ?? MenuText.T("unknown")}";
         try { _cfg = store.LoadOrCreate<CelestineSettings>("celestine"); }
         catch (Exception e) { log.Error("menu: could not load celestine settings", e); }
         Refresh();
-        _hint = $"{MenuKeys.Name(_cfg.menuKey, _cfg.menuMods)} to toggle";
+        _hint = MenuText.T("{0} to toggle", MenuKeys.Name(_cfg.menuKey, _cfg.menuMods));
         _warmup = true;
         useGUILayout = true; // one Layout+Repaint for the warm-up, then only while open
     }
@@ -114,7 +114,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         _attention = _rows.Where(r => r.State != ModState.Loaded).ToArray();
         var loaded = _rows.Count(r => r.State == ModState.Loaded);
-        _summary = _rows.Count == 0 ? "No mods" : $"{loaded} of {_rows.Count} loaded";
+        _summary = _rows.Count == 0 ? MenuText.T("No mods") : MenuText.T("{0} of {1} loaded", loaded, _rows.Count);
         _countsOff = -1;
     }
 
@@ -385,8 +385,8 @@ public sealed class MenuBehaviour : MonoBehaviour
         var scale = MenuStyles.ScaleFor(Screen.height) * Mathf.Clamp(_cfg.menuSize, 0.75f, 2f);
         if (_s == null || _s.Scale != scale) { _s?.Destroy(); _s = new MenuStyles(scale); _rect = default; }
         var s = _s;
-        _close ??= new GUIContent("Close");
-        _fieldOn ??= new GUIContent("On"); _fieldOff ??= new GUIContent("Off");
+        _close ??= new GUIContent(MenuText.T("Close"));
+        _fieldOn ??= new GUIContent(MenuText.T("On")); _fieldOff ??= new GUIContent(MenuText.T("Off"));
 
         PlaceWindow(s);
         var area = offscreen ? new Rect(-_rect.width - 1000f, 0, _rect.width, _rect.height) : _rect;
@@ -411,7 +411,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                         float listH = 0;
                         try
                         {
-                            if (_rows.Count == 0) GUILayout.Label("Put mods in the game's Mods folder, each with a mod.json.", s.Note);
+                            if (_rows.Count == 0) GUILayout.Label(MenuText.T("Put mods in the game's Mods folder, each with a mod.json."), s.Note);
                             else
                             {
                                 GUILayout.BeginVertical(s.List);
@@ -528,8 +528,8 @@ public sealed class MenuBehaviour : MonoBehaviour
     (MenuDot Dot, string Tip) Dot(MenuRow row)
     {
         var dot = MenuModel.DotOf(row.State, row.Off, row.Error, _errors.Count(row.Id));
-        return (dot, row.Off ? "Off this session" : dot == MenuDot.Attention && _errors.Count(row.Id) > 0 ? "Its settings had an error; see celestine/Logs/latest.log"
-            : FirstLine(row.Error) ?? StateNames[(int)row.State]);
+        return (dot, row.Off ? MenuText.T("Off this session") : dot == MenuDot.Attention && _errors.Count(row.Id) > 0 ? MenuText.T("Its settings had an error; see celestine/Logs/latest.log")
+            : FirstLine(row.Error) ?? MenuText.T(StateNames[(int)row.State]));
     }
 
     /// <summary>Makes the group just drawn open <paramref name="id"/>'s pane on a click.</summary>
@@ -575,7 +575,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     // ---- the overview: versions, counts, what needs attention, shortcuts, Celestine's own setting ----
     void DrawOverview(MenuStyles s)
     {
-        GUILayout.Label("Overview", s.PaneTitle);
+        GUILayout.Label(MenuText.T("Overview"), s.PaneTitle);
         GUILayout.Label(_versions, s.Note);
         var off = 0;
         foreach (var r in _rows) if (r.Off) off++;
@@ -583,8 +583,8 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.Label(_counts, s.Note);
 
         GUILayout.Space(s.Px(22));
-        GUILayout.Label("Needs attention", s.Section);
-        if (_attention.Length == 0) GUILayout.Label("Every mod loaded.", s.Small);
+        GUILayout.Label(MenuText.T("Needs attention"), s.Section);
+        if (_attention.Length == 0) GUILayout.Label(MenuText.T("Every mod loaded."), s.Small);
         else
         {
             GUILayout.BeginVertical(s.List);
@@ -592,7 +592,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             {
                 GUILayout.BeginHorizontal(s.Row);
                 GUILayout.Label(row.Name, s.Name, GUILayout.ExpandWidth(false));
-                GUILayout.Label(FirstLine(row.Error) ?? StateNames[(int)row.State], row.State == ModState.Failed ? s.Reason : s.ReasonDim);
+                GUILayout.Label(FirstLine(row.Error) ?? MenuText.T(StateNames[(int)row.State]), row.State == ModState.Failed ? s.Reason : s.ReasonDim);
                 GUILayout.EndHorizontal();
                 Selectable(s, row.Id, false);
             }
@@ -603,28 +603,28 @@ public sealed class MenuBehaviour : MonoBehaviour
         {
             GUILayout.Space(s.Px(22));
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Open Mods folder", s.Button, GUILayout.ExpandWidth(false))) Open(_paths.ModsDir);
-            if (GUILayout.Button("Open log", s.Button, GUILayout.ExpandWidth(false))) Open(Path.Combine(_paths.LogsDir, "latest.log"));
+            if (GUILayout.Button(MenuText.T("Open Mods folder"), s.Button, GUILayout.ExpandWidth(false))) Open(_paths.ModsDir);
+            if (GUILayout.Button(MenuText.T("Open log"), s.Button, GUILayout.ExpandWidth(false))) Open(Path.Combine(_paths.LogsDir, "latest.log"));
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
         }
 
         GUILayout.Space(s.Px(30));
-        GUILayout.Label("Settings", s.PaneTitle);
+        GUILayout.Label(MenuText.T("Settings"), s.PaneTitle);
         GUILayout.BeginHorizontal();
-        GUILayout.Label("Menu key", s.Label, GUILayout.Width(s.Px(160)));
+        GUILayout.Label(MenuText.T("Menu key"), s.Label, GUILayout.Width(s.Px(160)));
         var capturing = _capturing is { } c && c.Row == OverviewId;
-        if (GUILayout.Button(capturing ? "Press keys… (Esc cancels)" : MenuKeys.Name(_cfg.menuKey, _cfg.menuMods), capturing ? s.Primary : s.Button, GUILayout.Width(s.Px(220))))
+        if (GUILayout.Button(capturing ? MenuText.T("Press keys… (Esc cancels)") : MenuKeys.Name(_cfg.menuKey, _cfg.menuMods), capturing ? s.Primary : s.Button, GUILayout.Width(s.Px(220))))
             _capturing = (OverviewId, nameof(CelestineSettings.menuKey));
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
 
-        SwitchRow(s, "Open on startup", _cfg.openOnStart, v => _cfg.openOnStart = v);
-        SwitchRow(s, "Loading screen", _cfg.loadingScreen, v => _cfg.loadingScreen = v);
+        SwitchRow(s, MenuText.T("Open on startup"), _cfg.openOnStart, v => _cfg.openOnStart = v);
+        SwitchRow(s, MenuText.T("Loading screen"), _cfg.loadingScreen, v => _cfg.loadingScreen = v);
 
         GUILayout.Space(s.Px(8));
         GUILayout.BeginHorizontal();
-        GUILayout.Label("Menu size", s.Label, GUILayout.Width(s.Px(160)));
+        GUILayout.Label(MenuText.T("Menu size"), s.Label, GUILayout.Width(s.Px(160)));
         foreach (var size in MenuSizes)
         {
             var on = Mathf.Abs(_cfg.menuSize - size) < 0.01f;
@@ -685,7 +685,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             var was = GUI.enabled;
             GUI.enabled = was && reload.Enabled;
             GUILayout.Space(s.Px(12));
-            if (GUILayout.Button("Reload", s.Button, GUILayout.ExpandWidth(false), h)) _reloadPending = row.Id;
+            if (GUILayout.Button(MenuText.T("Reload"), s.Button, GUILayout.ExpandWidth(false), h)) _reloadPending = row.Id;
             GUI.enabled = was;
         }
         GUILayout.FlexibleSpace();
@@ -706,7 +706,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (reload != null)
         {
             if ((reload.Reason ?? reload.AlsoReloads) is { } line) GUILayout.Label(line, reload.Enabled ? s.Note : s.Error);
-            GUILayout.Label(MenuReload.Note, s.Note);
+            GUILayout.Label(MenuText.T(MenuReload.Note), s.Note);
         }
         DrawDetails(s, row);
     }
@@ -731,29 +731,29 @@ public sealed class MenuBehaviour : MonoBehaviour
         {
             var err = row.Error ?? "";
             var nl = err.IndexOfAny(Newlines);
-            GUILayout.Label(err.Length == 0 ? "Not loaded." : nl < 0 ? err : err.Substring(0, nl), row.State == ModState.Failed ? s.Error : s.Note);
+            GUILayout.Label(err.Length == 0 ? MenuText.T("Not loaded.") : nl < 0 ? err : err.Substring(0, nl), row.State == ModState.Failed ? s.Error : s.Note);
             return;
         }
 
-        if (_errors.Hidden.Contains(row.Id)) { GUILayout.Label("Settings hidden after an error; see celestine/Logs/latest.log", s.Error); return; }
+        if (_errors.Hidden.Contains(row.Id)) { GUILayout.Label(MenuText.T("Settings hidden after an error; see celestine/Logs/latest.log"), s.Error); return; }
         var obj = SettingsTarget(row);
         var hasFields = obj != null && row.Fields.Count > 0;
         var own = _ownKeys?.For(row.Id);
         if (own != null)
         {
             GUILayout.BeginHorizontal();
-            GUILayout.Label($"Opens its own menu with {own}.", s.Note, GUILayout.ExpandWidth(false));
+            GUILayout.Label(MenuText.T("Opens its own menu with {0}.", own), s.Note, GUILayout.ExpandWidth(false));
             if (_ownKeys!.MenuOf(row.Id) is { } menu)
             {
                 GUILayout.Space(s.Px(10));
-                if (GUILayout.Button("Open menu", s.Button, GUILayout.ExpandWidth(false))) _openOwn = menu;
+                if (GUILayout.Button(MenuText.T("Open menu"), s.Button, GUILayout.ExpandWidth(false))) _openOwn = menu;
             }
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
         }
         if (!hasFields && !row.HasCustomSection)
         {
-            if (own == null) GUILayout.Label("No settings here. If it has its own menu, open and close that menu with its shortcut; the shortcut then shows here.", s.Note);
+            if (own == null) GUILayout.Label(MenuText.T("No settings here. If it has its own menu, open and close that menu with its shortcut; the shortcut then shows here."), s.Note);
             return;
         }
         GUILayout.Space(s.Px(14));
@@ -886,7 +886,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         {
             _cfg.menuKey = k;
             _cfg.menuMods = mods & (EventModifiers.Control | EventModifiers.Alt | EventModifiers.Shift | EventModifiers.Command);
-            _hint = $"{MenuKeys.Name(_cfg.menuKey, _cfg.menuMods)} to toggle";
+            _hint = MenuText.T("{0} to toggle", MenuKeys.Name(_cfg.menuKey, _cfg.menuMods));
             try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the menu key", e); }
             return;
         }
@@ -926,7 +926,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                     break;
                 case SettingKind.Keybind:
                     var capturing = _capturing is { } c && c.Row == row.Id && c.Field == f.Name;
-                    if (GUILayout.Button(capturing ? "Press a key… (Esc cancels)" : cur?.ToString() ?? "", capturing ? s.Primary : s.Button, GUILayout.Width(s.Px(220))))
+                    if (GUILayout.Button(capturing ? MenuText.T("Press a key… (Esc cancels)") : cur?.ToString() ?? "", capturing ? s.Primary : s.Button, GUILayout.Width(s.Px(220))))
                         _capturing = (row.Id, f.Name);
                     GUILayout.FlexibleSpace();
                     break;
