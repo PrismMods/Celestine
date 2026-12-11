@@ -174,11 +174,20 @@ internal static class Startup
     static bool LoadingScreenOn(SettingsStore store) => store.LoadOrCreate<CelestineSettings>("celestine").loadingScreen;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    static void SetLanguage(SettingsStore store)
+    {
+        var lang = MenuText.Resolve(store.LoadOrCreate<CelestineSettings>("celestine").language, MenuText.GameLanguage());
+        MenuText.Current = lang;
+        MenuStyles.UseLanguage(lang, Log);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     static void ShowLoadingScreen(LoadRun r)
     {
         var go = new GameObject(LoaderInfo.Name + " Loading");
         UnityEngine.Object.DontDestroyOnLoad(go);
         MenuStyles.LoadFonts(Path.Combine(_paths.LoaderDir, "Fonts"), Log);
+        try { SetLanguage(r.Store); } catch (Exception e) { Fail("reading the language setting", e); }
         // A screen that fails to start is taken down (its OnDestroy clears the hold and the input block); LoadMods then loads in one go.
         try { go.AddComponent<LoadingScreen>().Run(r, Log); }
         catch { UnityEngine.Object.Destroy(go); throw; }

@@ -25,6 +25,8 @@ internal sealed class CelestineSettings
     [Toggle("Log mod page records")] public bool debugPageRecord;
     // The menu's size on top of the screen's own scale; MenuSizes are the choices the overview offers.
     [Slider("Menu size", 0.75f, 2f, 0.05f)] public float menuSize = 1.25f;
+    // 0 the game's language, 1 English, 2 Korean, 3 Simplified Chinese (MenuText.Resolve).
+    [Slider("Language", 0, 3, 1)] public int language;
     // Opens the menu once the warm-up has drawn it, at the splash; off in the overview.
     [Toggle("Open on startup")] public bool openOnStart = true;
     // Covers ADOFAI's startup while mods load one per frame (LoadingScreen); off loads them in one block, as before.
@@ -100,13 +102,33 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (paths != null) _ownKeys = new OwnMenuKeys(Path.Combine(paths.SettingsDir, "own-menu-keys.txt"));
         if (paths != null) MenuStyles.LoadFonts(Path.Combine(paths.LoaderDir, "Fonts"), log);
         _selected = OverviewId; // the menu opens on the overview
-        _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} · ADOFAI {gameVersion ?? MenuText.T("unknown")}";
+        _gameVersion = gameVersion;
         try { _cfg = store.LoadOrCreate<CelestineSettings>("celestine"); }
         catch (Exception e) { log.Error("menu: could not load celestine settings", e); }
-        Refresh();
-        _hint = MenuText.T("{0} to toggle", MenuKeys.Name(_cfg.menuKey, _cfg.menuMods));
+        Relang();
         _warmup = true;
         useGUILayout = true; // one Layout+Repaint for the warm-up, then only while open
+    }
+
+    string? _gameVersion;
+    MenuLang? _lang;
+    bool _relang; // the language may have changed (opened, or picked): checked at the next Layout, so a frame's passes match
+
+    // The setting over the game's language; on a change, the text and the styles (Chinese has its own font) rebuild.
+    void Relang()
+    {
+        _relang = false;
+        var lang = MenuText.Resolve(_cfg.language, MenuText.GameLanguage());
+        if (lang == _lang) return;
+        _lang = lang;
+        MenuText.Current = lang;
+        MenuStyles.UseLanguage(lang, _log);
+        _s?.Destroy(); _s = null;
+        _close = _fieldOn = _fieldOff = _gameLang = null;
+        _reload.Clear();
+        _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} · ADOFAI {_gameVersion ?? MenuText.T("unknown")}";
+        _hint = MenuText.T("{0} to toggle", MenuKeys.Name(_cfg.menuKey, _cfg.menuMods));
+        Refresh();
     }
 
     // What the header and overview show from the rows' states; again after a reload changes them.
@@ -227,6 +249,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         _capturing = null; _drag = Drag.None;
         InputBlock.On = _visible;
         if (!_visible) { FlushDirty(); _hidePending = true; return; } // mods' pages still draw while it slides out: hidden after
+        _relang = true; // the game's language may have changed while it was closed
         if (_hidePending) _hidePending = false; // reopened mid-slide: never hidden, so not shown again
         else MenuModel.Notify(_rows, true, (row, ex) => Fail(row, "OnShowGUI", ex));
     }
@@ -382,6 +405,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     // ---- layout (FINAL's window: a bar; the mods on the left, the chosen one's pane on the right; a footer) ----
     void DrawMenu(bool offscreen)
     {
+        if (_relang && Event.current.type == EventType.Layout) Relang();
         var scale = MenuStyles.ScaleFor(Screen.height) * Mathf.Clamp(_cfg.menuSize, 0.75f, 2f);
         if (_s == null || _s.Scale != scale) { _s?.Destroy(); _s = new MenuStyles(scale); _rect = default; }
         var s = _s;
@@ -636,7 +660,27 @@ public sealed class MenuBehaviour : MonoBehaviour
         }
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
+
+        GUILayout.Space(s.Px(8));
+        GUILayout.BeginHorizontal();
+        GUILayout.Label(MenuText.T("Language"), s.Label, GUILayout.Width(s.Px(160)));
+        _gameLang ??= new GUIContent(MenuText.T("Game language"));
+        for (int i = 0; i < LanguageNames.Length; i++)
+        {
+            var on = _cfg.language == i;
+            if (GUILayout.Toggle(on, i == 0 ? _gameLang : LanguageNames[i], i == 3 ? s.ButtonCjk : s.Button, GUILayout.ExpandWidth(false)) && !on)
+            {
+                _cfg.language = i; _relang = true;
+                try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the language", e); }
+            }
+        }
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
     }
+
+    GUIContent? _gameLang;
+    // The language row's choices after "Game language", in their own languages; the Chinese is machine translated.
+    static readonly GUIContent[] LanguageNames = { GUIContent.none, new("English"), new("한국어"), new("简体中文*", "机器翻译 · Machine translated") };
 
     // A label and a switch for one of Celestine's own settings; a flip is saved at once.
     void SwitchRow(MenuStyles s, string label, bool on, Action<bool> set)

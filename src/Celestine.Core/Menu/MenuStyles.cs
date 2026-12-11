@@ -211,7 +211,34 @@ internal sealed class MenuStyles
         return st;
     }
 
-    static Font? _regular, _bold;
+    static Font? _regular, _bold, _suitRegular, _suitBold, _cjk;
+
+    /// <summary>A system Chinese font (SUIT has no Chinese characters); made once, null where the OS gives none.</summary>
+    public static Font? Cjk()
+    {
+        if (_cjk == null)
+        {
+            _cjk = Font.CreateDynamicFontFromOSFont(new[] { "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC" }, 16);
+            if (_cjk != null) _cjk.hideFlags = HideFlags.HideAndDontSave;
+        }
+        return _cjk;
+    }
+
+    /// <summary>Chinese draws the menu in <see cref="Cjk"/> (bold synthesised); English and Korean in SUIT. Styles built after this use it.</summary>
+    public static void UseLanguage(MenuLang lang, ILog log)
+    {
+        if (_suitRegular == null) return; // SUIT never loaded: the game's font throughout
+        if (lang == MenuLang.Zh)
+        {
+            if (Cjk() is { } f) { _regular = f; _bold = null; return; }
+            log.Warn("menu: no Chinese system font found; the menu keeps SUIT");
+        }
+        _regular = _suitRegular; _bold = _suitBold;
+    }
+
+    GUIStyle? _buttonCjk;
+    /// <summary>The button style in the Chinese font, for 简体中文 in the language row whatever the menu's language.</summary>
+    public GUIStyle ButtonCjk => _buttonCjk ??= new GUIStyle(Button) { font = Cjk() ?? Button.font };
 
     /// <summary>
     /// Loads the menu font, SUIT Regular and Bold, shipped in celestine/Fonts; once per run. Missing or unreadable files
@@ -226,7 +253,7 @@ internal sealed class MenuStyles
             if (!File.Exists(path)) { log.Warn($"menu: {path} is missing; the menu uses the game's font"); return null; }
             return new Font(path) { hideFlags = HideFlags.HideAndDontSave }; // a path loads the file (Internal_CreateFontFromPath)
         }
-        try { _regular = Load("SUIT-Regular.ttf"); _bold = _regular != null ? Load("SUIT-Bold.ttf") : null; }
+        try { _suitRegular = _regular = Load("SUIT-Regular.ttf"); _suitBold = _bold = _regular != null ? Load("SUIT-Bold.ttf") : null; }
         catch (Exception e) { _regular = _bold = null; log.Error("menu: could not load the SUIT font; the menu uses the game's font", e); }
     }
 
