@@ -83,6 +83,8 @@ public sealed class MelonHost : IForeignHost
     /// <summary>Every Melon that loaded can be reloaded (reload spec).</summary>
     public string? WhyNotReloadable(string id, IForeignMod? mod) => null;
 
+    public string? WhyNotStartable(ModCandidate mod) => null;
+
     /// <summary>
     /// A reload's teardown of one Melon: save, its own OnDeinitializeMelon (no OnApplicationQuit: that is the quit's,
     /// sent to every Melon), save what that changed, then drop its callbacks, coroutines and preference categories

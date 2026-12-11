@@ -74,6 +74,11 @@ public static class ReturnsFalse
     public static bool Load(UnityModManager.ModEntry entry) => false;
 }
 
+public static class NoToggle
+{
+    public static bool Load(UnityModManager.ModEntry entry) => true;
+}
+
 public static class ReturnsVoid
 {
     public static void Load(UnityModManager.ModEntry entry) => entry.Logger.Log("void entry ran");

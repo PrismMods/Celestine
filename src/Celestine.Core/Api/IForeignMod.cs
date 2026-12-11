@@ -32,6 +32,9 @@ public interface IForeignHost
     /// <param name="mod">Its loaded copy; null when it failed.</param>
     string? WhyNotReloadable(string id, IForeignMod? mod);
 
+    /// <summary>Null when <paramref name="mod"/>, not loaded now, may be loaded live (read from its DLL, not loaded), else why not.</summary>
+    string? WhyNotStartable(ModCandidate mod);
+
     /// <summary>
     /// Saves the mod, calls its shutdown hook and drops everything the host relays for it (reload spec, steps 1-3,
     /// patches aside). Never throws.

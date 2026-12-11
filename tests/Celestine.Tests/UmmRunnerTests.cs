@@ -112,4 +112,26 @@ public class UmmRunnerTests
         Runner.Tick("OnLateUpdate", e => e.OnLateUpdate, 0f);
         Assert.That(calls, Is.EqualTo(1));
     }
+
+    string? WhyNotStartable(Action<string>? edit, bool reloadable = true, bool jalib = false)
+    {
+        var mod = UmmFixture.Write(_root, "start", "Main.Load");
+        UmmFixture.Edit(mod.Path, reloadable, jalib);
+        edit?.Invoke(mod.Path);
+        return new CelestineHost(new GamePaths(_root), new ListLog()).WhyNotStartable(mod);
+    }
+
+    [Test] public void WhyNotStartable_Marked_Null() => Assert.That(WhyNotStartable(null), Is.Null);
+
+    [Test]
+    public void WhyNotStartable_Unmarked_NotMarked() =>
+        Assert.That(WhyNotStartable(null, reloadable: false), Is.EqualTo("Can't reload: UMM reloads only mods marked [EnableReloading]"));
+
+    [Test]
+    public void WhyNotStartable_ReferencesJALib_No() =>
+        Assert.That(WhyNotStartable(null, jalib: true), Is.EqualTo("Can't reload: JALib and its mods reload through JALib"));
+
+    [Test]
+    public void WhyNotStartable_Unreadable_SaysWhy() =>
+        Assert.That(WhyNotStartable(d => File.WriteAllText(Path.Combine(d, "Fixtures.UmmMod.dll"), "not a dll")), Does.StartWith("Can't start: "));
 }
