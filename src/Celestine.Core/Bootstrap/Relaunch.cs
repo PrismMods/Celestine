@@ -37,6 +37,10 @@ internal static class Relaunch
         return new RelaunchCommand("/bin/sh", new[] { "-c", Script, "sh", pid.ToString() }.Concat(words).ToList());
     }
 
+    /// <summary>The non-Steam Unix launch execs run.sh after the game is gone, so a missing one must stop the restart before the quit.</summary>
+    internal static string? CheckLauncher(string gameRoot) =>
+        System.IO.File.Exists(gameRoot + "/run.sh") ? null : "Can't restart: " + gameRoot + "/run.sh is missing";
+
     internal static bool DropFromEnv(string key) =>
         key.StartsWith("DOORSTOP_", StringComparison.Ordinal) || key == "LD_PRELOAD" || key == "DYLD_INSERT_LIBRARIES" || key == "DYLD_LIBRARY_PATH";
 
@@ -46,7 +50,7 @@ internal static class Relaunch
         try
         {
             // ProcessStartInfo.ArgumentList isn't in the net472/Mono profile the tests run on, so quote by hand.
-            var psi = new ProcessStartInfo(c.File, string.Join(" ", c.Args.Select(Quote))) { UseShellExecute = false, CreateNoWindow = true };
+            var psi = new ProcessStartInfo(c.File, CommandLine(c)) { UseShellExecute = false, CreateNoWindow = true };
             foreach (var k in psi.EnvironmentVariables.Keys.Cast<string>().Where(DropFromEnv).ToList()) psi.EnvironmentVariables.Remove(k);
             Process.Start(psi)?.Dispose();
             return null;
@@ -54,11 +58,29 @@ internal static class Relaunch
         catch (Exception e) { return e.Message; }
     }
 
+    internal static string CommandLine(RelaunchCommand c) =>
+        string.Join(" ", c.Args.Select(c.File == "powershell" ? (Func<string, string>)QuoteWindows : Quote));
+
     static string Quote(string s)
     {
         var b = new StringBuilder("\"");
         foreach (var ch in s) { if (ch == '"' || ch == '\\') b.Append('\\'); b.Append(ch); }
         return b.Append('"').ToString();
+    }
+
+    // MSVCRT rules (what powershell.exe splits by): backslashes double only before a quote or the closing quote.
+    static string QuoteWindows(string s)
+    {
+        var b = new StringBuilder("\"");
+        int slashes = 0;
+        foreach (var ch in s)
+        {
+            if (ch == '\\') { slashes++; continue; }
+            if (ch == '"') b.Append('\\', slashes * 2 + 1); else b.Append('\\', slashes);
+            slashes = 0;
+            b.Append(ch);
+        }
+        return b.Append('\\', slashes * 2).Append('"').ToString();
     }
 
     /// <summary>Starts the relaunch helper and quits the game; null on success (or when one is already under way), else why not.</summary>
@@ -73,8 +95,10 @@ internal static class Relaunch
             case RuntimePlatform.WindowsPlayer: os = RelaunchOs.Windows; break;
             default: return "Restart isn't supported on " + Application.platform;
         }
+        var steam = BySteam(Environment.GetEnvironmentVariable);
+        if (!steam && os != RelaunchOs.Windows && CheckLauncher(paths.Root) is { } missing) return missing;
         var argv = Environment.GetCommandLineArgs();
-        var err = Start(Plan(os, Process.GetCurrentProcess().Id, BySteam(Environment.GetEnvironmentVariable),
+        var err = Start(Plan(os, Process.GetCurrentProcess().Id, steam,
             paths.Root, argv.Length > 0 ? argv[0] : "", argv.Skip(1).ToList()));
         if (err != null) return err;
         _underWay = true;

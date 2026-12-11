@@ -50,6 +50,30 @@ public class RelaunchTests
     }
 
     [Test]
+    public void CommandLine_Windows_BackslashesFollowMsvcrt()
+    {
+        var c = Relaunch.Plan(RelaunchOs.Windows, 9, false, "", @"C:\Games\ADOFAI\A Dance of Fire and Ice.exe", new[] { @"C:\x\", "it's" });
+        var cmd = c.Args[4];
+        Assert.That(Relaunch.CommandLine(c), Is.EqualTo("\"-NoProfile\" \"-WindowStyle\" \"Hidden\" \"-Command\" \"" + cmd + "\""));
+        Assert.That(cmd, Does.Contain(@"-FilePath 'C:\Games\ADOFAI\A Dance of Fire and Ice.exe'"));
+        Assert.That(Relaunch.CommandLine(new RelaunchCommand("powershell", new[] { @"a\""b", @"c\" })), Is.EqualTo("\"a\\\\\\\"b\" \"c\\\\\""));
+    }
+
+    [Test]
+    public void CheckLauncher_MissingRunSh_Errors()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "cel-rl-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            Assert.That(Relaunch.CheckLauncher(dir), Does.Contain("run.sh"));
+            File.WriteAllText(Path.Combine(dir, "run.sh"), "#!/bin/sh\n");
+            Assert.That(Relaunch.CheckLauncher(dir), Is.Null);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Test]
     public void DropFromEnv_DoorstopAndPreloads()
     {
         foreach (var k in new[] { "DOORSTOP_ENABLED", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH" })
