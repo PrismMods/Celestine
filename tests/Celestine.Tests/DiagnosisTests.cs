@@ -74,6 +74,16 @@ public class DiagnosisTests
         Assert.That(_d.Pending!.Mods, Is.EqualTo(new[] { "A" }));
     }
 
+    // A game-version break never goes away by itself, and one inside the game's own setup can leave the game broken
+    // (XPerfect: two errors in scrController.Awake, then 141,000 null errors that blame no mod): tell at once.
+    [Test]
+    public void GameVersion_OneError_Notice()
+    {
+        Err("MissingFieldException: Field not found: UnityEngine.GameObject .scrHitErrorMeter.straightMeter Due to: Could not find field in class");
+        Assert.That(_d.Pending!.Mods, Is.EqualTo(new[] { "A" }));
+        Assert.That(_d.Pending.Kind, Is.EqualTo(ProblemKind.GameVersion));
+    }
+
     [Test]
     public void Notice_OncePerSession()
     {

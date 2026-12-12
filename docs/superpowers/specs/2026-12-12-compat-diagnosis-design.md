@@ -78,8 +78,9 @@ session showed the gap: a patch on `scrHitErrorMeter.UpdateLayout` read a field 
 ### Notice
 - A small card drawn by Celestine's own OnGUI, menu closed or open: "‹Mod› is causing errors · ‹kind›" with
   **Turn off · Ignore · Don't ask again**. Turn off uses `ModSession.Switch` (live or restart bar, as today).
-- Trigger: an attributed error while the mod loads/starts, or ≥ N attributed errors within a short window during play
-  (builder picks N and the window; start with 10 in 10 s).
+- Trigger: an attributed error while the mod loads/starts, or one attributed game-version or missing-part error at any
+  time (those don't pass, and one inside the game's own setup can leave the game broken), or ≥ N attributed errors
+  within a short window during play (builder picks N and the window; start with 10 in 10 s).
 - One notice per mod per session; muted mods (persisted list) never get one.
 
 ### Mod page and list

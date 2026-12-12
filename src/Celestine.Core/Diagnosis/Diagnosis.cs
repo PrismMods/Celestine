@@ -145,7 +145,8 @@ sealed class Diagnosis
             w.AddRange(en.Times);
             w.Sort();
             if (w.Count > Burst) w.RemoveRange(0, w.Count - Burst);
-            if (string.Equals(mod, en.Starting, StringComparison.OrdinalIgnoreCase)
+            // A game-version or missing-part break doesn't pass, and can leave the game broken after one error: tell at once.
+            if (p.Problem.Kind != ProblemKind.ModError || string.Equals(mod, en.Starting, StringComparison.OrdinalIgnoreCase)
                 || (w.Count == Burst && (w[w.Count - 1] - w[0]).TotalSeconds <= BurstSeconds)) fire = true;
         }
         if (!fire) return;
