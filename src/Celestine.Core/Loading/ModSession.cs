@@ -54,7 +54,7 @@ internal sealed class ModSession
         _melon = melon == null ? null : new Lazy<IForeignHost>(melon);
         foreach (var m in loaded.Native) _native.TryAdd(m.Context.Id, m);
         foreach (var f in loaded.Foreign) _foreign.TryAdd(f.Id, f);
-        _rows = MenuModel.Build(loaded, report).ToList();
+        _rows = MenuModel.Build(loaded, report, _off.Contains).ToList();
     }
 
     /// <summary>
@@ -244,7 +244,7 @@ internal sealed class ModSession
     void Refresh(ISet<string> ids)
     {
         try { _report.WriteAtomically(_paths.ReportPath); } catch (Exception e) { _log.Error("writing " + _paths.ReportPath + " failed", e); }
-        var rows = MenuModel.Build(Loaded, _report);
+        var rows = MenuModel.Build(Loaded, _report, _off.Contains);
         for (var i = 0; i < _rows.Count && i < rows.Count; i++)
             if (ids.Contains(_rows[i].Id)) _rows[i] = rows[i];
     }

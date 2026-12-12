@@ -629,6 +629,24 @@ public class ReloadTests
         Assert.That(s.NeedsRestart, Is.Empty);
     }
 
+    // Course Mod failed and AWC Submission Helper was skipped for it: neither has a copy to ask whether it is on.
+    [Test]
+    public void Switch_OffFailedAndSkipped_RowsAreOff_OnShowsTheFailureAgain()
+    {
+        NativeMod("a", "ThrowsInOnLoad");
+        NativeMod("b", "Plain", ",\"requires\":{\"a\":\"*\"}");
+        var s = Start();
+        Assert.That((ReportState("a"), ReportState("b")), Is.EqualTo((ModState.Failed, ModState.Skipped)));
+        MenuDot Dot(string id) { var r = s.Rows.Single(x => x.Id == id); return MenuModel.DotOf(r.State, r.Off, r.Error, 1); }
+        Assert.That((Dot("a"), Dot("b")), Is.EqualTo((MenuDot.Failed, MenuDot.Attention)));
+
+        s.Switch("a", false);
+        Assert.That((Dot("a"), Dot("b")), Is.EqualTo((MenuDot.Off, MenuDot.Off)));
+
+        s.Switch("a", true);
+        Assert.That((Dot("a"), Dot("b")), Is.EqualTo((MenuDot.Failed, MenuDot.Off)));
+    }
+
     [Test]
     public void Switch_OffThenOn_FreshCopyRuns()
     {

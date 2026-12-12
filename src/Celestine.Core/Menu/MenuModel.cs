@@ -20,15 +20,16 @@ public sealed class MenuRow
     public IReadOnlyList<SettingField> Fields => Foreign?.Fields ?? _fields;
     public bool HasCustomSection => Foreign?.HasGUI ?? _custom;
     readonly bool _canToggle, _custom;
+    readonly Func<string, bool>? _switchedOff;
     readonly IReadOnlyList<SettingField> _fields = Array.Empty<SettingField>();
     /// <summary>Null unless the mod loaded.</summary>
     public LoadedMod? Mod { get; }
     /// <summary>Null unless a UMM or ML mod loaded.</summary>
     public IForeignMod? Foreign { get; }
 
-    internal MenuRow(string id, string name, string version, ModState state, string? error, LoadedMod? mod, IForeignMod? foreign = null)
+    internal MenuRow(string id, string name, string version, ModState state, string? error, LoadedMod? mod, IForeignMod? foreign = null, Func<string, bool>? switchedOff = null)
     {
-        Id = id; Name = name; Version = version; State = state; Error = error; Mod = mod; Foreign = foreign;
+        Id = id; Name = name; Version = version; State = state; Error = error; Mod = mod; Foreign = foreign; _switchedOff = switchedOff;
         // UMM: the switch only with OnToggle (spec §6), the custom section is its OnGUI.
         if (foreign != null || mod == null) return;
         _canToggle = state == ModState.Loaded && mod.Instance.CanToggle;
@@ -36,8 +37,11 @@ public sealed class MenuRow
         _custom = mod.Instance.GetType().GetMethod("OnCustomGUI", Type.EmptyTypes)!.DeclaringType != typeof(Mod);
     }
 
-    /// <summary>Switched off at launch (the off list), or loaded and switched off this session.</summary>
-    internal bool Off => State == ModState.Off || (Mod != null ? !Mod.Enabled : Foreign != null && !Foreign.Enabled);
+    /// <summary>
+    /// Switched off at launch (the off list), or loaded and switched off this session (one still running until the
+    /// restart is not off yet). A failed or skipped mod has no copy to ask: the off list says, read live.
+    /// </summary>
+    internal bool Off => State == ModState.Off || (Mod != null ? !Mod.Enabled : Foreign != null ? !Foreign.Enabled : _switchedOff?.Invoke(Id) == true);
 
     internal void SetEnabled(bool on)
     {
@@ -116,7 +120,8 @@ static class MenuModel
     }
 
     /// <summary>One row per report entry, in report order; loaded ones are matched to their <see cref="LoadedMod"/> or UMM mod by id.</summary>
-    public static IReadOnlyList<MenuRow> Build(LoadResult mods, LoadReport report)
+    /// <param name="switchedOff">Whether the player has a mod (by id) off now; null without a session.</param>
+    public static IReadOnlyList<MenuRow> Build(LoadResult mods, LoadReport report, Func<string, bool>? switchedOff = null)
     {
         var byId = new Dictionary<string, LoadedMod>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in mods.Native) byId.TryAdd(m.Context.Id, m);
@@ -127,7 +132,7 @@ static class MenuModel
             var loaded = e.State == ModState.Loaded;
             byId.TryGetValue(e.Mod.Id, out var lm);
             foreign.TryGetValue(e.Mod.Id, out var fm);
-            return new MenuRow(e.Mod.Id, e.Mod.Name, e.Mod.Version, e.State, e.Error, loaded ? lm : null, loaded ? fm : null);
+            return new MenuRow(e.Mod.Id, e.Mod.Name, e.Mod.Version, e.State, e.Error, loaded ? lm : null, loaded ? fm : null, switchedOff);
         }).ToList();
     }
 
