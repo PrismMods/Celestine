@@ -98,8 +98,8 @@ public static class MenuText
         ["It only accepts official UnityModManager, so Celestine didn't start it."] =
             ("공식 UnityModManager만 허용하는 모드라 Celestine이 시작하지 않았습니다.", "它只接受官方 UnityModManager，因此 Celestine 没有启动它。"),
         ["Made for a different game version"] = ("다른 게임 버전용으로 만들어졌습니다", "是为其他游戏版本制作的"),
-        // FINAL's updates.json
-        ["Update {0} available in FINAL"] = ("FINAL에서 {0} 업데이트 가능", "可在 FINAL 中更新到 {0}"),
+        // Celestine Client's updates.json
+        ["Update {0} available in Celestine Client"] = ("Celestine Client에서 {0} 업데이트 가능", "可在 Celestine Client 中更新到 {0}"),
         ["Made for game {0}"] = ("게임 {0}용으로 만들어졌습니다", "为游戏 {0} 制作"),
         ["Switch the game to the {0} branch"] = ("게임을 {0} 브랜치로 바꾸세요", "请将游戏切换到 {0} 分支"),
         ["Wait for a mod update"] = ("모드 업데이트를 기다리세요", "请等待模组更新"),

@@ -16,7 +16,7 @@ public sealed class GamePaths
     public string StartingPath { get; }
     /// <summary>What mod pages learned that a record alone can't tell ("id\ttitle" of nested toggles seen off with their rows).</summary>
     public string PageHintsPath { get; }
-    /// <summary>FINAL's per-mod update and game-build hints; Celestine only reads it.</summary>
+    /// <summary>Celestine Client's per-mod update and game-build hints; Celestine only reads it.</summary>
     public string UpdatesPath { get; }
 
     public GamePaths(string gameRoot)
