@@ -287,7 +287,7 @@ cmd_restore() {
     if [ "$(vdf_tool get)" != "$orig" ]; then with_steam_closed vdf_tool set "$orig"; fi
     if [ -f "$state/libdoorstop.dylib.orig" ]; then cp -p "$state/libdoorstop.dylib.orig" "$game/libdoorstop.dylib"; else rm -f "$game/libdoorstop.dylib"; fi
     rm -rf "${game:?}/celestine"
-    rm -f "$game/run.sh" "$game/run_x64.sh" "$game/run_dev.sh"
+    rm -f "$game/run.sh" "$game/run_x64.sh" "$game/run_dev.sh" "$game/Play without Steam.command"
     while read -r n; do [ -n "$n" ] && rm -rf "${game:?}/Mods/$n"; done <"$state/mods"
     rm -rf "$state"
     echo "restored: launch option is ${orig:-empty} again, libdoorstop.dylib put back, Celestine and the sample mods removed"

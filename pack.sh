@@ -7,9 +7,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 
 os="${1:-}"
 case "$os" in
-    macos) loader=libdoorstop.dylib; launcher=pack/macos/run.sh ;;
-    linux) loader=libdoorstop.so; launcher=pack/linux/run.sh ;;
-    windows) loader=winhttp.dll; launcher=pack/windows/doorstop_config.ini ;;
+    macos) loader=libdoorstop.dylib; launcher=pack/macos/run.sh; offline="Play without Steam.command" ;;
+    linux) loader=libdoorstop.so; launcher=pack/linux/run.sh; offline="Play without Steam.sh" ;;
+    windows) loader=winhttp.dll; launcher=pack/windows/doorstop_config.ini; offline="" ;; # winhttp.dll loads however the game is started
     *) echo "usage: ./pack.sh macos|linux|windows" >&2; exit 2 ;;
 esac
 vendor="vendor/doorstop/$os"
@@ -45,9 +45,10 @@ mkdir "$stage/celestine/Fonts"
 cp vendor/fonts/suit/SUIT-Regular.ttf vendor/fonts/suit/SUIT-Bold.ttf "$stage/celestine/Fonts/"
 cp vendor/fonts/suit/LICENSE "$stage/celestine/Fonts/SUIT-LICENSE"
 cp "$vendor/$loader" "$launcher" "$stage/"
+if [ -n "$offline" ]; then cp pack/play-without-steam.sh "$stage/$offline"; fi
 
 find "$stage" -type f -exec chmod 644 {} +
-if [ -f "$stage/run.sh" ]; then chmod 755 "$stage/run.sh"; fi
+if [ -n "$offline" ]; then chmod 755 "$stage/run.sh" "$stage/$offline"; fi
 TZ=UTC find "$stage" -exec touch -t 202601010000 {} +
 
 mkdir -p dist
