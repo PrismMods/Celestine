@@ -19,6 +19,29 @@ public class RelaunchTests
         Assert.That(Relaunch.BySteam(k => ""), Is.False);
     }
 
+    // Facepunch.Steamworks sets both variables itself before its init can fail, so later in the run they say nothing.
+    [Test]
+    public void StartedBySteam_IsWhatDoorstopSaw_NotWhatTheGameSetLater()
+    {
+        var env = new System.Collections.Generic.Dictionary<string, string>();
+        string? Get(string k) => env.TryGetValue(k, out var v) ? v : null;
+        Relaunch.NoteStart(Get);
+        env["SteamAppId"] = env["SteamGameId"] = "977950";
+        Assert.That(Relaunch.StartedBySteam, Is.False);
+        Relaunch.NoteStart(Get);
+        Assert.That(Relaunch.StartedBySteam, Is.True);
+    }
+
+    // PrismLib finds it by these names.
+    [Test]
+    public void PublicEntry_KeepsItsNameAndShape()
+    {
+        var now = typeof(Relaunch).Assembly.GetType("Celestine.GameRestart")?.GetMethod("Now", Type.EmptyTypes);
+        Assert.That(now, Is.Not.Null);
+        Assert.That(now!.IsPublic && now.IsStatic && now.DeclaringType!.IsPublic, Is.True);
+        Assert.That(now.ReturnType, Is.EqualTo(typeof(string)));
+    }
+
     [Test]
     public void Plan_Mac_Steam()
     {
@@ -41,14 +64,16 @@ public class RelaunchTests
             Is.EqualTo(new[] { "xdg-open", Steam }));
     }
 
-    // Through arch -e: /bin/sh is SIP-protected on macOS and drops DYLD_* from what it inherits, as run.sh's own exec does.
+    // Through open: a game this process's helper started itself would ask for Input Monitoring in the helper's name.
     [Test]
-    public void Plan_Mac_NoSteam_InsertsDoorstop_SameArch()
+    public void Plan_Mac_NoSteam_OpensTheApp_SameArch()
     {
         var c = Relaunch.Plan(RelaunchOs.Mac, 7, false, "/g", Target, true, "/g/A.app/Contents/MacOS/A", new[] { "-x" });
-        Assert.That(c.Args.Skip(4).ToArray(), Is.EqualTo(new[] { "/usr/bin/arch", "-arm64", "-e", "DYLD_INSERT_LIBRARIES=/g/libdoorstop.dylib",
-            "-e", "DOORSTOP_ENABLED=1", "-e", "DOORSTOP_TARGET_ASSEMBLY=" + Target, "/g/A.app/Contents/MacOS/A", "-x" }));
-        Assert.That(Relaunch.Plan(RelaunchOs.Mac, 7, false, "/g", Target, false, "e", new string[0]).Args[5], Is.EqualTo("-x86_64"));
+        Assert.That(c.Args.Skip(4).ToArray(), Is.EqualTo(new[] { "/usr/bin/open", "-n", "--arch", "arm64", "--env", "DYLD_INSERT_LIBRARIES=/g/libdoorstop.dylib",
+            "--env", "DOORSTOP_ENABLED=1", "--env", "DOORSTOP_TARGET_ASSEMBLY=" + Target, "/g/A.app", "--args", "-x" }));
+        c = Relaunch.Plan(RelaunchOs.Mac, 7, false, "/g", Target, false, "/g/A.app/Contents/MacOS/A", new string[0]);
+        Assert.That(c.Args[7], Is.EqualTo("x86_64"));
+        Assert.That(c.Args.Last(), Is.EqualTo("/g/A.app"));
     }
 
     [Test]
@@ -57,7 +82,7 @@ public class RelaunchTests
         var c = Relaunch.Plan(RelaunchOs.Windows, 9, false, "C:\\g", "", false, "C:\\g\\a.exe", new[] { "it's" });
         Assert.That(c.File, Is.EqualTo("powershell"));
         Assert.That(c.Args.Take(4).ToArray(), Is.EqualTo(new[] { "-NoProfile", "-WindowStyle", "Hidden", "-Command" }));
-        Assert.That(c.Args[4], Does.StartWith("Wait-Process -Id 9 -Timeout 60 -ErrorAction SilentlyContinue; Start-Process "));
+        Assert.That(c.Args[4], Does.StartWith("Wait-Process -Id 9 -Timeout 60 -ErrorAction SilentlyContinue; if (Get-Process -Id 9 -ErrorAction SilentlyContinue) { exit }; Start-Process "));
         Assert.That(c.Args[4], Does.Contain("'it''s'").And.Contain("-FilePath 'C:\\g\\a.exe'"));
         Assert.That(Relaunch.Plan(RelaunchOs.Windows, 9, true, "", "", false, "", new string[0]).Args[4], Does.EndWith("Start-Process '" + Steam + "'"));
     }
@@ -88,9 +113,10 @@ public class RelaunchTests
     }
 
     [Test]
-    public void DropFromEnv_DoorstopAndPreloads()
+    public void DropFromEnv_DoorstopPreloadsAndSteam()
     {
-        foreach (var k in new[] { "DOORSTOP_ENABLED", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH" })
+        // open and Start-Process hand their environment to the game: SteamAppId from this run would make the next look started by Steam.
+        foreach (var k in new[] { "SteamAppId", "SteamGameId", "DOORSTOP_ENABLED", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH" })
             Assert.That(Relaunch.DropFromEnv(k), Is.True, k);
         foreach (var k in new[] { "PATH", "HOME" }) Assert.That(Relaunch.DropFromEnv(k), Is.False, k);
     }
@@ -105,9 +131,8 @@ public class RelaunchTests
         {
             var marker = Path.Combine(dir, "marker");
             sleeper = Process.Start("/bin/sleep", "0.5")!;
-            var os = Directory.Exists("/Applications") ? RelaunchOs.Mac : RelaunchOs.Linux;
-            Assert.That(Relaunch.Start(Relaunch.Plan(os, sleeper.Id, false, dir, Target,
-                System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64, "/usr/bin/touch", new[] { marker })), Is.Null);
+            // The Linux launch on either: macOS's opens an .app, and there is none here.
+            Assert.That(Relaunch.Start(Relaunch.Plan(RelaunchOs.Linux, sleeper.Id, false, dir, Target, false, "/usr/bin/touch", new[] { marker })), Is.Null);
             Assert.That(File.Exists(marker), Is.False);
             var until = DateTime.UtcNow.AddSeconds(3);
             while (!File.Exists(marker) && DateTime.UtcNow < until) System.Threading.Thread.Sleep(50);
