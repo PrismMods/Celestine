@@ -101,16 +101,16 @@ public sealed class CelestineHost : IForeignHost
 
     const string JALibReason = "Can't reload: JALib and its mods reload through JALib";
 
-    /// <summary>A first load needs nothing; a load after an unload needs the reload rule, read from the DLL with Cecil. The attribute is nested in the game's UMM, top-level in Celestine's.</summary>
+    /// <summary>A first load needs nothing, a JALib mod's included; a load after an unload needs the reload rule, read from the DLL with Cecil. The attribute is nested in the game's UMM, top-level in Celestine's.</summary>
     public string? WhyNotStartable(ModCandidate mod)
     {
         try
         {
             var dll = Path.Combine(mod.Path, UmmInfo.ReadEntry(mod.Path)!.AssemblyName);
             using var a = Mono.Cecil.AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(dll)));
-            if (JALib.Contains(a.Name.Name) || a.MainModule.AssemblyReferences.Any(r => JALib.Contains(r.Name))) return JALibReason;
-            // Never loaded here: its first load is the load it would have had at launch.
+            // Never loaded here: its first load is the load it would have had at launch, JALib's mods too.
             if (!_loaded.Contains(mod.Id)) return null;
+            if (JALib.Contains(a.Name.Name) || a.MainModule.AssemblyReferences.Any(r => JALib.Contains(r.Name))) return JALibReason;
             return a.MainModule.GetTypes().Any(t => t.CustomAttributes.Any(c => c.AttributeType.FullName is "UnityModManagerNet.UnityModManager/EnableReloadingAttribute" or "UnityModManagerNet.EnableReloadingAttribute"))
                 ? null : NotMarked;
         }

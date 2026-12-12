@@ -150,9 +150,12 @@ public class UmmRunnerTests
     public void WhyNotStartable_UnmarkedLoadedBefore_NotMarked() =>
         Assert.That(WhyNotStartable(null, reloadable: false, loadedBefore: true), Is.EqualTo("Can't reload: UMM reloads only mods marked [EnableReloading]"));
 
+    // As any mod off at launch: JALib starts it as it would have at launch.
+    [Test] public void WhyNotStartable_JALibNeverLoaded_Null() => Assert.That(WhyNotStartable(null, jalib: true), Is.Null);
+
     [Test]
-    public void WhyNotStartable_ReferencesJALib_No() =>
-        Assert.That(WhyNotStartable(null, jalib: true), Is.EqualTo("Can't reload: JALib and its mods reload through JALib"));
+    public void WhyNotStartable_JALibLoadedBefore_No() =>
+        Assert.That(WhyNotStartable(null, jalib: true, loadedBefore: true), Is.EqualTo("Can't reload: JALib and its mods reload through JALib"));
 
     [Test]
     public void WhyNotStartable_Unreadable_SaysWhy() =>
