@@ -204,9 +204,9 @@ internal sealed class LoadingScreen : MonoBehaviour
         GUI.Label(cr, corner, _corner);
         if (_p.Branch != null) GUI.Label(new Rect(cr.xMax, cr.y, bw, cs.y), _p.Branch, _branch);
 
-        // The column: mark, bar, line, then the details as they open.
+        // The column: logo, bar, line, then the details as they open.
         float t = _shownT;
-        float mark = s.Px(Mathf.Lerp(128, 64, t)), barW = Mathf.Min(W * 0.36f, s.Px(680)), barH = s.Px(5);
+        float mark = s.Px(Mathf.Lerp(84, 56, t)), barW = Mathf.Min(W * 0.36f, s.Px(680)), barH = s.Px(5);
         float lineH = s.Px(26), gap1 = s.Px(Mathf.Lerp(48, 28, t)), gap2 = s.Px(20), gap3 = s.Px(26);
         float detW = Mathf.Min(W * 0.52f, s.Px(620));
         float content = DetailsHeight(s), maxDet = H * 0.55f;
@@ -215,7 +215,10 @@ internal sealed class LoadingScreen : MonoBehaviour
         float y = Mathf.Round((H - total) / 2), cx = W / 2;
 
         if (s.Logo.normal.background is { } logo)
-            GUI.DrawTexture(new Rect(Mathf.Round(cx - mark / 2), y, mark, mark), logo, ScaleMode.ScaleToFit, true, 0, A(new Color(1, 1, 1, 0.95f)), 0, 0);
+            {
+            var logoW = Mathf.Round(mark * logo.width / logo.height);
+            GUI.DrawTexture(new Rect(Mathf.Round(cx - logoW / 2), y, logoW, mark), logo, ScaleMode.StretchToFill, true, 0, A(new Color(1, 1, 1, 0.95f)), 0, 0);
+        }
         y += mark + gap1;
         var bar = new Rect(Mathf.Round(cx - barW / 2), y, barW, barH);
         Fill(bar, Track, barH / 2);

@@ -2,9 +2,9 @@
 bevelled stroke ends and a four-point star over the i.
 
 Reads docs/brand/celestine-mark.svg and celestine-mark-gray.svg (run crystal.mjs first). Writes celestine-logo.svg
-(for dark backgrounds), celestine-logo-gray.svg (for light ones), and the menu header's copy of the crystal,
-src/Celestine.Core/Menu/wordmark.rgba.z (width and height as two little-endian uint16, then deflated RGBA rows, top row
-first); the header sets the name beside it itself. Needs rsvg-convert and, for the outlines, macOS's swift.
+(for dark backgrounds), celestine-logo-gray.svg (for light ones), and the copy of the first that the game's menu and
+loading screen draw, src/Celestine.Core/Menu/wordmark.rgba.z (width and height as two little-endian uint16, then deflated
+RGBA rows, top row first). Needs rsvg-convert and, for the outlines, macOS's swift.
 The font is the variable SUIT, since the "e" in vendor's SUIT-Bold.ttf has a kink that shows at this size.
 Run from the repo root: python3 tools/brand/logo.py ../Quartz/QuartzWebsite/src/public/assets/fonts/SUIT-Variable.woff2
 """
@@ -102,8 +102,8 @@ def png_rgba(data):
         rows.append(bytes(line)); prev = line
     return w, h, rows
 
-# The menu's copy: 512 pixels tall, for the loading screen's mark at the largest UI scale (64 × 3); drawn smaller with mipmaps.
-png = subprocess.run(['rsvg-convert', '-h', '512', '-'], input=open('docs/brand/celestine-mark.svg').read().encode(), capture_output=True, check=True).stdout
+# The game's copy: 256 pixels tall, for the loading screen at the largest UI scale (84 × 3); drawn smaller with mipmaps.
+png = subprocess.run(['rsvg-convert', '-h', '256', '-'], input=open('docs/brand/celestine-logo.svg').read().encode(), capture_output=True, check=True).stdout
 w, h, rows = png_rgba(png)
 open('src/Celestine.Core/Menu/wordmark.rgba.z', 'wb').write(struct.pack('<HH', w, h) + zlib.compress(b''.join(rows), 9)[2:-4])
 print(f'logo {w}x{h}')

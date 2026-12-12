@@ -54,11 +54,11 @@ internal sealed class MenuStyles
         ControlH = Px(31);
         Bar = new GUIStyle { padding = Offsets(Px(18), Px(12), Px(12), Px(6)) };
         Title = TextStyle(18, Text); Title.alignment = TextAnchor.MiddleLeft; Title.fixedHeight = ControlH;
-        // The logo's symbol (docs/brand/celestine-mark.svg), the crystal, before the title; none if it can't be read.
+        // The logo (docs/brand/celestine-logo.svg): the crystal and the name. Without one, the header writes the name.
         Logo = new GUIStyle();
         if (Wordmark() is { } wm)
         {
-            float lh = Px(24);
+            float lh = Px(28);
             Logo = new GUIStyle { fixedHeight = lh, fixedWidth = Mathf.Round(lh * wm.width / wm.height), margin = Offsets(0, 0, (ControlH - lh) / 2, (ControlH - lh) / 2) };
             Logo.normal.background = wm;
         }
@@ -574,7 +574,7 @@ internal sealed class MenuStyles
         });
     }
 
-    /// <summary>The logo's symbol from the embedded copy tools/brand/logo.py writes: size, then deflated RGBA rows, top first.</summary>
+    /// <summary>The logo from the embedded copy tools/brand/logo.py writes: size, then deflated RGBA rows, top first.</summary>
     Texture2D? Wordmark()
     {
         try

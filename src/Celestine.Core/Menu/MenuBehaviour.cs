@@ -624,10 +624,10 @@ public sealed class MenuBehaviour : MonoBehaviour
     void DrawHeader(MenuStyles s)
     {
         GUILayout.BeginHorizontal(s.Bar);
-        // The logo and name open the overview and Celestine's settings.
+        // The logo opens the overview and Celestine's settings.
         GUILayout.BeginHorizontal(GUILayout.ExpandWidth(false));
-        if (s.Logo.normal.background != null) { GUILayout.Label(GUIContent.none, s.Logo, GUILayout.ExpandWidth(false)); GUILayout.Space(s.Px(8)); }
-        GUILayout.Label("Celestine", s.Title, GUILayout.ExpandWidth(false));
+        if (s.Logo.normal.background != null) { GUILayout.Label(GUIContent.none, s.Logo, GUILayout.ExpandWidth(false)); GUILayout.Space(s.Px(4)); }
+        else GUILayout.Label("Celestine", s.Title, GUILayout.ExpandWidth(false));
         GUILayout.Label(Version, s.TitleVersion, GUILayout.ExpandWidth(false));
         GUILayout.EndHorizontal();
         LogoClick(s);
