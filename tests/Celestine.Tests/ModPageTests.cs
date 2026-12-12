@@ -63,6 +63,20 @@ public class ModPageTests
         Assert.That(page.Marks.Any(m => m.Kind == ModPage.MarkKind.Wrap), Is.False);
     }
 
+    // KeyboardChatterBlocker's page has no sections: it still gets its Language dropdown, so Celestine's marks still draw.
+    [Test]
+    public void LanguageStrip_OnAPageWithoutSections()
+    {
+        var items = PageRecord.Parse(string.Join("\n",
+            "BeginHorizontal\t\t\t0\t0\t0\t0", "Label\tLanguage\t\t1\t0\t0\t0", "Button\t한국어\t1\t1\t0\t0\t0",
+            "Button\t简体中文\t\t1\t0\t0\t0", "Button\tEnglish\t\t1\t0\t0\t0", "EndHorizontal\t\t\t0\t0\t0\t0",
+            "BeginHorizontal\t\t\t0\t0\t0\t0", "Label\t채터 임계값 (ms)\t\t1\t0\t0\t0", "TextField\t\t100\t1\t0\t0\t0", "EndHorizontal\t\t\t0\t0\t0\t0"));
+        var page = new ModPage();
+        page.Decide(items);
+        Assert.That(page.Picks.Single().Chosen, Is.EqualTo(0));
+        Assert.That(page.DrawsAsMod, Is.False);
+    }
+
     // A page that opens slides in from the side it lies on (12 px) while it fades in, easing out; 0 ms: no motion at all.
     [Test]
     public void PageMotion_SlidesAndFades_ZeroIsOff()

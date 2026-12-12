@@ -111,6 +111,7 @@ public static class MenuText
         ["{0} errors"] = ("오류 {0}회", "{0} 次错误"),
         ["1 error"] = ("오류 1회", "1 次错误"),
         ["Animation"] = ("애니메이션", "动画"),
+        ["Turned off. Turn it on to change its settings."] = ("꺼져 있습니다. 설정을 바꾸려면 켜세요.", "已关闭。打开后可更改设置。"),
         ["{0} ms"] = ("{0}ms", "{0} 毫秒"),
         ["Notify me about this mod"] = ("이 모드 알림 받기", "接收此模组的提醒"),
         // Overview counts

@@ -1214,6 +1214,9 @@ public sealed class MenuBehaviour : MonoBehaviour
 
     void DrawDetails(MenuStyles s, MenuRow row)
     {
+        // Switched off: its settings go with it, as under UMM (a mod still running until the restart, or never loaded, alike). IsOn
+        // changes only at a Layout event (RunSwitch), so a frame's passes match.
+        if (_session != null && !_session.IsOn(row.Id)) { GUILayout.Space(s.Px(14)); GUILayout.Label(MenuText.T("Turned off. Turn it on to change its settings."), s.Note); return; }
         if (row.Mod == null && row.Foreign == null)
         {
             var err = row.Error ?? "";

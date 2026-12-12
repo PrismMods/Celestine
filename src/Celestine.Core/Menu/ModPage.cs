@@ -428,6 +428,9 @@ internal sealed class ModPage
     /// the content is taller; 0 if not known).
     /// </summary>
     /// <param name="paneRight">The pane's content right edge, in the coordinates its controls are laid out in (0: not known, no wrapping).</param>
+    /// <summary>The page draws exactly as the mod draws it: Celestine broke on it, or it has no sections and nothing of Celestine's in it.</summary>
+    internal bool DrawsAsMod => _degraded || _structure!.Fallback && _measure.Count == 0 && _picks.Count == 0;
+
     public void Draw(MenuStyles s, Action drawCustom, float paneFree = 0, float paneRight = 0)
     {
         var type = Event.current.type; // controls Use() the event, so read it first
@@ -444,7 +447,7 @@ internal sealed class ModPage
         _s = s; _type = type; _cursor = 0; _row = -1;
         if (type == EventType.Repaint) _hoverNext = -1;
         if (_plan == null) session.Begin(Array.Empty<PageItem>(), Array.Empty<PageDecision>()); // nothing recorded yet: draw nothing, record all
-        else if (_degraded || _structure!.Fallback && _measure.Count == 0) session.Begin(null, null);
+        else if (DrawsAsMod) session.Begin(null, null);
         else
         {
             if (_live.Length != _plan.Length) _live = new PageDecision[_plan.Length];
