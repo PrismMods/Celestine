@@ -68,7 +68,9 @@ internal sealed class LoadingScreen : MonoBehaviour
     IEnumerable<object?> Stages(Startup.LoadRun run)
     {
         // StartCoroutine runs to the first yield inside scnSplash.Start: draw the screen before the first mod loads.
-        yield return null;
+        // Unity shows a frame only some frames after drawing it. With one frame, the first mod held the main thread
+        // before the logo and the text were on the display, and only the bar (NativeBar) was.
+        for (int i = 0; i < 4; i++) yield return null;
         // Splits the wait since "loading starts": up to here the game's own frame, from here the mods' and their layers.
         _log.Info("loading screen drawn" + Startup.SinceStart());
 
@@ -81,12 +83,14 @@ internal sealed class LoadingScreen : MonoBehaviour
         while (LoadNext())
         {
             if (frame.ElapsedMilliseconds < 50 && _t == (DetailsOpen ? 1f : 0f)) continue;
+            yield return null; // one more, so that the new count is on the display while the next mod loads
             do yield return null; while (_t != (DetailsOpen ? 1f : 0f));
             frame.Restart();
         }
 
         _p.Phase = LoadPhase.Preparing;
-        yield return null; // draw "Preparing menu" before the menu's build
+        yield return null; // show "Preparing menu" before the menu's build
+        yield return null;
         FinishOnce();
         // The menu's offscreen first draw (one long frame) happens under the screen.
         for (int i = 0; i < 600 && MenuBehaviour.Current?.WarmingUp == true; i++) yield return null;
