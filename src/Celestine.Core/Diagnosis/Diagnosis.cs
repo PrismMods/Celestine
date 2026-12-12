@@ -72,7 +72,8 @@ sealed class Diagnosis
 
     /// <summary>Two mods whose changes to one game method can't both work: both are culprits of one problem, never a notice.</summary>
     public void Conflict(string modA, string modB, string method) =>
-        Enqueue(null, "conflict\0" + modA + "\0" + modB + "\0" + method, "", null, new Problem(ProblemKind.Conflict, method), new[] { modA, modB });
+        Enqueue("conflict\0" + modA + "\0" + modB, $"{modA} and {modB} change {method}", "", null, // Mod only keys the dedupe; Text is what the player reads
+             new Problem(ProblemKind.Conflict, method), new[] { modA, modB });
 
     /// <summary>The mod owning a type, by the same lookup the stack triage uses.</summary>
     public string? ModOf(Type t) => t.FullName is { } n ? _modOfType(n) : null;
