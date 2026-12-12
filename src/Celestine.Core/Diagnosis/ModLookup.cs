@@ -11,20 +11,24 @@ sealed class ModLookup(Func<IReadOnlyList<ModCandidate>> mods)
 {
     readonly Dictionary<string, string?> _types = new(StringComparer.Ordinal);
 
-    /// <summary>The mod whose assembly (any loaded copy, reload copies included) declares the type; null for the game's and the runtime's. Cached per name.</summary>
+    /// <summary>The mod whose assembly (any loaded copy, reload copies included) declares the type; null for the game's and the runtime's. Cached per name until <see cref="Invalidate"/>.</summary>
     public string? ModOfType(string typeFullName)
     {
         if (_types.TryGetValue(typeFullName, out var cached)) return cached;
-        string? id = null;
+        var ids = new HashSet<string>();
         foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
         {
             if (ModAssemblies.OriginOf(a) == null) continue;
             Type? t;
             try { t = a.GetType(typeFullName, false); } catch { continue; } // an unresolvable reference in some other mod
-            if (t != null && (id = ModOf(a)) != null) break;
+            if (t != null && ModOf(a) is { } id) ids.Add(id);
         }
-        return _types[typeFullName] = id;
+        // Two mods declaring the same name can't be told apart: say nothing rather than blame the wrong one.
+        return _types[typeFullName] = ids.Count == 1 ? ids.Single() : null;
     }
+
+    /// <summary>Forgets what was found: call when a mod is switched on or reloaded, since a cached miss or id may no longer hold.</summary>
+    internal void Invalidate() => _types.Clear();
 
     /// <summary>Ids of the mods with a patch on <paramref name="type"/>.<paramref name="method"/>, transpiler owners first, distinct. HarmonyX and 0Harmony_UMM both asked.</summary>
     public IReadOnlyList<string> OwnersOf(string type, string method)

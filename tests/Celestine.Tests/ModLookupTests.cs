@@ -86,6 +86,29 @@ public class ModLookupTests
     }
 
     [Test]
+    public void ModOfType_SameTypeNameInTwoMods_Null()
+    {
+        AddMod("a");
+        AddMod("b");
+        Assert.That(Lookup().ModOfType("Fixtures.Mods.Good"), Is.Null, "can't say which one: say nothing");
+    }
+
+    [Test]
+    public void ModOfType_MissCachedUntilInvalidate()
+    {
+        var known = new List<ModCandidate>();
+        AddMod("a");
+        known.AddRange(_mods);
+        _mods.Clear(); // the mod is on, but wasn't planned when the first miss was cached
+        var late = new ModLookup(() => _mods);
+        Assert.That(late.ModOfType("Fixtures.Mods.Good"), Is.Null);
+        _mods.AddRange(known);
+        Assert.That(late.ModOfType("Fixtures.Mods.Good"), Is.Null, "cached");
+        late.Invalidate();
+        Assert.That(late.ModOfType("Fixtures.Mods.Good"), Is.EqualTo("a"));
+    }
+
+    [Test]
     public void ModOfType_GameType_Null()
     {
         AddMod("a");
