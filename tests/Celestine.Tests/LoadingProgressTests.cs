@@ -161,4 +161,53 @@ public class LoadingProgressTests
         Assert.That(LoadingScreen.Step(1f, false, 1 / 60f, 0.25f), Is.LessThan(1f), "closes too");
         Assert.That(LoadingScreen.Step(0f, true, 1 / 60f, 0f), Is.EqualTo(1f), "animation off: at once");
     }
+
+    static BarMotion Walk(params (double At, float From, float To, float Seconds)[] gos)
+    {
+        var m = new BarMotion();
+        foreach (var g in gos) m.Go(g.At, g.From, g.To, g.Seconds);
+        return m;
+    }
+
+    [Test]
+    public void TheBar_KeepsMovingThroughASlowMod_AndNeverPassesItsEnd()
+    {
+        var m = Walk((10, 0.2f, 0.6f, 1.5f));
+        for (var t = 10.1; t < 11.4; t += 0.1) Assert.That(m.At(t + 0.1).At, Is.GreaterThan(m.At(t).At + 0.005f), $"moving at {t:0.0}");
+        Assert.That(m.Keys, Is.Ordered);
+        Assert.That(m.Keys.Max(), Is.LessThanOrEqualTo(0.6f));
+        Assert.That(m.At(100).At, Is.EqualTo(0.6f).Within(0.002f), "late: waits at the mod's end");
+    }
+
+    [Test]
+    public void TheBar_HasNoJoltWhenAModFinishesEarly()
+    {
+        var m = Walk((0, 0f, 0.5f, 2f));
+        var (at, speed) = m.At(0.8);
+        m.Go(0.8, 0.5f, 0.7f, 0.5f);
+        Assert.That(m.At(0.8).At, Is.EqualTo(at).Within(1e-5f), "goes on from where it was");
+        Assert.That(m.At(0.8).Speed, Is.EqualTo(speed).Within(0.6f), "at about the speed it had");
+        var fastest = m.Keys.Zip(m.Keys.Skip(1), (a, b) => (b - a) / BarMotion.Step).Max();
+        Assert.That(fastest, Is.LessThan(2f), "no jump");
+        m.Go(1.0, 0.1f, 0.2f, 1f);
+        Assert.That(m.At(5).At, Is.GreaterThanOrEqualTo(m.At(1.0).At), "never goes back");
+    }
+
+    [Test]
+    public void TheBar_GivesEachModTheTimeItTookLastLaunch()
+    {
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "celestine-times-" + Guid.NewGuid().ToString("N"), "load-times.txt");
+        try
+        {
+            Assert.That(LoadTimes.Expect(path, Names), Is.All.EqualTo(0.4f), "the first launch");
+            LoadTimes.Write(path, new[] { O("A b", ModState.Loaded) with { Seconds = 3 }, O("C", ModState.Loaded) with { Seconds = 1 } });
+            var s = LoadTimes.Expect(path, new[] { "C", "A b", "new" });
+            Assert.That(s, Is.EqualTo(new[] { 1f, 3f, 2f }));
+            var p = new LoadingProgress(new[] { ("C", "1"), ("A b", "1"), ("new", "1") }, null, "0.1.0", null, true, null, s);
+            Assert.That(new[] { p.FractionAt(0), p.FractionAt(1), p.FractionAt(2), p.FractionAt(3) }, Is.EqualTo(new[] { 2 / 8f, 3 / 8f, 6 / 8f, 1f }).Within(1e-5f));
+            System.IO.File.WriteAllText(path, "junk\nNaN C\n-1 C\n");
+            Assert.That(LoadTimes.Expect(path, new[] { "C" }), Is.EqualTo(new[] { 0.4f }));
+        }
+        finally { try { System.IO.Directory.Delete(System.IO.Path.GetDirectoryName(path)!, true); } catch { } }
+    }
 }

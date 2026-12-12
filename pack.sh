@@ -39,7 +39,7 @@ cp src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll \
     "$nuget/dnlib/3.1.0/lib/net35/dnlib.dll" \
     dist/0Harmony.dll THIRD_PARTY_NOTICES.md "$vendor/DOORSTOP-LICENSE" \
     "$stage/celestine/"
-if [ "$os" = macos ]; then cp native/bin/libcelestine_jit.dylib "$stage/celestine/"; fi
+if [ "$os" = macos ]; then cp native/bin/libcelestine_{jit,bar}.dylib "$stage/celestine/"; fi
 # The menu font: SUIT (OFL-1.1), Regular and Bold, with its licence.
 mkdir "$stage/celestine/Fonts"
 cp vendor/fonts/suit/SUIT-Regular.ttf vendor/fonts/suit/SUIT-Bold.ttf "$stage/celestine/Fonts/"

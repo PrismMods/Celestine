@@ -43,8 +43,15 @@ internal sealed class LoadingScreen : MonoBehaviour
         SplashGate.Holding = true;
         InputBlock.Screen = true;
         var (branch, isPublic) = Branch();
+        IReadOnlyList<float>? times = null;
+        try { times = LoadTimes.Expect(LoadTimes.PathIn(Startup.Paths), run.Plan.Select(x => x.Mod.Id).ToList()); }
+        catch (Exception e) { Startup.Fail("reading the last load times", e); }
         _p = new LoadingProgress(run.Plan.Select(x => (x.Mod.Name, x.Mod.Version)).ToList(), LoadingProgress.GameLabel(run.GameVersion, Release()),
-            LoaderInfo.Version.ToString(3), branch, isPublic, GameStartupLog.Current);
+            LoaderInfo.Version.ToString(3), branch, isPublic, GameStartupLog.Current, times);
+        try { _native = NativeBar.Load(Startup.Paths.LoaderDir, log); }
+        catch (Exception e) { Startup.Fail("loading the native loading bar", e); }
+        _motion.Go(Now, 0f, _p.Fraction, 0.3f);
+        if (_native) NativeBar.Play(_motion);
         StartCoroutine(Sequence(run));
     }
 
@@ -103,9 +110,22 @@ internal sealed class LoadingScreen : MonoBehaviour
         for (float t = 0; t < Fade; t += Time.unscaledDeltaTime) { _alpha = 1f - t / Fade; yield return null; }
     }
 
+    readonly BarMotion _motion = new();
+    bool _native; // macOS draws the bar (NativeBar), also while a mod holds the main thread
+    static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+
+    // The bar sets off across the stretch of the mod loading next, or to the end after the last.
+    void MoveBar()
+    {
+        var n = _p.Outcomes.Count;
+        _motion.Go(Now, _p.Fraction, _p.FractionAt(n + 1), _p.Expected);
+        if (_native) NativeBar.Play(_motion);
+    }
+
     bool LoadNext()
     {
         if (_loadedAll || _each == null) return false;
+        MoveBar();
         try { if (_each.MoveNext()) { _p.Done(_each.Current); return true; } }
         catch (Exception e) { Startup.Fail("loading mods", e); }
         _loadedAll = true;
@@ -117,6 +137,7 @@ internal sealed class LoadingScreen : MonoBehaviour
     {
         if (_finished) return;
         _finished = true;
+        try { LoadTimes.Write(LoadTimes.PathIn(Startup.Paths), _p.Outcomes); } catch (Exception e) { Startup.Fail("writing the load times", e); }
         try { Startup.Finish(_run); } catch (Exception e) { Startup.Fail("finishing the load", e); }
     }
 
@@ -130,6 +151,8 @@ internal sealed class LoadingScreen : MonoBehaviour
     void OnDisable()
     {
         _s?.Destroy(); _s = null;
+        _native = false;
+        try { NativeBar.Hide(); } catch (Exception e) { Startup.Fail("hiding the native loading bar", e); }
         if (_quitting) { Up = false; InputBlock.Screen = false; return; }
         if (_p != null) while (LoadNext()) { }
         if (_run != null) FinishOnce();
@@ -142,7 +165,7 @@ internal sealed class LoadingScreen : MonoBehaviour
     // ---- drawing: direction C, minimal; details on Tab ----
     MenuStyles? _s;
     GUIStyle _lineLit = null!, _line = null!, _corner = null!, _branch = null!, _hint = null!, _kbd = null!, _sec = null!, _row = null!, _rowDim = null!, _small = null!, _why = null!;
-    float _bar, _t, _shownT; // bar fill shown; details 0..1 (eased in _shownT)
+    float _t, _shownT; // details 0..1 (eased in _shownT)
     bool _details, _gameOpen, _gameOpenSet, _tabHeld;
     Vector2 _scroll;
     static readonly Color Track = new(0x2c / 255f, 0x2c / 255f, 0x2c / 255f), Faint = new(0x6a / 255f, 0x6a / 255f, 0x6a / 255f),
@@ -161,7 +184,6 @@ internal sealed class LoadingScreen : MonoBehaviour
     {
         if (_p == null) return;
         var dt = Time.unscaledDeltaTime;
-        _bar += (_p.Fraction - _bar) * (1f - Mathf.Exp(-12f * dt));
         var open = DetailsOpen;
         _t = Step(_t, open, dt, _client.Time(Open));
         _shownT = open ? 1f - Mathf.Pow(1f - _t, 3f) : Mathf.Pow(_t, 3f); // ease-out both ways
@@ -246,11 +268,14 @@ internal sealed class LoadingScreen : MonoBehaviour
         }
         y += mark + gap1;
         var bar = new Rect(Mathf.Round(cx - barW / 2), y, barW, barH);
-        Fill(bar, Track, barH / 2);
         var tone = _p.Tone switch { BarTone.Ok => MenuStyles.Ok, BarTone.Warn => MenuStyles.Warn, BarTone.Bad => MenuStyles.Bad, _ => MenuStyles.Acc };
-        if (_bar > 0.001f)
+        if (_native && Event.current.type == EventType.Repaint)
+            _native = NativeBar.Place(new Rect(bar.x / W, bar.y / H, bar.width / W, bar.height / H), tone, _alpha);
+        var shown = _motion.At(Now).At;
+        if (!_native) Fill(bar, Track, barH / 2);
+        if (!_native && shown > 0.001f)
         {
-            var fill = new Rect(bar.x, bar.y, Mathf.Round(barW * Mathf.Clamp01(_bar)), barH);
+            var fill = new Rect(bar.x, bar.y, barW * Mathf.Clamp01(shown), barH);
             // A soft glow: wider, fainter copies of the fill under it.
             foreach (var (grow, a) in Glow)
             {
