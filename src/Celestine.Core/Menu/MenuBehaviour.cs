@@ -82,6 +82,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     (string Row, string Field)? _capturing;
     readonly HashSet<string> _dirty = new(StringComparer.OrdinalIgnoreCase);
     readonly MenuErrors _errors = new();
+    Diagnosis? _diagnosis;
     ModSession? _session; // null in tests and when the session failed to start: no Reload buttons
     readonly Dictionary<string, ReloadState?> _reload = new(); // per mod the pane drew, until the next reload
     string? _reloadPending; // the mod whose Reload was clicked; reloaded at the next Layout event
@@ -100,9 +101,10 @@ public sealed class MenuBehaviour : MonoBehaviour
     const float SidebarMin = 160, PaneMin = 320; // 1080p pixels
 
     /// <param name="session">Reloads mods in place; its <see cref="ModSession.Rows"/> is used when given.</param>
-    internal void Init(IReadOnlyList<MenuRow> rows, SettingsStore store, ILog log, GamePaths? paths = null, string? gameVersion = null, ModSession? session = null)
+    internal void Init(IReadOnlyList<MenuRow> rows, SettingsStore store, ILog log, GamePaths? paths = null, string? gameVersion = null, ModSession? session = null, Diagnosis? diagnosis = null)
     {
         Current = this;
+        _diagnosis = diagnosis;
         _session = session;
         _rows = session?.Rows ?? rows; _log = log; _store = store; _paths = paths;
         if (paths != null) _ownKeys = new OwnMenuKeys(Path.Combine(paths.SettingsDir, "own-menu-keys.txt"));
@@ -336,6 +338,7 @@ public sealed class MenuBehaviour : MonoBehaviour
 
     void Update()
     {
+        _diagnosis?.Pump();
         if (_slide > 0 || _visible)
         {
             _slide = Mathf.MoveTowards(_slide, _visible ? 1f : 0f, Time.unscaledDeltaTime / (_visible ? SlideIn : SlideOut));

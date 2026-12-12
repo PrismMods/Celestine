@@ -57,6 +57,14 @@ internal sealed class ModSession
         _rows = MenuModel.Build(loaded, report).ToList();
     }
 
+    /// <summary>Raised for each mod whose code or state a switch or reload is about to change, so what was learned about its old run (diagnosis) can go.</summary>
+    internal event Action<string>? Restarted;
+
+    void Restart(string id)
+    {
+        try { Restarted?.Invoke(id); } catch (Exception e) { _log.Error($"{id}: restart handler failed", e); }
+    }
+
     /// <summary>The menu's rows, one per report entry; a reload replaces its mods' rows in place, so a holder of this list sees them.</summary>
     public IReadOnlyList<MenuRow> Rows => _rows;
 
@@ -108,6 +116,8 @@ internal sealed class ModSession
     public SwitchPreview Switch(string id, bool on)
     {
         var (group, unload, preview) = Group(id, on);
+        foreach (var p in group) Restart(p.Mod.Id);
+        foreach (var u in unload) Restart(u);
         foreach (var p in group)
             if (on) _off.Remove(p.Mod.Id); else _off.Add(p.Mod.Id);
         try { OffList.Write(_paths.OffListPath, _off); }
@@ -216,6 +226,7 @@ internal sealed class ModSession
         foreach (var p in set)
         {
             var m = p.Mod;
+            Restart(m.Id);
             var need = failed.FirstOrDefault(f => m.Requires.Any(d => Cmp.Equals(d.Id, f.Id)));
             var (state, error) = need != null ? (ModState.Failed, $"needs {need.Name}, which failed to reload") : Start(p, renames, notLoaded, off);
             if (state != ModState.Loaded) failed.Add(m);
@@ -273,6 +284,7 @@ internal sealed class ModSession
     // Reload spec steps 1-3: save, shut down, undo what Celestine routed. Each step is isolated; none needs the mod's cooperation.
     void Teardown(ModCandidate m)
     {
+        Restart(m.Id);
         Assembly? asm = null;
         if (_native.TryGetValue(m.Id, out var lm))
         {

@@ -201,6 +201,7 @@ public partial class UnityModManager
         /// <summary>UMM's per-mod logger: "[Id] message".</summary>
         public class ModLogger
         {
+            readonly string _id;
             protected readonly string Prefix;
             protected readonly string PrefixError;
             protected readonly string PrefixCritical;
@@ -209,6 +210,7 @@ public partial class UnityModManager
 
             public ModLogger(string Id)
             {
+                _id = Id;
                 Prefix = "[" + Id + "] ";
                 PrefixError = "[" + Id + "] [Error] ";
                 PrefixCritical = "[" + Id + "] [Critical] ";
@@ -217,12 +219,12 @@ public partial class UnityModManager
             }
 
             public void Log(string str) => UnityModManager.Logger.Write(Prefix + str, 0);
-            public void Error(string str) => UnityModManager.Logger.Write(PrefixError + str, 2);
-            public void Critical(string str) => UnityModManager.Logger.Write(PrefixCritical + str, 2);
+            public void Error(string str) { UnityModManager.Logger.Write(PrefixError + str, 2); ModErrors.Report(_id, str, null); }
+            public void Critical(string str) { UnityModManager.Logger.Write(PrefixCritical + str, 2); ModErrors.Report(_id, str, null); }
             public void Warning(string str) => UnityModManager.Logger.Write(PrefixWarning + str, 1);
             public void NativeLog(string str) => UnityModManager.Logger.Write(Prefix + str, 0);
-            public void LogException(string key, Exception e) => UnityModManager.Logger.LogException(key, e, PrefixException);
-            public void LogException(Exception e) => UnityModManager.Logger.LogException(null, e, PrefixException);
+            public void LogException(string key, Exception e) { UnityModManager.Logger.LogException(key, e, PrefixException); ModErrors.Report(_id, key, e); }
+            public void LogException(Exception e) { UnityModManager.Logger.LogException(null, e, PrefixException); ModErrors.Report(_id, e.Message, e); }
         }
     }
 }

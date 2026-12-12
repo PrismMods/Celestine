@@ -131,6 +131,23 @@ public class MelonFacadeTests
     }
 
     [Test]
+    public void MelonLogger_Error_ReachesModErrors()
+    {
+        var d = new Diagnosis(new GamePaths(_root), _log, _ => null, (_, _) => Array.Empty<string>(), () => null);
+        ModErrors.Target = d;
+        try
+        {
+            var log = new MelonLogger.Instance("X");
+            log.Error("bad {0}", 1);
+            log.Error("bad two", new InvalidOperationException("boom"));
+            MelonLogger.Error("nameless"); // no mod to blame
+            d.Pump();
+            Assert.That(d.ProblemsOf("X").Select(p => p.Text), Is.EquivalentTo(new[] { "bad 1", "bad two" }));
+        }
+        finally { ModErrors.Target = null; }
+    }
+
+    [Test]
     public void Logger_PrefixesName()
     {
         Assert.That(Load(Melon()).State, Is.EqualTo(ModState.Loaded));

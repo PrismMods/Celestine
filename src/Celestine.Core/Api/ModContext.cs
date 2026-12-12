@@ -18,7 +18,7 @@ public sealed class ModContext
         _settings = settings;
         Id = id;
         Folder = folder;
-        Log = log;
+        Log = new ReportingLog(log, id);
         Harmony = new Harmony("celestine.mod." + id);
     }
 
@@ -35,4 +35,12 @@ public sealed class ModContext
 
     /// <summary>Saves the object returned by <see cref="Settings{T}"/>; does nothing if it was never loaded. False when nothing was written.</summary>
     public bool SaveSettings() => SettingsObject != null && _settings.Save(Id, SettingsObject);
+}
+
+/// <summary>A native mod's log: errors also go to diagnosis, so the mod can be named when it keeps failing.</summary>
+sealed class ReportingLog(ILog inner, string id) : ILog
+{
+    public void Info(string m) => inner.Info(m);
+    public void Warn(string m) => inner.Warn(m);
+    public void Error(string m, Exception? e = null) { inner.Error(m, e); ModErrors.Report(id, m, e); }
 }

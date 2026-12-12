@@ -192,6 +192,25 @@ public class SettingsTests
     }
 
     [Test]
+    public void NativeContextLog_Error_ReachesModErrors()
+    {
+        var dir = TempDir();
+        var inner = new ListLog();
+        var d = new Diagnosis(new GamePaths(dir), inner, _ => null, (_, _) => Array.Empty<string>(), () => null);
+        ModErrors.Target = d;
+        try
+        {
+            var ctx = new ModContext("m", dir, inner, new SettingsStore(dir, inner));
+            ctx.Log.Info("fine");
+            ctx.Log.Error("bad", new InvalidOperationException("boom"));
+            d.Pump();
+            Assert.That(d.ProblemsOf("m").Select(p => p.Text), Is.EqualTo(new[] { "bad" }));
+            Assert.That(inner.Lines, Does.Contain("INFO fine"));
+        }
+        finally { ModErrors.Target = null; if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Test]
     public void Invalid_id_chars_are_replaced_and_context_caches()
     {
         var dir = TempDir();

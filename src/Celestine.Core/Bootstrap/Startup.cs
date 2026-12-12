@@ -119,6 +119,8 @@ internal static class Startup
         internal ISet<string> Off = new HashSet<string>();
         /// <summary>The mod the game died starting last launch (now in <see cref="Off"/>), for the diagnosis.</summary>
         internal string? Crashed;
+        internal ModLookup? Lookup;
+        internal Diagnosis? Diagnosis;
         internal Lazy<IForeignHost> Umm = null!, Ml = null!;
         internal readonly List<LoadedMod> Native = new();
         internal readonly List<IForeignMod> Foreign = new();
@@ -158,12 +160,26 @@ internal static class Startup
         try { r.Plan = LoadOrder.Plan(r.Mods); } catch (Exception e) { Fail("load order", e); }
         try { r.Off = OffList.Read(_paths.OffListPath, Log); } catch (Exception e) { Fail("reading the off list", e); }
         try { r.Crashed = ApplyCrashGuard(_paths, r.Off, r.Plan.Select(p => p.Mod.Id), Log); } catch (Exception e) { Fail("crash guard", e); }
+        // Before any mod loads: its errors during OnLoad count. Mods load between Begin and Finish.
+        try { StartDiagnosis(r); } catch (Exception e) { Fail("starting the diagnosis", e); }
         try { r.GameVersion = GameVersion(); } catch (Exception e) { Fail("reading Application.version", e); }
         // One host per layer for the launch and every reload; each factory still runs at most once.
         r.Umm = new Lazy<IForeignHost>(UmmHost);
         r.Ml = new Lazy<IForeignHost>(MlHost);
         return r;
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void StartDiagnosis(LoadRun r)
+    {
+        var lookup = r.Lookup = new ModLookup(() => r.Mods);
+        var d = r.Diagnosis = new Diagnosis(_paths, Log, lookup.ModOfType, lookup.OwnersOf, () => CrashGuard.Current);
+        ModErrors.Target = d;
+        SubscribeLog(d);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void SubscribeLog(Diagnosis d) => Application.logMessageReceivedThreaded += d.OnLog;
 
     // LoadEach runs Patching.Init (again; Hook ran it first) before it calls UmmHost or MlHost, so UMM and ML mods patch on the chosen backend.
     internal static IEnumerator<ModOutcome> Each(LoadRun r) =>
@@ -180,7 +196,14 @@ internal static class Startup
         ModSession? session = null;
         try { session = new ModSession(r.Plan, loaded, r.Report, _paths, r.GameVersion, Log, r.Store, () => r.Umm.Value, () => r.Ml.Value, r.Off); }
         catch (Exception e) { Fail("starting the mod session", e); }
-        try { CreateMenu(session?.Rows ?? MenuModel.Build(loaded, r.Report), r.Store, r.GameVersion, session); } catch (Exception e) { Fail("creating the menu", e); }
+        try
+        {
+            if (session != null && r.Diagnosis is { } d)
+                session.Restarted += id => { d.Reset(id); r.Lookup?.Invalidate(); };
+            if (r.Crashed != null) r.Diagnosis?.Crashed(r.Crashed);
+        }
+        catch (Exception e) { Fail("connecting the diagnosis", e); }
+        try { CreateMenu(session?.Rows ?? MenuModel.Build(loaded, r.Report), r.Store, r.GameVersion, session, r.Diagnosis); } catch (Exception e) { Fail("creating the menu", e); }
         // What is loaded at quit, after any reloads.
         try { SubscribeQuit(() => OnQuit(session?.Loaded ?? loaded)); } catch (Exception e) { Fail("subscribing to quit", e); }
     }
@@ -243,12 +266,12 @@ internal static class Startup
     static string GameVersion() => Application.version;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    static void CreateMenu(IReadOnlyList<MenuRow> rows, SettingsStore store, string? gameVersion, ModSession? session)
+    static void CreateMenu(IReadOnlyList<MenuRow> rows, SettingsStore store, string? gameVersion, ModSession? session, Diagnosis? diagnosis)
     {
         var go = new GameObject(LoaderInfo.Name);
         UnityEngine.Object.DontDestroyOnLoad(go);
         var menu = go.AddComponent<MenuBehaviour>();
-        menu.Init(rows, store, Log, _paths, gameVersion, session);
+        menu.Init(rows, store, Log, _paths, gameVersion, session, diagnosis);
         _flushMenu = menu.FlushOnQuit;
     }
 

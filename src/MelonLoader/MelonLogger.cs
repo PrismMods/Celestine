@@ -29,7 +29,7 @@ public class MelonLogger
     static void Write(string? name, string txt, int level, Exception? ex = null)
     {
         var line = name == null ? txt : "[" + name + "] " + txt;
-        if (level == 2) Sink.Error(line, ex);
+        if (level == 2) { Sink.Error(line, ex); if (name != null) ModErrors.Report(name, txt, ex); }
         else if (level == 1) Sink.Warn(line);
         else Sink.Info(line);
     }

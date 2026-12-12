@@ -152,6 +152,24 @@ public class UmmFacadeTests
     }
 
     [Test]
+    public void ModLogger_Error_ReachesModErrors()
+    {
+        var d = new Diagnosis(new GamePaths(_root), _log, _ => null, (_, _) => Array.Empty<string>(), () => null);
+        ModErrors.Target = d;
+        try
+        {
+            var logger = new UnityModManager.ModEntry.ModLogger("Mod");
+            logger.Error("bad one");
+            logger.Critical("bad two");
+            logger.LogException("key", new InvalidOperationException("boom"));
+            logger.LogException(new InvalidOperationException("boom2"));
+            d.Pump();
+            Assert.That(d.ProblemsOf("Mod").Select(p => p.Text), Is.EquivalentTo(new[] { "bad one", "bad two", "key", "boom2" }));
+        }
+        finally { ModErrors.Target = null; }
+    }
+
+    [Test]
     public void Logger_WritesIdPrefixAndJALibsBufferedLines()
     {
         var buffer = (List<string>)typeof(UnityModManager.Logger).GetField("buffer", Any)!.GetValue(null)!;

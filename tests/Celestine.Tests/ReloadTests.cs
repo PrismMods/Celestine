@@ -571,6 +571,35 @@ public class ReloadTests
     }
 
     [Test]
+    public void Switch_RaisesRestarted_ForGroupAndUnloaded()
+    {
+        NativeMod("lib", "Plain");
+        DependentMod("d", "lib");
+        var s = Start();
+        var seen = new List<string>();
+        s.Restarted += seen.Add;
+
+        s.Switch("lib", false);
+
+        Assert.That(seen.Distinct(), Is.EquivalentTo(new[] { "lib", "d" }));
+    }
+
+    [Test]
+    public void Reload_RaisesRestarted_ForSet()
+    {
+        NativeMod("lib", "Plain");
+        DependentMod("d", "lib");
+        NativeMod("other", "Good");
+        var s = Start();
+        var seen = new List<string>();
+        s.Restarted += seen.Add;
+
+        s.Reload("lib");
+
+        Assert.That(seen.Distinct(), Is.EquivalentTo(new[] { "lib", "d" }));
+    }
+
+    [Test]
     public void Switch_OffNoToggle_UnloadsLive()
     {
         NativeMod("q", "Plain");
