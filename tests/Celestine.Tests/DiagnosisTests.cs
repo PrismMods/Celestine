@@ -45,7 +45,7 @@ public class DiagnosisTests
         Assert.That(_d.ProblemsOf("BetterCalibration").Single().Kind, Is.EqualTo(ProblemKind.Conflict));
         Assert.That(_d.ProblemsOf("OtherMod").Single().Candidates, Is.EqualTo(new[] { "BetterCalibration", "OtherMod" }));
         Assert.That(_d.Pending, Is.Null);
-        Assert.That(_d.ProblemsOf("OtherMod").Single().Text, Does.Not.Contain("\0"));
+        Assert.That(_d.ProblemsOf("OtherMod").Single().Text.IndexOf((char)0), Is.EqualTo(-1));
     }
 
     [Test]
