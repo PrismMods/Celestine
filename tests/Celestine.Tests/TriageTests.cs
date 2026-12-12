@@ -50,6 +50,19 @@ public class TriageTests
             ("UnityEngine.Object", "Instantiate", null, null) }));
     }
 
+    [Test] public void Frames_Constructor_TypeAndMethod()
+    {
+        var f = Triage.Frames("  at Mine.Thing..ctor () [0x0] in <h>:0\n  at Mine.Thing..cctor () [0x0] in <h>:0\nMine.Thing:.ctor()");
+        Assert.That(f.Select(x => (x.Type, x.Method)), Is.EqualTo(new[] {
+            ("Mine.Thing", ".ctor"), ("Mine.Thing", ".cctor"), ("Mine.Thing", ".ctor") }));
+    }
+
+    [Test] public void Culprits_ModConstructor_Attributed()
+    {
+        var r = Triage.Culprits("  at Mine.Thing..ctor () [0x0] in <h>:0", t => t == "Mine.Thing" ? "Mine" : null, (t, m) => new string[0]);
+        Assert.That(r, Is.EqualTo(new[] { "Mine" }));
+    }
+
     static IReadOnlyList<string> None(string t, string m) => new string[0];
 
     [Test] public void Culprits_ModFrame_Wins()

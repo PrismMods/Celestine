@@ -78,6 +78,7 @@ internal static class Triage
             var end = line.IndexOfAny(new[] { ' ', '(' });
             var name = end < 0 ? line : line.Substring(0, end);
             var cut = name.IndexOf(':') is var c and >= 0 ? c : name.LastIndexOf('.');
+            if (cut > 0 && name[cut] == '.' && name[cut - 1] == '.') cut--; // Foo..ctor / Foo..cctor: the method keeps its dot
             if (cut <= 0 || cut == name.Length - 1) continue;
             frames.Add(new(name.Substring(0, cut), name.Substring(cut + 1), null, null));
         }
