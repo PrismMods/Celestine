@@ -94,6 +94,9 @@ public static class MenuText
         // Compatibility diagnosis
         ["{0} is causing errors"] = ("{0} 모드에서 오류가 나고 있습니다", "{0} 正在导致错误"),
         ["One of these mods is causing errors: {0}"] = ("이 중 한 모드에서 오류가 나고 있습니다: {0}", "其中一个模组正在导致错误：{0}"),
+        ["{0} doesn't work with Celestine"] = ("{0} 모드는 Celestine에서 작동하지 않습니다", "{0} 无法在 Celestine 中使用"),
+        ["It only accepts official UnityModManager, so Celestine didn't start it."] =
+            ("공식 UnityModManager만 허용하는 모드라 Celestine이 시작하지 않았습니다.", "它只接受官方 UnityModManager，因此 Celestine 没有启动它。"),
         ["Made for a different game version"] = ("다른 게임 버전용으로 만들어졌습니다", "是为其他游戏版本制作的"),
         ["Missing something it needs: {0}"] = ("필요한 것이 없습니다: {0}", "缺少所需的内容：{0}"),
         ["Error in the mod"] = ("모드 자체의 오류", "模组自身出错"),

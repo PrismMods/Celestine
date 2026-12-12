@@ -12,6 +12,8 @@ internal static class NoticeText
     {
         var names = string.Join(", ", n.Mods.Select(nameOf));
         if (n.Crash) return (MenuText.T("The game closed while {0} was starting, so it's off now", names), "");
+        if (n.Kind == ProblemKind.Incompatible)
+            return (MenuText.T("{0} doesn't work with Celestine", names), MenuText.T("It only accepts official UnityModManager, so Celestine didn't start it."));
         var title = n.Mods.Count == 1 ? MenuText.T("{0} is causing errors", names) : MenuText.T("One of these mods is causing errors: {0}", names);
         return (title, KindLine(n.Kind, n.Detail) + "\n" + Advice(n.Kind));
     }

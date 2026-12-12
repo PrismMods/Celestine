@@ -201,6 +201,8 @@ internal static class Startup
             if (session != null && r.Diagnosis is { } d)
                 session.Restarted += id => { d.Reset(id); r.Lookup?.Invalidate(); };
             if (r.Crashed != null) r.Diagnosis?.Crashed(r.Crashed);
+            foreach (var e in r.Report.Entries)
+                if (e.State == ModState.Unsupported && NativeLoader.Incompatible.ContainsKey(e.Mod.Id)) r.Diagnosis?.Incompatible(e.Mod.Id);
         }
         catch (Exception e) { Fail("connecting the diagnosis", e); }
         try { CreateMenu(session?.Rows ?? MenuModel.Build(loaded, r.Report), r.Store, r.GameVersion, session, r.Diagnosis); } catch (Exception e) { Fail("creating the menu", e); }

@@ -69,6 +69,22 @@ public class NativeLoaderTests
         return mods.ToDictionary(t => (string)t["id"]!, t => ((ModState)Enum.Parse(typeof(ModState), (string)t["state"]!, true), (string?)t["error"]));
     }
 
+    // AWC only accepts official UMM's own files, so under Celestine it can only ever refuse.
+    [Test]
+    public void IncompatibleMod_IsNeverStarted_AndSaysWhy()
+    {
+        var d = Directory.CreateDirectory(Path.Combine(_paths.ModsDir, "AWC")).FullName;
+        File.WriteAllText(Path.Combine(d, "Info.json"), """{"Id":"AWCSubmissionHelper","Version":"1.0.2","AssemblyName":"x.dll","EntryMethod":"X.Load"}""");
+        var started = 0;
+        IForeignHost Umm() { started++; throw new InvalidOperationException("started"); }
+        var r = Run(umm: Umm)["AWCSubmissionHelper"];
+        Assert.That(r, Is.EqualTo((ModState.Unsupported, "doesn't work with Celestine: it only accepts official UnityModManager")));
+        Assert.That(started, Is.Zero);
+
+        _report = new LoadReport();
+        Assert.That(Run(umm: Umm, off: new HashSet<string> { "AWCSubmissionHelper" })["AWCSubmissionHelper"].State, Is.EqualTo(ModState.Off), "switched off stays off, no complaint");
+    }
+
     [Test]
     public void LoadEach_YieldsOnePerPlannedMod_InPlanOrder()
     {

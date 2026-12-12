@@ -362,6 +362,18 @@ public class DiagnosisTests
     }
 
     [Test]
+    public void Incompatible_Notices_UnlessMuted()
+    {
+        _d.Incompatible("A");
+        Assert.That(_d.Pending is { Crash: false, Kind: ProblemKind.Incompatible } n && n.Mods.SequenceEqual(new[] { "A" }), Is.True);
+        _d.Mute(new[] { "A" });
+        _d.Dismiss();
+        _d = Make(); // the next launch
+        _d.Incompatible("A");
+        Assert.That(_d.Pending, Is.Null, "Don't ask again");
+    }
+
+    [Test]
     public void ModErrors_Report_NoOpWithoutTarget_ElseForwards()
     {
         ModErrors.Target = null;
