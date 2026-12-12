@@ -36,12 +36,14 @@ internal static class Startup
     // Nothing Run reaches before the resolver is in may name a Harmony, MonoMod or Cecil type, in a body or a
     // static field: those assemblies sit in celestine/, which only Resolve knows. StartupPatches holds the Harmony use.
     static GamePaths _paths = null!;
+    internal static GamePaths Paths => _paths;
     static DateTime? _processStart;
     static int _hooked;
     internal static ILog Log = new NullLog();
 
     internal static void Run()
     {
+        try { Relaunch.NoteStart(Environment.GetEnvironmentVariable); } catch { } // now: the game's Steam init changes what it reads
         try
         {
             _paths = new GamePaths(FindRoot());

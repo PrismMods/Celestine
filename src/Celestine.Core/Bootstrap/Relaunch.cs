@@ -15,12 +15,22 @@ internal sealed record RelaunchCommand(string File, IReadOnlyList<string> Args);
 internal static class Relaunch
 {
     const string SteamUrl = "steam://rungameid/977950";
-    // Polls up to ~60 s for the game to exit; the launch words arrive positionally so nothing is spliced into the script.
-    const string Script = "p=$1; shift; i=0; while kill -0 \"$p\" 2>/dev/null && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done; exec \"$@\"";
-    static bool _underWay;
+    // Polls up to ~60 s for the game to exit, then gives up: a quit that didn't happen must not become a second game later.
+    // The launch words arrive positionally so nothing is spliced into the script.
+    const string Script = "p=$1; shift; i=0; while kill -0 \"$p\" 2>/dev/null; do [ $i -ge 300 ] && exit 0; sleep 0.2; i=$((i+1)); done; exec \"$@\"";
+    static DateTime _helperUntil; // when the running helper gives up
 
     internal static bool BySteam(Func<string, string?> env) =>
         !string.IsNullOrEmpty(env("SteamAppId")) || !string.IsNullOrEmpty(env("SteamGameId"));
+
+    /// <summary>Whether Steam started this run, as <see cref="NoteStart"/> saw it.</summary>
+    internal static bool StartedBySteam { get; private set; }
+
+    /// <summary>
+    /// Call before the game's own code runs. Facepunch.Steamworks sets SteamAppId and SteamGameId itself when the game
+    /// initialises Steam, also when Steam is closed, so from then on they no longer tell.
+    /// </summary>
+    internal static void NoteStart(Func<string, string?> env) => StartedBySteam = BySteam(env);
 
     /// <param name="target">Doorstop's target assembly (Celestine.Core.dll); <paramref name="arm64"/>: this process's architecture, kept on macOS.</param>
     internal static RelaunchCommand Plan(RelaunchOs os, int pid, bool steam, string gameRoot, string target, bool arm64, string exe, IReadOnlyList<string> args)
@@ -31,17 +41,26 @@ internal static class Relaunch
             var start = steam ? Q(SteamUrl)
                 : "-FilePath " + Q(exe) + (args.Count > 0 ? " -ArgumentList " + string.Join(",", args.Select(Q)) : "");
             return new RelaunchCommand("powershell", new[] { "-NoProfile", "-WindowStyle", "Hidden", "-Command",
-                $"Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue; Start-Process {start}" });
+                $"Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue; if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ exit }}; Start-Process {start}" });
         }
-        // Without Steam, what run.sh does: Doorstop preloaded, pointed at Celestine. On macOS through arch -e, as run.sh:
-        // /bin/sh is SIP-protected, so DYLD_* set before it would be dropped.
-        string[] doorstop = { "DOORSTOP_ENABLED=1", "DOORSTOP_TARGET_ASSEMBLY=" + target };
-        var words = steam ? new[] { os == RelaunchOs.Mac ? "open" : "xdg-open", SteamUrl }
-            : os == RelaunchOs.Mac
-                ? new[] { "/usr/bin/arch", arm64 ? "-arm64" : "-x86_64", "-e", "DYLD_INSERT_LIBRARIES=" + Doorstop(os, gameRoot) }
-                    .Concat(doorstop.SelectMany(d => new[] { "-e", d })).Append(exe).Concat(args).ToArray()
-                : new[] { "/usr/bin/env", "LD_PRELOAD=" + Doorstop(os, gameRoot) }.Concat(doorstop).Append(exe).Concat(args).ToArray();
+        // Without Steam, what run.sh does: Doorstop preloaded, pointed at Celestine. On macOS through open, as
+        // "Play without Steam.command": a game the helper ran itself would ask for Input Monitoring in the helper's name.
+        string[] doorstop = { (os == RelaunchOs.Mac ? "DYLD_INSERT_LIBRARIES=" : "LD_PRELOAD=") + Doorstop(os, gameRoot),
+            "DOORSTOP_ENABLED=1", "DOORSTOP_TARGET_ASSEMBLY=" + target };
+        string[] words;
+        if (steam) words = new[] { os == RelaunchOs.Mac ? "open" : "xdg-open", SteamUrl };
+        else if (os == RelaunchOs.Mac)
+            words = new[] { "/usr/bin/open", "-n", "--arch", arm64 ? "arm64" : "x86_64" }.Concat(doorstop.SelectMany(d => new[] { "--env", d }))
+                .Append(AppOf(exe)).Concat(args.Count > 0 ? args.Prepend("--args") : args).ToArray();
+        else words = new[] { "/usr/bin/env" }.Concat(doorstop).Append(exe).Concat(args).ToArray();
         return new RelaunchCommand("/bin/sh", new[] { "-c", Script, "sh", pid.ToString() }.Concat(words).ToList());
+    }
+
+    /// <summary>The .app an executable is in.</summary>
+    static string AppOf(string exe)
+    {
+        var i = exe.IndexOf(".app/Contents/MacOS/", StringComparison.Ordinal);
+        return i < 0 ? exe : exe.Substring(0, i + ".app".Length);
     }
 
     static string Doorstop(RelaunchOs os, string gameRoot) => gameRoot + (os == RelaunchOs.Mac ? "/libdoorstop.dylib" : "/libdoorstop.so");
@@ -50,7 +69,8 @@ internal static class Relaunch
     internal static string? CheckLauncher(RelaunchOs os, string gameRoot) =>
         System.IO.File.Exists(Doorstop(os, gameRoot)) ? null : Doorstop(os, gameRoot) + " is missing";
 
-    internal static bool DropFromEnv(string key) =>
+    /// <summary>What the next game must not inherit; SteamAppId and SteamGameId would make it look started by Steam (<see cref="NoteStart"/>).</summary>
+    internal static bool DropFromEnv(string key) => key == "SteamAppId" || key == "SteamGameId" ||
         key.StartsWith("DOORSTOP_", StringComparison.Ordinal) || key == "LD_PRELOAD" || key == "DYLD_INSERT_LIBRARIES" || key == "DYLD_LIBRARY_PATH";
 
     /// <summary>Starts the command detached (no shell, no window, no pipes); null on success, else the error.</summary>
@@ -92,10 +112,10 @@ internal static class Relaunch
         return b.Append('\\', slashes * 2).Append('"').ToString();
     }
 
-    /// <summary>Starts the relaunch helper and quits the game; null on success (or when one is already under way), else why not.</summary>
+    /// <summary>Starts the relaunch helper and quits the game; null on success (also when one is already under way), else why not.</summary>
     internal static string? Restart(GamePaths paths)
     {
-        if (_underWay) return null;
+        if (DateTime.UtcNow < _helperUntil) { Application.Quit(); return null; }
         RelaunchOs os;
         switch (Application.platform)
         {
@@ -104,14 +124,15 @@ internal static class Relaunch
             case RuntimePlatform.WindowsPlayer: os = RelaunchOs.Windows; break;
             default: return "Restart isn't supported on " + Application.platform;
         }
-        var steam = BySteam(Environment.GetEnvironmentVariable);
+        var steam = StartedBySteam;
         if (!steam && os != RelaunchOs.Windows && CheckLauncher(os, paths.Root) is { } missing) return missing;
         var argv = Environment.GetCommandLineArgs();
         var err = Start(Plan(os, Process.GetCurrentProcess().Id, steam, paths.Root, typeof(Relaunch).Assembly.Location,
             System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64,
             argv.Length > 0 ? System.IO.Path.GetFullPath(argv[0]) : "", argv.Skip(1).ToList()));
         if (err != null) return err;
-        _underWay = true;
+        _helperUntil = DateTime.UtcNow.AddSeconds(60);
+        Startup.Log.Info("restarting " + (steam ? "through Steam" : "without Steam, as this run was started"));
         Application.Quit();
         return null;
     }

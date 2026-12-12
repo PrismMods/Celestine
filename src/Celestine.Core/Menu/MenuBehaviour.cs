@@ -24,8 +24,9 @@ internal sealed class CelestineSettings
     [Slider("Mod list width", 1, 100000, 1)] public float sidebarW = 220;
     // Logs a mod page's record (PageRecord.Format) each time the page changes; the mod pages' test fixtures come from it.
     [Toggle("Log mod page records")] public bool debugPageRecord;
-    // The menu's size on top of the screen's own scale; MenuSizes are the choices the overview offers.
-    [Slider("Menu size", 0.75f, 2f, 0.05f)] public float menuSize = 1.25f;
+    // The menu's size, 1 being MenuBehaviour.FullSize; MenuSizes are the choices the overview offers.
+    // Was "menuSize", counted from the screen's own scale: its 1.25 is today's 1.
+    [Slider("Menu size", 0.6f, 1.6f, 0.05f)] public float uiSize = 1f;
     // 0 the game's language, 1 English, 2 Korean, 3 Simplified Chinese (MenuText.Resolve).
     [Slider("Language", 0, 3, 1)] public int language;
     // Opens the menu once the warm-up has drawn it, at the splash; off in the overview.
@@ -459,9 +460,10 @@ public sealed class MenuBehaviour : MonoBehaviour
     Edge EdgesAt(MenuStyles s, Vector2 m)
     {
         if (!_rect.Contains(m)) return Edge.None;
-        var b = s.Px(10); // the pane draws no scrollbar, so the band covers nothing to click
+        var b = s.Px(10);
         var e = Edge.None;
-        if (m.x < _rect.xMin + b) e |= Edge.Left; else if (m.x > _rect.xMax - b) e |= Edge.Right;
+        // Narrower on the right, where the pane's scrollbar is (SmoothScroll.Strip).
+        if (m.x < _rect.xMin + b) e |= Edge.Left; else if (m.x > _rect.xMax - s.Px(5)) e |= Edge.Right;
         if (m.y < _rect.yMin + b) e |= Edge.Top; else if (m.y > _rect.yMax - b) e |= Edge.Bottom;
         return e;
     }
@@ -490,7 +492,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (_relang && Event.current.type == EventType.Layout) Relang();
         if (_overviewNext && Event.current.type == EventType.Layout && _s != null) { _overviewNext = false; Select(_s, OverviewId); }
         if (Event.current.type == EventType.Repaint) GUI.tooltip = ""; // IMGUI sets it only over a control and never clears it
-        var scale = MenuStyles.ScaleFor(Screen.height) * Mathf.Clamp(_cfg.menuSize, 0.75f, 2f);
+        var scale = MenuStyles.ScaleFor(Screen.height) * FullSize * Mathf.Clamp(_cfg.uiSize, 0.6f, 1.6f);
         if (_s == null || _s.Scale != scale) { _s?.Destroy(); _s = new MenuStyles(scale); _rect = default; }
         var s = _s;
         _close ??= new GUIContent(MenuText.T("Close"));
@@ -515,7 +517,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                     GUILayout.BeginVertical(s.Side, GUILayout.Width(listW), GUILayout.ExpandHeight(true));
                     try
                     {
-                        _listScroll.Before();
+                        _listScroll.Before(s);
                         _listScroll.Got(GUILayout.BeginScrollView(_listScroll.Pos, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none));
                         float listH = 0;
                         try
@@ -531,7 +533,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                             _listScroll.Wheel(s.Px(24));
                         }
                         finally { GUILayout.EndScrollView(); }
-                        if (Event.current.type == EventType.Repaint) _listScroll.Measured(GUILayoutUtility.GetLastRect(), listH);
+                        if (Event.current.type == EventType.Repaint) _listScroll.Measured(s, GUILayoutUtility.GetLastRect(), listH);
                     }
                     finally { GUILayout.EndVertical(); }
                     if (Event.current.type == EventType.Repaint)
@@ -543,7 +545,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                     }
 
                     float contentH = 0;
-                    _paneScroll.Before();
+                    _paneScroll.Before(s);
                     _paneScroll.Got(GUILayout.BeginScrollView(_paneScroll.Pos, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none));
                     try
                     {
@@ -584,7 +586,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                         _paneFree = view.height - contentH;
                         // Where a mod's button strip wraps: the visible width, not the content's, which an overflowing row widens.
                         _paneRight = view.width - s.Pane.padding.right;
-                        _paneScroll.Measured(view, contentH);
+                        _paneScroll.Measured(s, view, contentH);
                     }
                 }
                 finally { GUILayout.EndHorizontal(); }
@@ -806,10 +808,10 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.Label(MenuText.T("Menu size"), s.Label, GUILayout.Width(s.Px(160)));
         foreach (var size in MenuSizes)
         {
-            var on = Mathf.Abs(_cfg.menuSize - size) < 0.01f;
+            var on = Mathf.Abs(_cfg.uiSize - size) < 0.01f;
             if (GUILayout.Toggle(on, MenuSizeLabels[size], s.Button, GUILayout.ExpandWidth(false)) && !on)
             {
-                _cfg.menuSize = size; // the next OnGUI rebuilds the styles at the new scale
+                _cfg.uiSize = size; // the next OnGUI rebuilds the styles at the new scale
                 try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the menu size", e); }
             }
         }
@@ -1136,7 +1138,8 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.EndHorizontal();
     }
 
-    static readonly float[] MenuSizes = { 1f, 1.15f, 1.25f, 1.5f };
+    const float FullSize = 1.25f; // the 100% menu, over the screen's own scale
+    static readonly float[] MenuSizes = { 0.8f, 0.9f, 1f, 1.2f };
     static readonly Dictionary<float, string> MenuSizeLabels = MenuSizes.ToDictionary(f => f, f => $"{f * 100:0}%");
 
     static string? FirstLine(string? text)

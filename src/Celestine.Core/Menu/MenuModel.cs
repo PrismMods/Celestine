@@ -68,6 +68,7 @@ sealed class SmoothScroll
     float _target, _content;
     Rect _view;
     bool _wheel;
+    float _grab; // where on the thumb the drag holds it
 
     public void Reset() { Pos = Vector2.zero; _target = 0; }
 
@@ -79,9 +80,10 @@ sealed class SmoothScroll
     }
 
     /// <summary>Call before BeginScrollView, then Begin with <see cref="Pos"/> and pass what it returns to <see cref="Got"/>.</summary>
-    public void Before()
+    public void Before(MenuStyles s)
     {
         var e = Event.current;
+        Drag(s, e);
         _wheel = e.type == EventType.ScrollWheel && _view.Contains(e.mousePosition);
         if (e.type == EventType.Layout) Pos.y = Ease(Pos.y, _target, Time.unscaledDeltaTime);
     }
@@ -98,11 +100,51 @@ sealed class SmoothScroll
         e.Use();
     }
 
-    /// <summary>At Repaint: the view's rect (its parent's space) and its content's height.</summary>
-    public void Measured(Rect view, float content)
+    /// <summary>At Repaint: the view's rect (its parent's space) and its content's height. Draws the scrollbar over its right edge.</summary>
+    public void Measured(MenuStyles s, Rect view, float content)
     {
         _view = view; _content = content;
         _target = Mathf.Clamp(_target, 0, Mathf.Max(0, content - view.height));
+        DrawBar(s, view, content, Pos.y, GUIUtility.hotControl == _id || Strip(s).Contains(Event.current.mousePosition));
+    }
+
+    int _id;
+    Rect Strip(MenuStyles s) => new(_view.xMax - s.Px(15), _view.y, s.Px(10), _view.height);
+
+    // Before the view's content, so a press on the bar is not a press on the row under it.
+    void Drag(MenuStyles s, Event e)
+    {
+        _id = GUIUtility.GetControlID(FocusType.Passive);
+        var (y, h) = Thumb(_view.height, _content, Pos.y, s.Px(24));
+        if (e.type == EventType.MouseDown && e.button == 0 && h > 0 && Strip(s).Contains(e.mousePosition))
+        {
+            GUIUtility.hotControl = _id;
+            float at = e.mousePosition.y - _view.y - y;
+            _grab = at >= 0 && at <= h ? at : h / 2; // off the thumb: it jumps to the pointer
+        }
+        else if (GUIUtility.hotControl != _id || e.type is not (EventType.MouseDrag or EventType.MouseUp)) return;
+        if (h > 0 && e.type != EventType.MouseUp)
+            Pos.y = _target = Mathf.Clamp01((e.mousePosition.y - _view.y - _grab) / (_view.height - h)) * (_content - _view.height);
+        if (e.type == EventType.MouseUp) GUIUtility.hotControl = 0;
+        e.Use();
+    }
+
+    /// <summary>The scrollbar's thumb in a view: its top and height, no shorter than <paramref name="min"/>; height 0 when everything fits.</summary>
+    internal static (float Y, float H) Thumb(float view, float content, float pos, float min)
+    {
+        if (content - view < 1 || view <= min) return (0, 0);
+        float h = Mathf.Max(min, view * view / content);
+        return ((view - h) * Mathf.Clamp01(pos / (content - view)), h);
+    }
+
+    public static void DrawBar(MenuStyles s, Rect view, float content, float pos, bool lit)
+    {
+        var (y, h) = Thumb(view.height, content, pos, s.Px(24));
+        if (h <= 0) return;
+        var c = MenuStyles.Dim;
+        float w = s.Px(4);
+        GUI.DrawTexture(new Rect(view.xMax - s.Px(6) - w, view.y + y, w, h), Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
+            new Color(c.r, c.g, c.b, (lit ? 1f : 0.45f) * GUI.color.a), 0, w / 2);
     }
 }
 
