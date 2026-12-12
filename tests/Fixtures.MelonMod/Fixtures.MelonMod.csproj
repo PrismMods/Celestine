@@ -4,9 +4,10 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
-    <!-- Compiled against the real MelonLoader 0.7.3, so the tests prove a real ML mod binds to Celestine's facade. -->
-    <Reference Include="MelonLoader" HintPath="$(GameRoot)MelonLoader/net35/MelonLoader.dll" Private="false" />
-    <Reference Include="0Harmony" HintPath="$(GameRoot)MelonLoader/net35/0Harmony.dll" Private="false" />
+    <!-- Compiled against the real MelonLoader 0.7.3 (its net35 build) and the HarmonyX it carries, so the tests prove a real
+         ML mod binds to Celestine's facade. Vendored, not the game's copy: the game may have no MelonLoader installed. -->
+    <Reference Include="MelonLoader" HintPath="../../vendor/melonloader/MelonLoader.dll" Private="false" />
+    <PackageReference Include="HarmonyX" Version="2.10.2" ExcludeAssets="runtime" />
     <!-- net472 cannot ProjectReference netstandard2.1 (NU1201); keep build order, reference the DLL directly. -->
     <ProjectReference Include="../Fixtures.Target/Fixtures.Target.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <Reference Include="Fixtures.Target" HintPath="../Fixtures.Target/bin/$(Configuration)/netstandard2.1/Fixtures.Target.dll" Private="false" />
