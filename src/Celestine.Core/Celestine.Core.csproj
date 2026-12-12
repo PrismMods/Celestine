@@ -4,7 +4,7 @@
     <Version>0.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Menu/wordmark.rgba.z" LogicalName="Celestine.wordmark" /> <!-- tools/brand/wordmark.py -->
+    <EmbeddedResource Include="Menu/wordmark.rgba.z" LogicalName="Celestine.wordmark" /> <!-- tools/brand/logo.py -->
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Celestine.Tests" />

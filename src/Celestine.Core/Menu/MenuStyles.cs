@@ -54,7 +54,7 @@ internal sealed class MenuStyles
         ControlH = Px(31);
         Bar = new GUIStyle { padding = Offsets(Px(18), Px(12), Px(12), Px(6)) };
         Title = TextStyle(18, Text); Title.alignment = TextAnchor.MiddleLeft; Title.fixedHeight = ControlH;
-        // The logo's symbol (docs/brand/celestine-mark.svg), the orbit C, before the title; none if it can't be read.
+        // The logo's symbol (docs/brand/celestine-mark.svg), the crystal, before the title; none if it can't be read.
         Logo = new GUIStyle();
         if (Wordmark() is { } wm)
         {
