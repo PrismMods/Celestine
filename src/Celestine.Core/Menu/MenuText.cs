@@ -99,6 +99,8 @@ public static class MenuText
         ["Error in the mod"] = ("모드 자체의 오류", "模组自身出错"),
         ["Turn it off, or update it if a newer version exists"] = ("끄거나, 새 버전이 있다면 업데이트하세요", "请将其关闭，或在有新版本时更新"),
         ["Turn it off and tell its author"] = ("끄고 제작자에게 알려 주세요", "请将其关闭并告知作者"),
+        ["{0} and {1} change the same game code ({2})"] = ("{0}, {1}: 같은 게임 코드를 바꿉니다 ({2})", "{0} 与 {1} 修改了同一段游戏代码（{2}）"),
+        ["These two mods change the same game code; turn one of them off."] = ("두 모드가 같은 게임 코드를 바꿉니다. 하나를 꺼 주세요", "这两个模组修改了同一段游戏代码，请关闭其中一个"),
         ["Turn off"] = ("끄기", "关闭"),
         ["Ignore"] = ("무시", "忽略"),
         ["Don't ask again"] = ("다시 묻지 않기", "不再提示"),

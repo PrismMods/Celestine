@@ -24,6 +24,8 @@ sealed class Diagnosis
         public string Text = "", Stack = "";
         public string? Mod, Starting; // Starting: the mod being started when this was logged
         public Exception? Error;
+        public Problem? Fixed; // set: skip triage; Culprits are then the mods to blame
+        public string[]? Culprits;
         public int Count;
         public readonly List<DateTime> Times = new(); // the last Burst occurrences: all a window needs
     }
@@ -68,7 +70,14 @@ sealed class Diagnosis
 
     public void ModError(string modId, string text, Exception? e) => Enqueue(modId, text, e?.StackTrace ?? "", e);
 
-    void Enqueue(string? mod, string text, string? stack, Exception? e)
+    /// <summary>Two mods whose changes to one game method can't both work: both are culprits of one problem, never a notice.</summary>
+    public void Conflict(string modA, string modB, string method) =>
+        Enqueue(null, "conflict\0" + modA + "\0" + modB + "\0" + method, "", null, new Problem(ProblemKind.Conflict, method), new[] { modA, modB });
+
+    /// <summary>The mod owning a type, by the same lookup the stack triage uses.</summary>
+    public string? ModOf(Type t) => t.FullName is { } n ? _modOfType(n) : null;
+
+    void Enqueue(string? mod, string text, string? stack, Exception? e, Problem? fix = null, string[]? culprits = null)
     {
         try
         {
@@ -83,7 +92,7 @@ sealed class Diagnosis
                 if (!_queue.TryGetValue(key, out var en))
                 {
                     if (_queue.Count >= MaxPendingKeys) return; // a flood of distinct messages: the first ones say enough
-                    _queue[key] = en = new Entry { Text = text, Stack = stack, Mod = mod, Error = e };
+                    _queue[key] = en = new Entry { Text = text, Stack = stack, Mod = mod, Error = e, Fixed = fix, Culprits = culprits };
                 }
                 en.Starting ??= starting;
                 en.Count++;
@@ -118,12 +127,13 @@ sealed class Diagnosis
     {
         if (!_parsed.TryGetValue(key, out var p))
         {
-            var problem = en.Error != null ? Triage.Classify(en.Error) : Triage.Classify(en.Text);
-            var culprits = en.Mod != null ? new[] { en.Mod } : Triage.Culprits(en.Stack, _modOfType, _ownersOf);
+            var problem = en.Fixed ?? (en.Error != null ? Triage.Classify(en.Error) : Triage.Classify(en.Text));
+            var culprits = en.Culprits ?? (en.Mod != null ? new[] { en.Mod } : Triage.Culprits(en.Stack, _modOfType, _ownersOf));
             if (_parsed.Count >= MaxParsed) _parsed.Clear(); // a mod with ever-changing text: re-parse on demand
             _parsed[key] = p = (problem, culprits);
         }
         if (p.Culprits.Count == 0) return;
+        var silent = p.Problem.Kind == ProblemKind.Conflict; // both mods get the row dot and details, but nothing interrupts the player
 
         foreach (var mod in p.Culprits)
         {
@@ -137,6 +147,7 @@ sealed class Diagnosis
             }
         }
 
+        if (silent) return;
         var fire = false;
         var eligible = p.Culprits.Where(m => !_muted.Contains(m) && !_ignored.Contains(m) && !_notified.Contains(m)).ToList();
         foreach (var mod in eligible)

@@ -884,7 +884,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         }
         var stamp = (int)MenuText.Current;
         foreach (var p in ps) stamp = unchecked(stamp * 31 + (int)p.Kind + (p.Detail?.GetHashCode() ?? 0));
-        if (!_problemViews.TryGetValue(row.Id, out var v) || v.Stamp != stamp || v.Line.Length != ps.Count) _problemViews[row.Id] = v = BuildProblems(ps, stamp);
+        if (!_problemViews.TryGetValue(row.Id, out var v) || v.Stamp != stamp || v.Line.Length != ps.Count) _problemViews[row.Id] = v = BuildProblems(ps, stamp, NameOf);
         Array.Clear(v.Sums, 0, v.Sums.Length);
         for (var i = 0; i < ps.Count; i++) v.Sums[v.Line[i]] += ps[i].Count;
         for (var j = 0; j < v.Sums.Length; j++)
@@ -923,14 +923,14 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.Space(s.Px(10));
     }
 
-    static ProblemView BuildProblems(IReadOnlyList<ModProblem> ps, int stamp)
+    static ProblemView BuildProblems(IReadOnlyList<ModProblem> ps, int stamp, Func<string, string> nameOf)
     {
-        var lines = NoticeText.Lines(ps);
+        var lines = NoticeText.Lines(ps, nameOf);
         var words = lines.Select(l => l.Kind).ToList();
         var v = new ProblemView
         {
             Stamp = stamp,
-            Line = ps.Select(p => words.IndexOf(NoticeText.KindLine(p.Kind, p.Detail))).ToArray(),
+            Line = ps.Select(p => words.IndexOf(NoticeText.Line(p, nameOf))).ToArray(),
             Kind = lines.Select(l => new GUIContent(l.Kind)).ToArray(),
             Advice = lines.Select(l => new GUIContent(l.Advice)).ToArray(),
             Count = lines.Select(l => new GUIContent(NoticeText.Errors(l.Count))).ToArray(),

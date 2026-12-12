@@ -37,6 +37,26 @@ public class DiagnosisTests
 
     [TearDown] public void TearDown() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 
+    [Test]
+    public void Conflict_ShowsOnBothMods_NoNotice()
+    {
+        _d.Conflict("BetterCalibration", "OtherMod", "scrController.Hit");
+        _d.Pump();
+        Assert.That(_d.ProblemsOf("BetterCalibration").Single().Kind, Is.EqualTo(ProblemKind.Conflict));
+        Assert.That(_d.ProblemsOf("OtherMod").Single().Candidates, Is.EqualTo(new[] { "BetterCalibration", "OtherMod" }));
+        Assert.That(_d.Pending, Is.Null);
+    }
+
+    [Test]
+    public void Conflict_Repeated_CountsOnce()
+    {
+        _d.Conflict("A", "B", "X.Y");
+        _d.Conflict("A", "B", "X.Y");
+        _d.Pump();
+        var p = _d.ProblemsOf("A").Single();
+        Assert.That((p.Count, p.Detail), Is.EqualTo((2, "X.Y")));
+    }
+
     Diagnosis Make(Func<string, string?>? typeLookup = null) => new(_paths, _log,
         typeLookup ?? (t => { _typeCalls++; return _types.TryGetValue(t, out var m) ? m : null; }),
         (t, m) => _owners.TryGetValue(t + "." + m, out var o) ? o : Array.Empty<string>(),

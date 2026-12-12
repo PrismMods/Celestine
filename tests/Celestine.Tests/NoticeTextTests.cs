@@ -32,9 +32,17 @@ public class NoticeTextTests
 
     // KeyLimiter's one failed save is two log lines ("can't save …" and its exception): the player sees one problem.
     [Test]
+    public void Conflict_LineNamesBothMods()
+    {
+        var p = new ModProblem(ProblemKind.Conflict, "scrController.Hit", "", "", 1, new[] { "a", "b" });
+        Assert.That(NoticeText.Line(p, id => id.ToUpper()), Is.EqualTo("A and B change the same game code (scrController.Hit)"));
+        Assert.That(NoticeText.Advice(ProblemKind.Conflict), Is.EqualTo("These two mods change the same game code; turn one of them off."));
+    }
+
+    [Test]
     public void Lines_SameWords_MergedWithTotal()
     {
-        var lines = NoticeText.Lines(new[] { P(ProblemKind.ModError, "can't save", 1), P(ProblemKind.GameVersion, "A.b", 2), P(ProblemKind.ModError, "InvalidOperationException", 1) });
+        var lines = NoticeText.Lines(new[] { P(ProblemKind.ModError, "can't save", 1), P(ProblemKind.GameVersion, "A.b", 2), P(ProblemKind.ModError, "InvalidOperationException", 1) }, Name);
         Assert.That(lines.Select(l => (l.Kind, l.Count)), Is.EqualTo(new[] { ("Error in the mod", 2), ("Made for a different game version", 2) }));
         Assert.That(lines[0].Advice, Is.EqualTo("Turn it off and tell its author"));
     }
