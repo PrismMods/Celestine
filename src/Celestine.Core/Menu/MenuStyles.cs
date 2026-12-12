@@ -144,7 +144,7 @@ internal sealed class MenuStyles
         // A dropdown (Dropdown): the button with its text at the left and room for its ▾; its list's rows, the chosen one tinted.
         Select = new GUIStyle(Button) { alignment = TextAnchor.MiddleLeft, padding = Offsets(Px(12), Px(30), 0, 0) };
         Option = TextStyle(13, Text); Option.alignment = TextAnchor.MiddleLeft; Option.padding = Offsets(Px(10), Px(10), 0, 0);
-        Option.hover.background = RoundTex(RowHover, RowHover, _rs);
+        Option.hover.background = RoundTex(Pressed, Pressed, _rs); Option.border = new RectOffset(_rs, _rs, _rs, _rs); // 9-sliced, not stretched
         OptionOn = new GUIStyle(Option); OptionOn.normal.background = OptionOn.hover.background = RoundTex(Chosen, Chosen, _rs);
         SetText(ListButton, Text);
         PathLast = new GUIStyle(PaneTitle);

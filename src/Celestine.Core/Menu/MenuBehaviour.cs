@@ -546,6 +546,20 @@ public sealed class MenuBehaviour : MonoBehaviour
                     try
                     {
                         GUILayout.BeginVertical(s.Pane);
+                        // Another mod chosen: its pane fades in, sliding from the side of the list it lies on (ModPage.Motion).
+                        if (Event.current.type == EventType.Layout && _selected != _shownSel)
+                        {
+                            int Index(string? id) { for (int i = 0; i < _rows.Count; i++) if (_rows[i].Id == id) return i; return -1; }
+                            if (_shownSel != null) { _selAt = Time.unscaledTime; _selDir = Index(_selected) >= Index(_shownSel) ? 1 : -1; }
+                            _shownSel = _selected;
+                        }
+                        var (selAlpha, selDy) = ModPage.Motion(Time.unscaledTime - _selAt, _cfg.animationMs / 1000f, _selDir, s.Px(8));
+                        var paneMatrix = GUI.matrix; var paneColor = GUI.color;
+                        if (selAlpha < 1 && !offscreen)
+                        {
+                            GUI.matrix = Matrix4x4.Translate(new Vector3(0, Mathf.Round(selDy), 0)) * paneMatrix;
+                            GUI.color = new Color(paneColor.r, paneColor.g, paneColor.b, paneColor.a * selAlpha);
+                        }
                         try
                         {
                             // The warm-up draws the overview and every mod's settings, so each is compiled before the first open.
@@ -553,7 +567,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                             foreach (var row in _rows)
                                 if (offscreen || row.Id == _selected) DrawPane(s, row);
                         }
-                        finally { GUILayout.EndVertical(); }
+                        finally { GUI.matrix = paneMatrix; GUI.color = paneColor; GUILayout.EndVertical(); }
                         if (Event.current.type == EventType.Repaint)
                         {
                             var pr = GUILayoutUtility.GetLastRect();
@@ -1088,6 +1102,10 @@ public sealed class MenuBehaviour : MonoBehaviour
         return false;
     }
 
+    // The pane last drawn, and when another was chosen; for its fade-in.
+    string? _shownSel;
+    float _selAt = float.NegativeInfinity;
+    int _selDir = 1;
     // The mod page whose path last changed, and when; for its slide-in.
     string? _movedRow;
     PagePath? _movedPath;
