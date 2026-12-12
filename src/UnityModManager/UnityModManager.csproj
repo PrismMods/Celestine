@@ -12,6 +12,8 @@
     <ProjectReference Include="../Celestine.Core/Celestine.Core.csproj" Private="false" />
     <!-- Compile-only, like Core: the game ships Newtonsoft 13.0.0.0. -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" ExcludeAssets="runtime" />
+    <!-- Only for pack.sh, which ships it: UMM has it beside itself, and JALib writes each JA mod's assembly cache with it. -->
+    <PackageReference Include="dnlib" Version="3.1.0" ExcludeAssets="all" />
     <!-- The game supplies it at runtime; the Runner is a MonoBehaviour. -->
     <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManaged)UnityEngine.CoreModule.dll" Private="false" />
   </ItemGroup>

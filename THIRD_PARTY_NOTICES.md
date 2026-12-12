@@ -15,6 +15,7 @@ listed here. Full licence texts follow the list.
 | `celestine/MonoMod.RuntimeDetour.dll`, `celestine/MonoMod.Utils.dll` | MonoMod 22.7.31.1 |
 | `celestine/Mono.Cecil.dll`, `.Mdb.dll`, `.Pdb.dll`, `.Rocks.dll` | Mono.Cecil 0.11.4; `Mono.Cecil.Mdb.dll` includes Mono's `Mono.CompilerServices.SymbolWriter`; `Mono.Cecil.Pdb.dll` includes `Microsoft.Cci.Pdb` (MS-PL) |
 | `celestine/0Harmony.dll` | Harmony 2.3.6, modified (see Components), with what its release merges in (assembly versions as recorded in the binary): MonoMod.Core 1.2.3.0, MonoMod.Utils 25.0.8.0 (with MonoMod.Cil and MonoMod.ModInterop), MonoMod.Backports 1.1.2.0 (backports of .NET runtime code: `System.Memory`, `System.Buffers`, `System.ValueTuple`, `System.HashCode` and others), MonoMod.ILHelpers 1.1.0.0, MonoMod.Logs (version not recorded), MonoMod.Iced 1.21.0.0 (Iced), Mono.Cecil 0.11.5.0 with Mdb (`Mono.CompilerServices.SymbolWriter`), Pdb (`Microsoft.Cci.Pdb`, MS-PL) and Rocks |
+| `celestine/dnlib.dll` | dnlib 3.1.0, unmodified |
 | `celestine/THIRD_PARTY_NOTICES.md` | this file |
 | `celestine/DOORSTOP-LICENSE` | Unity Doorstop's licence (LGPL-2.1) |
 | `celestine/Fonts/SUIT-Regular.ttf`, `SUIT-Bold.ttf` | SUIT 2.0.5, unmodified (the menu font) |
@@ -34,6 +35,7 @@ listed here. Full licence texts follow the list.
 - **Microsoft.Cci.Pdb** (inside Mono.Cecil.Pdb: the shipped `Mono.Cecil.Pdb.dll` and the copy inside `0Harmony.dll`), MS-PL, Microsoft Corporation: PDB reading.
 - **MelonLoader**, Apache-2.0, https://github.com/LavaGang/MelonLoader: source of the macOS arm64 JIT-write approach (wrap MonoMod's `DetourNativeARMPlatform`, write MAP_JIT code under `pthread_jit_write_protect_np`, then `sys_icache_invalidate`). `Arm64JitPlatform.cs` and `native/celestine_jit.c` reimplement it; no MelonLoader code is copied. Celestine's `MelonLoader.dll` (`src/MelonLoader`) reimplements the part of MelonLoader 0.7.3's public API that ML mods call, with the same namespaces, type and member names and signatures so those mods bind to it, and starts each mod in the order MelonLoader does; the implementations are Celestine's own and no MelonLoader code is copied.
 - **Tomlet** (Samboy063.Tomlet) 6.2.0, MIT, Sam Byass, https://github.com/SamboyCoding/Tomlet: reads and writes `UserData/MelonPreferences.cfg` for `MelonLoader.dll`, the TOML library MelonLoader 0.7.3 uses. Loaded only when an ML mod is installed.
+- **dnlib** 3.1.0, MIT, Copyright (C) 2012-2018 de4dot@gmail.com, https://github.com/0xd4d/dnlib: the NuGet package's `lib/net35/dnlib.dll`, the same file UnityModManager ships. Celestine doesn't use it; mods that count on UMM having it do (JALib). Loaded only when one asks for it.
 - **Unity Doorstop** 4.6.0, LGPL-2.1, NeighTools, https://github.com/NeighTools/UnityDoorstop (source for this release: https://github.com/NeighTools/UnityDoorstop/tree/v4.6.0): injects Celestine into the game. `libdoorstop.dylib` is shipped unmodified from `doorstop_macos_release_4.6.0.zip` (sha256 `8282e8ec37abc81bbf736d12c315fdb78b0418654fb57be9e40858649953ccb7`); the license text is in `DOORSTOP-LICENSE` next to this file. `run.sh` is that release's `universal/run.sh`, changed for Celestine (bash, Celestine's target assembly, a relative `%command%` resolved against the caller's folder, an absolute `DYLD_INSERT_LIBRARIES` path; marked `celestine:` in the script). The Linux and Windows packs ship that release's `libdoorstop.so` and `winhttp.dll` unmodified, under the same licence.
 - **UMMBridge** (fork by the project owner), MIT, Copyright (c) 2026 HitMargin: the Cecil rewrite of mod assemblies, the `Assembly.LoadFrom` interception and the mod-folder assembly resolver in `src/Celestine.Core/Loading/ModAssemblies.cs` are ported from its `AssemblyInterceptor`; the patch routing, registry mirroring, native detour hooks and JALib claims in `src/Celestine.Core/Umm/UmmBridge.cs` from its `Bridge` and `AssemblyInterceptor.ClaimJALibPatchTargets`; and `src/Celestine.Core/Umm/TranspilerBridge.cs` from its `TranspilerBridge`.
 - **Harmony** (Lib.Harmony) 2.3.6, MIT, Copyright (c) 2017 Andreas Pardeike, https://github.com/pardeike/Harmony: the Harmony that UnityModManager mods are built against. Shipped modified as `0Harmony.dll`, made at build time by `tools/HarmonyUmm` from the NuGet package's `lib/net48/0Harmony.dll`: strong name removed, and the bodies of `PatchTools.DetourMethod` and `AccessTools.Identifiable`, the starts of `PatchFunctions.UpdateWrapper`, `HarmonySharedState.UpdatePatchInfo` and `Harmony.Patch` changed to call `Celestine.UmmBridge`; the rest is unmodified. That build step is ported from UMMBridge's `AssemblyInterceptor` (above).
@@ -232,6 +234,31 @@ SOFTWARE.
 ```
 
 _Copyright line not available offline; copy it from https://github.com/SamboyCoding/Tomlet/blob/master/LICENSE._
+
+### dnlib
+
+```
+Copyright (C) 2012-2018 de4dot@gmail.com
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 ### JetBrains.Annotations
 

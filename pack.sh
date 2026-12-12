@@ -36,6 +36,7 @@ cp src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll \
     "$nuget/monomod.runtimedetour/22.7.31.1/lib/net452/MonoMod.RuntimeDetour.dll" \
     "$nuget/monomod.utils/22.7.31.1/lib/net452/MonoMod.Utils.dll" \
     "$nuget/mono.cecil/0.11.4/lib/net40/"Mono.Cecil{,.Mdb,.Pdb,.Rocks}.dll \
+    "$nuget/dnlib/3.1.0/lib/net35/dnlib.dll" \
     dist/0Harmony.dll THIRD_PARTY_NOTICES.md "$vendor/DOORSTOP-LICENSE" \
     "$stage/celestine/"
 if [ "$os" = macos ]; then cp native/bin/libcelestine_jit.dylib "$stage/celestine/"; fi
