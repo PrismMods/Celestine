@@ -22,24 +22,33 @@ internal static class Relaunch
     internal static bool BySteam(Func<string, string?> env) =>
         !string.IsNullOrEmpty(env("SteamAppId")) || !string.IsNullOrEmpty(env("SteamGameId"));
 
-    internal static RelaunchCommand Plan(RelaunchOs os, int pid, bool steam, string gameRoot, string exe, IReadOnlyList<string> args)
+    /// <param name="target">Doorstop's target assembly (Celestine.Core.dll); <paramref name="arm64"/>: this process's architecture, kept on macOS.</param>
+    internal static RelaunchCommand Plan(RelaunchOs os, int pid, bool steam, string gameRoot, string target, bool arm64, string exe, IReadOnlyList<string> args)
     {
         if (os == RelaunchOs.Windows)
         {
             static string Q(string s) => "'" + s.Replace("'", "''") + "'";
-            var target = steam ? Q(SteamUrl)
+            var start = steam ? Q(SteamUrl)
                 : "-FilePath " + Q(exe) + (args.Count > 0 ? " -ArgumentList " + string.Join(",", args.Select(Q)) : "");
             return new RelaunchCommand("powershell", new[] { "-NoProfile", "-WindowStyle", "Hidden", "-Command",
-                $"Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue; Start-Process {target}" });
+                $"Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue; Start-Process {start}" });
         }
+        // Without Steam, what run.sh does: Doorstop preloaded, pointed at Celestine. On macOS through arch -e, as run.sh:
+        // /bin/sh is SIP-protected, so DYLD_* set before it would be dropped.
+        string[] doorstop = { "DOORSTOP_ENABLED=1", "DOORSTOP_TARGET_ASSEMBLY=" + target };
         var words = steam ? new[] { os == RelaunchOs.Mac ? "open" : "xdg-open", SteamUrl }
-            : new[] { gameRoot + "/run.sh", exe }.Concat(args).ToArray();
+            : os == RelaunchOs.Mac
+                ? new[] { "/usr/bin/arch", arm64 ? "-arm64" : "-x86_64", "-e", "DYLD_INSERT_LIBRARIES=" + Doorstop(os, gameRoot) }
+                    .Concat(doorstop.SelectMany(d => new[] { "-e", d })).Append(exe).Concat(args).ToArray()
+                : new[] { "/usr/bin/env", "LD_PRELOAD=" + Doorstop(os, gameRoot) }.Concat(doorstop).Append(exe).Concat(args).ToArray();
         return new RelaunchCommand("/bin/sh", new[] { "-c", Script, "sh", pid.ToString() }.Concat(words).ToList());
     }
 
-    /// <summary>The non-Steam Unix launch execs run.sh after the game is gone, so a missing one must stop the restart before the quit.</summary>
-    internal static string? CheckLauncher(string gameRoot) =>
-        System.IO.File.Exists(gameRoot + "/run.sh") ? null : gameRoot + "/run.sh is missing";
+    static string Doorstop(RelaunchOs os, string gameRoot) => gameRoot + (os == RelaunchOs.Mac ? "/libdoorstop.dylib" : "/libdoorstop.so");
+
+    /// <summary>The non-Steam Unix launch preloads Doorstop after the game is gone, so a missing one must stop the restart before the quit.</summary>
+    internal static string? CheckLauncher(RelaunchOs os, string gameRoot) =>
+        System.IO.File.Exists(Doorstop(os, gameRoot)) ? null : Doorstop(os, gameRoot) + " is missing";
 
     internal static bool DropFromEnv(string key) =>
         key.StartsWith("DOORSTOP_", StringComparison.Ordinal) || key == "LD_PRELOAD" || key == "DYLD_INSERT_LIBRARIES" || key == "DYLD_LIBRARY_PATH";
@@ -96,10 +105,11 @@ internal static class Relaunch
             default: return "Restart isn't supported on " + Application.platform;
         }
         var steam = BySteam(Environment.GetEnvironmentVariable);
-        if (!steam && os != RelaunchOs.Windows && CheckLauncher(paths.Root) is { } missing) return missing;
+        if (!steam && os != RelaunchOs.Windows && CheckLauncher(os, paths.Root) is { } missing) return missing;
         var argv = Environment.GetCommandLineArgs();
-        var err = Start(Plan(os, Process.GetCurrentProcess().Id, steam,
-            paths.Root, argv.Length > 0 ? argv[0] : "", argv.Skip(1).ToList()));
+        var err = Start(Plan(os, Process.GetCurrentProcess().Id, steam, paths.Root, typeof(Relaunch).Assembly.Location,
+            System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64,
+            argv.Length > 0 ? System.IO.Path.GetFullPath(argv[0]) : "", argv.Skip(1).ToList()));
         if (err != null) return err;
         _underWay = true;
         Application.Quit();
