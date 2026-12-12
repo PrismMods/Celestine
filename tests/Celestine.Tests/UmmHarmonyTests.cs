@@ -167,6 +167,18 @@ public class UmmHarmonyTests
         Assert.That(UmmTargets.Claimed(), Is.EqualTo("base"));
     }
 
+    [Test]
+    public void ClaimTargets_AreFoundByFullNameThenShortName()
+    {
+        var types = new UmmBridge.LoadedTypes();
+        Assert.That(types.Find("Celestine.UmmBridge"), Is.EqualTo(typeof(UmmBridge)));
+        Assert.That(types.Find("Celestine.UmmBridge+LoadedTypes"), Is.EqualTo(typeof(UmmBridge.LoadedTypes)), "nested");
+        Assert.That(types.Find("UmmBridge"), Is.EqualTo(typeof(UmmBridge)), "short name");
+        Assert.That(types.Find("System.Collections.Generic.List`1"), Is.EqualTo(typeof(System.Collections.Generic.List<>)));
+        Assert.That(new[] { "NoSuchClass", "", "Celestine.UmmBridge[]", "Celestine.UmmBridge, Celestine.Core" }.Select(types.Find), Is.All.Null);
+        Assert.That(UmmBridge.ResolveClaimType("Celestine.UmmBridge, Celestine.Core", types), Is.EqualTo(typeof(UmmBridge)));
+    }
+
     // Read while the game starts, before any mod folder is registered: the same claims, and each read is used once.
     [Test]
     public void JALibClaims_ReadAhead_AreWhatTheScanTakes()

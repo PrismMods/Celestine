@@ -809,9 +809,7 @@ public static class UmmBridge
     /// </summary>
     internal static void ClaimJALibPatchTargets()
     {
-        // One index of the loaded types for the whole scan: TypeByName walks every type per lookup, and misses are
-        // normal here (another game version's class, a mod not loaded yet).
-        var types = new Lazy<Dictionary<string, Type>>(IndexLoadedTypes);
+        var types = new LoadedTypes();
         var claimed = new HashSet<string>();
         foreach (var (file, claims) in JALibClaims.Of(ModAssemblies.ModDirs()))
         {
@@ -822,8 +820,8 @@ public static class UmmBridge
                     var methodName = claim.Method;
                     var target = claim.Target switch
                     {
-                        TypeReference t => ResolveClaimType(t, types.Value),
-                        string name => ResolveClaimType(name, types.Value),
+                        TypeReference t => ResolveClaimType(t, types),
+                        string name => ResolveClaimType(name, types),
                         _ => null,
                     };
                     if (target == null) continue;
@@ -852,39 +850,66 @@ public static class UmmBridge
         if (claimed.Count > 0) ModAssemblies.Log.Info($"[umm-bridge] claimed {claimed.Count} method(s) for JALib on 0Harmony: {string.Join(", ", claimed)}");
     }
 
-    /// <summary>Every loaded type by full name, then by short name where that is free: TypeByName's two passes, done once.</summary>
-    static Dictionary<string, Type> IndexLoadedTypes()
+    /// <summary>
+    /// The types loaded now, by full name, else by short name: TypeByName's two passes. Each name is asked of the
+    /// assemblies; listing every type's full name up front took 0.9 s with the game's 30,000. The short names are
+    /// listed at the first miss, and misses are normal here (another game version's class, a mod not loaded yet).
+    /// </summary>
+    internal sealed class LoadedTypes
     {
-        var all = new List<Type>();
-        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        static readonly char[] NotPlain = { ',', '[', ']', '*', '&', '\\' }; // GetType would read these as more than a name
+        readonly Assembly[] _assemblies = AppDomain.CurrentDomain.GetAssemblies();
+        readonly Dictionary<string, Type?> _found = new();
+        Dictionary<string, Type>? _short;
+
+        internal Type? Find(string name)
         {
-            try { all.AddRange(assembly.GetTypes()); }
-            catch (ReflectionTypeLoadException e) { all.AddRange(e.Types.Where(t => t != null)!); }
-            catch { }
+            if (_found.TryGetValue(name, out var found)) return found;
+            return _found[name] = name.Length == 0 || name.IndexOfAny(NotPlain) >= 0 ? null : ByFullName(name) ?? ByShortName(name);
         }
-        var index = new Dictionary<string, Type>();
-        foreach (var type in all)
-            if (type.FullName != null && !index.ContainsKey(type.FullName)) index[type.FullName] = type;
-        foreach (var type in all)
-            if (!index.ContainsKey(type.Name)) index[type.Name] = type;
-        return index;
+
+        Type? ByFullName(string name)
+        {
+            foreach (var a in _assemblies)
+                try { if (a.GetType(name, false) is { } t) return t; }
+                catch { }
+            return null;
+        }
+
+        Type? ByShortName(string name)
+        {
+            if (_short == null)
+            {
+                _short = new();
+                foreach (var a in _assemblies)
+                {
+                    Type?[] types;
+                    try { types = a.GetTypes(); }
+                    catch (ReflectionTypeLoadException e) { types = e.Types; }
+                    catch { continue; }
+                    foreach (var t in types)
+                        if (t != null && !_short.ContainsKey(t.Name)) _short[t.Name] = t;
+                }
+            }
+            return _short.TryGetValue(name, out var found) ? found : null;
+        }
     }
 
     /// <summary>A [JAPatch] typeof() target; null when it is not loaded.</summary>
-    internal static Type? ResolveClaimType(TypeReference type, Dictionary<string, Type> index)
+    internal static Type? ResolveClaimType(TypeReference type, LoadedTypes types)
     {
         if (type is GenericInstanceType generic)
         {
-            var definition = ResolveClaimType(generic.ElementType, index);
-            var arguments = generic.GenericArguments.Select(a => ResolveClaimType(a, index)).ToArray();
+            var definition = ResolveClaimType(generic.ElementType, types);
+            var arguments = generic.GenericArguments.Select(a => ResolveClaimType(a, types)).ToArray();
             if (definition == null || arguments.Any(a => a == null)) return null;
             try { return definition.MakeGenericType(arguments!); }
             catch (ArgumentException) { return null; }
         }
-        return index.TryGetValue(type.FullName.Replace('/', '+'), out var found) ? found : null;
+        return types.Find(type.FullName.Replace('/', '+'));
     }
 
     /// <summary>A [JAPatch] class-name target; null when it is not loaded.</summary>
-    internal static Type? ResolveClaimType(string name, Dictionary<string, Type> index)
-        => index.TryGetValue(name, out var found) ? found : name.Contains(',') ? Type.GetType(name, false) : null;
+    internal static Type? ResolveClaimType(string name, LoadedTypes types)
+        => types.Find(name) ?? (name.Contains(',') ? Type.GetType(name, false) : null);
 }
