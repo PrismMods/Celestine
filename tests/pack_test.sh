@@ -85,8 +85,12 @@ launch "$base" "A Dance 얼불춤/ADanceOfFireAndIce.app"   # relative to the ca
 # Input Monitoring in Terminal's name.
 mkdir "$base/bin"
 printf '#!/bin/sh\nfor a in "$@"; do printf "%%s\\n" "$a"; done\n' > "$base/bin/open"
-chmod +x "$base/bin/open"
-out="$(cd / && PATH="$base/bin:$PATH" "$root/Play without Steam.command")" || fail "Play without Steam.command exited non-zero"
+# Then it closes the Terminal window it opened in (a stub that records the script it was given).
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/osascript.args"\n' "$base" > "$base/bin/osascript"
+chmod +x "$base/bin/open" "$base/bin/osascript"
+out="$(cd / && TERM_PROGRAM=Apple_Terminal CELESTINE_TTY=/dev/ttys999 PATH="$base/bin:$PATH" "$root/Play without Steam.command")" || fail "Play without Steam.command exited non-zero"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$base/osascript.args" ] && break; sleep 0.2; done
+grep -q 'tty of t is "/dev/ttys999"' "$base/osascript.args" 2>/dev/null || fail "Play without Steam.command did not close its Terminal window"
 real="$(cd "$root" && pwd)"
 [ "$out" = "--env
 DOORSTOP_ENABLED=1
