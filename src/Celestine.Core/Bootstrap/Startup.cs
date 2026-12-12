@@ -129,6 +129,7 @@ internal static class Startup
     // From the first scnSplash.Start: the loading screen loads mods across frames, or (setting off, or no screen) all now.
     internal static void LoadMods()
     {
+        try { MarkModded(); } catch (Exception e) { Fail("marking the game log as modded", e); }
         var run = Begin();
         var screen = true;
         try { screen = LoadingScreenOn(run.Store); } catch (Exception e) { Fail("reading the loading screen setting", e); }
@@ -266,6 +267,10 @@ internal static class Startup
     // Unity calls get their own methods (spike): a Unity type that will not load fails that call, not LoadMods' JIT.
     [MethodImpl(MethodImplOptions.NoInlining)]
     static string GameVersion() => Application.version;
+
+    // 7th Beat Games' modding rules: the game's own log must say it is modded.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void MarkModded() => UnityEngine.Debug.Log($"This game is modded ({LoaderInfo.Name} {LoaderInfo.Version.ToString(3)}).");
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void CreateMenu(IReadOnlyList<MenuRow> rows, SettingsStore store, string? gameVersion, ModSession? session, Diagnosis? diagnosis)
