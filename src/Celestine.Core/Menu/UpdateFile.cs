@@ -1,0 +1,31 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Newtonsoft.Json.Linq;
+
+namespace Celestine;
+
+/// <summary>What FINAL learned about one mod: a newer release (<see cref="Update"/>), or the game build it was made for
+/// when the installed one doesn't fit (<see cref="Game"/>), and whether switching to <see cref="Branch"/> would fix it.</summary>
+internal sealed record UpdateHint(string? Update, string? Game, string? Branch, bool Switch);
+
+/// <summary>Reads <c>celestine/updates.json</c>, which FINAL writes. Celestine stays offline and never writes it.</summary>
+internal static class UpdateFile
+{
+    /// <summary>Per mod id (any case). A missing, half-written or garbled file is empty: no dots, no hints.</summary>
+    public static IReadOnlyDictionary<string, UpdateHint> Read(string path)
+    {
+        var hints = new Dictionary<string, UpdateHint>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (!File.Exists(path) || JToken.Parse(File.ReadAllText(path)) is not JObject { } root || root["mods"] is not JObject mods) return hints;
+            foreach (var p in mods.Properties())
+                if (p.Value is JObject m)
+                    hints[p.Name] = new UpdateHint(Str(m["update"]), Str(m["game"]), Str(m["branch"]), m["switch"] is { Type: JTokenType.Boolean } s && (bool)s);
+        }
+        catch (Exception) { hints.Clear(); } // FINAL's file, not the player's: nothing to report in the menu
+        return hints;
+    }
+
+    static string? Str(JToken? t) => t is { Type: JTokenType.String } ? (string?)t : null;
+}

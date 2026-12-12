@@ -169,6 +169,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         ReloadOutcome outcome;
         try { outcome = _session!.Reload(id); }
         catch (Exception e) { _log.Error($"menu: reloading {id} failed", e); return; }
+        _updates = null; _problemViews.Clear(); _failKind.Clear(); // FINAL may have rewritten updates.json since
         Changed(new HashSet<string>(outcome.Mods.Select(m => m.Id), StringComparer.OrdinalIgnoreCase));
     }
 
@@ -686,13 +687,24 @@ public sealed class MenuBehaviour : MonoBehaviour
     (MenuDot Dot, string Tip) Dot(MenuRow row)
     {
         int gui = _errors.Count(row.Id), problems = ProblemCount(row);
-        var dot = MenuModel.DotOf(row.State, row.Off, row.Error, gui + problems);
-        return (dot, row.Off ? MenuText.T("Off") : dot == MenuDot.Attention && gui > 0 ? MenuText.T("Its settings had an error; see celestine/Logs/latest.log")
+        var hint = Hint(row.Id);
+        var dot = MenuModel.DotOf(row.State, row.Off, row.Error, gui + problems, hint?.Update is { } u && u != row.Version);
+        return (dot, row.Off ? MenuText.T("Off") : dot == MenuDot.Update ? MenuText.T("Update {0} available in FINAL", hint!.Update!)
+            : dot == MenuDot.Attention && gui > 0 ? MenuText.T("Its settings had an error; see celestine/Logs/latest.log")
             : dot == MenuDot.Attention && problems > 0 && row.Error == null && row.State == ModState.Loaded ? MenuText.T("Problems")
             : FirstLine(row.Error) ?? MenuText.T(StateNames[(int)row.State]));
     }
 
     int ProblemCount(MenuRow row) => _diagnosis?.ProblemCount(row.Id) ?? 0;
+
+    // FINAL's updates.json: read on first use (the menu's first draw) and again after a reload, never per frame.
+    IReadOnlyDictionary<string, UpdateHint>? _updates;
+
+    UpdateHint? Hint(string id)
+    {
+        _updates ??= _paths == null ? new Dictionary<string, UpdateHint>() : UpdateFile.Read(_paths.UpdatesPath);
+        return _updates.TryGetValue(id, out var h) ? h : null;
+    }
 
     /// <summary>Makes the group just drawn open <paramref name="id"/>'s pane on a click.</summary>
     void Selectable(MenuStyles s, string id, bool chosen)
@@ -842,7 +854,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         string? line = null;
         try
         {
-            if (!string.IsNullOrEmpty(row.Error) && Triage.Classify(row.Error!) is { Kind: not ProblemKind.ModError } p) line = NoticeText.KindLine(p.Kind, p.Detail);
+            if (!string.IsNullOrEmpty(row.Error) && Triage.Classify(row.Error!) is { Kind: not ProblemKind.ModError } p) line = NoticeText.KindLine(p.Kind, p.Detail, Hint(row.Id));
         }
         catch (Exception e) { _log.Error($"menu: reading {row.Id}'s error failed", e); }
         _failKind[row.Id] = (row.Error, line);
@@ -884,7 +896,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             return;
         }
         var stamp = NoticeText.Stamp(ps);
-        if (!_problemViews.TryGetValue(row.Id, out var v) || v.Stamp != stamp || v.Line.Length != ps.Count) _problemViews[row.Id] = v = BuildProblems(ps, stamp, NameOf);
+        if (!_problemViews.TryGetValue(row.Id, out var v) || v.Stamp != stamp || v.Line.Length != ps.Count) _problemViews[row.Id] = v = BuildProblems(ps, stamp, NameOf, Hint(row.Id));
         Array.Clear(v.Sums, 0, v.Sums.Length);
         for (var i = 0; i < ps.Count; i++) v.Sums[v.Line[i]] += ps[i].Count;
         for (var j = 0; j < v.Sums.Length; j++)
@@ -922,14 +934,14 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.Space(s.Px(10));
     }
 
-    static ProblemView BuildProblems(IReadOnlyList<ModProblem> ps, int stamp, Func<string, string> nameOf)
+    static ProblemView BuildProblems(IReadOnlyList<ModProblem> ps, int stamp, Func<string, string> nameOf, UpdateHint? hint)
     {
-        var lines = NoticeText.Lines(ps, nameOf);
+        var lines = NoticeText.Lines(ps, nameOf, hint);
         var words = lines.Select(l => l.Kind).ToList();
         var v = new ProblemView
         {
             Stamp = stamp,
-            Line = ps.Select(p => words.IndexOf(NoticeText.Line(p, nameOf))).ToArray(),
+            Line = ps.Select(p => words.IndexOf(NoticeText.Line(p, nameOf, hint))).ToArray(),
             Kind = lines.Select(l => new GUIContent(l.Kind)).ToArray(),
             Advice = lines.Select(l => new GUIContent(l.Advice)).ToArray(),
             Count = lines.Select(l => NoticeText.Count(l.Problem, l.Count) is { } c ? new GUIContent(c) : null).ToArray(),
@@ -979,7 +991,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     NoticeView BuildNotice(MenuStyles s, Notice n)
     {
         var v = new NoticeView { For = n, S = s, Lang = MenuText.Current };
-        var (title, body) = NoticeText.Of(n, NameOf);
+        var (title, body) = NoticeText.Of(n, NameOf, n.Mods.Count == 1 ? Hint(n.Mods[0]) : null);
         v.Title = new GUIContent(title);
         if (body.Length > 0) v.Body = new GUIContent(body);
         v.Buttons = new[] { "Turn off", "Ignore", "Don't ask again", "Turn back on", "Keep off" }.Select(t => new GUIContent(MenuText.T(t))).ToArray();

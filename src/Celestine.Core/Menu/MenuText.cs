@@ -95,6 +95,11 @@ public static class MenuText
         ["{0} is causing errors"] = ("{0} 모드에서 오류가 나고 있습니다", "{0} 正在导致错误"),
         ["One of these mods is causing errors: {0}"] = ("이 중 한 모드에서 오류가 나고 있습니다: {0}", "其中一个模组正在导致错误：{0}"),
         ["Made for a different game version"] = ("다른 게임 버전용으로 만들어졌습니다", "是为其他游戏版本制作的"),
+        // FINAL's updates.json
+        ["Update {0} available in FINAL"] = ("FINAL에서 {0} 업데이트 가능", "可在 FINAL 中更新到 {0}"),
+        ["Made for game {0}"] = ("게임 {0}용으로 만들어졌습니다", "为游戏 {0} 制作"),
+        ["Switch the game to the {0} branch"] = ("게임을 {0} 브랜치로 바꾸세요", "请将游戏切换到 {0} 分支"),
+        ["Wait for a mod update"] = ("모드 업데이트를 기다리세요", "请等待模组更新"),
         ["Missing something it needs: {0}"] = ("필요한 것이 없습니다: {0}", "缺少所需的内容：{0}"),
         ["Error in the mod"] = ("모드 자체의 오류", "模组自身出错"),
         ["Turn it off, or update it if a newer version exists"] = ("끄거나, 새 버전이 있다면 업데이트하세요", "请将其关闭，或在有新版本时更新"),

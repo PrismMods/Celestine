@@ -1,0 +1,54 @@
+using System.IO;
+using NUnit.Framework;
+
+namespace Celestine.Tests;
+
+public class UpdateFileTests
+{
+    string _path = "";
+
+    [SetUp] public void SetUp() => _path = Path.Combine(Path.GetTempPath(), "cel-updates-" + System.Guid.NewGuid().ToString("N") + ".json");
+    [TearDown] public void TearDown() { if (File.Exists(_path)) File.Delete(_path); }
+
+    [Test]
+    public void UpdateFile_ReadsPinnedShape()
+    {
+        File.WriteAllText(_path, @"{ ""checked"": ""2026-12-12T21:00:00Z"",
+  ""mods"": { ""XPerfect"": { ""update"": ""3.1.0"" },
+            ""TUFHelper"": { ""game"": ""3.3.2 r140"", ""branch"": ""public"", ""switch"": true } } }");
+        var u = UpdateFile.Read(_path);
+        Assert.That(u["XPerfect"], Is.EqualTo(new UpdateHint("3.1.0", null, null, false)));
+        Assert.That(u["TUFHelper"], Is.EqualTo(new UpdateHint(null, "3.3.2 r140", "public", true)));
+        Assert.That(u.Count, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void UpdateFile_MissingFile_Empty() => Assert.That(UpdateFile.Read(_path), Is.Empty);
+
+    [TestCase("{\"mods\": {\"A\": {\"update\": \"1")] // half-written
+    [TestCase("{\"mods\": [1, 2]}")]
+    [TestCase("[]")]
+    [TestCase("")]
+    [TestCase("not json")]
+    public void UpdateFile_Garbled_Empty(string text) // Review Focus 1
+    {
+        File.WriteAllText(_path, text);
+        Assert.That(UpdateFile.Read(_path), Is.Empty);
+    }
+
+    [Test]
+    public void UpdateFile_WrongTypes_SkipsThoseFields()
+    {
+        File.WriteAllText(_path, "{\"mods\": {\"A\": {\"update\": 3, \"game\": \"3.3.2 r140\", \"switch\": \"yes\"}, \"B\": 7}}");
+        var u = UpdateFile.Read(_path);
+        Assert.That(u["A"], Is.EqualTo(new UpdateHint(null, "3.3.2 r140", null, false)));
+        Assert.That(u.ContainsKey("B"), Is.False);
+    }
+
+    [Test]
+    public void UpdateFile_KeysCaseInsensitive() // Review Focus 5
+    {
+        File.WriteAllText(_path, "{\"mods\": {\"xperfect\": {\"update\": \"3.1.0\"}}}");
+        Assert.That(UpdateFile.Read(_path)["XPerfect"].Update, Is.EqualTo("3.1.0"));
+    }
+}

@@ -112,6 +112,35 @@ public class NoticeTextTests
         var (title, _) = NoticeText.Of(new Notice(new[] { "q" }, ProblemKind.GameVersion, "", false), Name);
         Assert.That(title, Is.EqualTo(MenuText.Table["{0} is causing errors"].Ko.Replace("{0}", "Quartz")));
     }
+
+    [Test]
+    public void GameVersionAdvice_WithHint_Switch()
+    {
+        var hint = new UpdateHint(null, "3.3.2 r140", "public", true);
+        Assert.That(NoticeText.KindLine(ProblemKind.GameVersion, "Foo.bar", hint), Is.EqualTo("Made for game 3.3.2 r140"));
+        Assert.That(NoticeText.Advice(ProblemKind.GameVersion, hint), Is.EqualTo("Switch the game to the public branch"));
+    }
+
+    [Test]
+    public void GameVersionAdvice_WithHint_Wait()
+    {
+        var hint = new UpdateHint(null, "3.3.2 r140", "public", false);
+        Assert.That(NoticeText.Advice(ProblemKind.GameVersion, hint), Is.EqualTo("Wait for a mod update"));
+        MenuText.Current = MenuLang.Ko;
+        Assert.That(NoticeText.KindLine(ProblemKind.GameVersion, "Foo.bar", hint), Is.EqualTo("게임 3.3.2 r140용으로 만들어졌습니다"));
+    }
+
+    [Test]
+    public void GameVersionAdvice_WithoutHint_Unchanged()
+    {
+        Assert.That(NoticeText.KindLine(ProblemKind.GameVersion, "Foo.bar", null), Is.EqualTo("Made for a different game version"));
+        Assert.That(NoticeText.Advice(ProblemKind.GameVersion, new UpdateHint("2.0", null, null, false)), Is.EqualTo("Turn it off, or update it if a newer version exists"));
+        Assert.That(NoticeText.Advice(ProblemKind.ModError, new UpdateHint(null, "3.3.2 r140", "public", true)), Is.EqualTo("Turn it off and tell its author"));
+        var lines = NoticeText.Lines(new[] { new ModProblem(ProblemKind.GameVersion, "X.y", "t", "", 1, new string[0]) }, id => id, new UpdateHint(null, "3.3.2 r140", "alpha", true));
+        Assert.That(lines[0].Kind, Is.EqualTo("Made for game 3.3.2 r140"));
+        Assert.That(lines[0].Advice, Is.EqualTo("Switch the game to the alpha branch"));
+    }
+
 }
 
 public class UpdateLinkTests
@@ -126,4 +155,5 @@ public class UpdateLinkTests
         both.HomePage = null;
         Assert.That(CelestineHost.UpdateLink(both), Is.Null);
     }
+
 }

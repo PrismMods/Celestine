@@ -31,6 +31,7 @@ public class MenuTextTests
         "The game closed while {0} was starting, so it's off now", "Turn back on", "Keep off", "Problems", "Details",
         "{0} errors", "Notify me about this mod",
         "{0} and {1} change the same game code ({2})", "These two mods change the same game code; turn one of them off.",
+        "Update {0} available in FINAL", "Made for game {0}", "Switch the game to the {0} branch", "Wait for a mod update",
     };
 
     [Test]

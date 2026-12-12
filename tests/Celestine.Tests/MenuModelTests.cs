@@ -435,6 +435,7 @@ public class MenuModelTests
         Assert.That(MenuModel.DotOf(ModState.Loaded, false, null, 2, update: true), Is.EqualTo(MenuDot.Attention), "an error before an update");
         Assert.That(MenuModel.DotOf(ModState.Skipped, false, "needs JALib", 0), Is.EqualTo(MenuDot.Attention));
         Assert.That(MenuModel.DotOf(ModState.Failed, false, "boom", 0), Is.EqualTo(MenuDot.Failed));
+        Assert.That(MenuModel.DotOf(ModState.Failed, false, "boom", 0, update: true), Is.EqualTo(MenuDot.Failed), "red before an update");
         Assert.That(MenuModel.DotOf(ModState.Unsupported, false, null, 0), Is.EqualTo(MenuDot.Failed));
         Assert.That(MenuModel.DotOf(ModState.Failed, true, "boom", 0), Is.EqualTo(MenuDot.Off), "off says off");
     }

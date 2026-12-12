@@ -8,30 +8,32 @@ namespace Celestine;
 /// <summary>The words of a compatibility notice, in the menu's language. Pure: names come from the caller.</summary>
 internal static class NoticeText
 {
-    public static (string Title, string Body) Of(Notice n, Func<string, string> nameOf)
+    public static (string Title, string Body) Of(Notice n, Func<string, string> nameOf, UpdateHint? hint = null)
     {
         var names = string.Join(", ", n.Mods.Select(nameOf));
         if (n.Crash) return (MenuText.T("The game closed while {0} was starting, so it's off now", names), "");
         var title = n.Mods.Count == 1 ? MenuText.T("{0} is causing errors", names) : MenuText.T("One of these mods is causing errors: {0}", names);
-        return (title, KindLine(n.Kind, n.Detail) + "\n" + Advice(n.Kind));
+        return (title, KindLine(n.Kind, n.Detail, hint) + "\n" + Advice(n.Kind, hint));
     }
 
-    /// <summary>What kind of failure it is, in plain words; <paramref name="detail"/> names the missing thing.</summary>
-    public static string KindLine(ProblemKind kind, string detail) => kind switch
+    /// <summary>What kind of failure it is, in plain words; <paramref name="detail"/> names the missing thing, and FINAL's
+    /// <paramref name="hint"/> names the game build a game-version problem's mod was made for.</summary>
+    public static string KindLine(ProblemKind kind, string detail, UpdateHint? hint = null) => kind switch
     {
+        ProblemKind.GameVersion when hint?.Game is { } game => MenuText.T("Made for game {0}", game),
         ProblemKind.GameVersion => MenuText.T("Made for a different game version"),
         ProblemKind.Missing => MenuText.T("Missing something it needs: {0}", detail),
         _ => MenuText.T("Error in the mod"),
     };
 
     /// <summary>A problem as the player reads it: a conflict names both mods, the rest are <see cref="KindLine"/>.</summary>
-    public static string Line(ModProblem p, Func<string, string> nameOf) => p.Kind == ProblemKind.Conflict && p.Candidates.Count >= 2
+    public static string Line(ModProblem p, Func<string, string> nameOf, UpdateHint? hint = null) => p.Kind == ProblemKind.Conflict && p.Candidates.Count >= 2
         ? MenuText.T("{0} and {1} change the same game code ({2})", nameOf(p.Candidates[0]), nameOf(p.Candidates[1]), p.Detail)
-        : KindLine(p.Kind, p.Detail);
+        : KindLine(p.Kind, p.Detail, hint);
 
     /// <summary>One line per kind of problem as the player reads it (same words merged), its advice and total count, first seen first.</summary>
-    public static IReadOnlyList<(string Kind, string Advice, int Count, ProblemKind Problem)> Lines(IReadOnlyList<ModProblem> ps, Func<string, string> nameOf) =>
-        ps.GroupBy(p => Line(p, nameOf)).Select(g => (g.Key, Advice(g.First().Kind), g.Sum(p => p.Count), g.First().Kind)).ToList();
+    public static IReadOnlyList<(string Kind, string Advice, int Count, ProblemKind Problem)> Lines(IReadOnlyList<ModProblem> ps, Func<string, string> nameOf, UpdateHint? hint = null) =>
+        ps.GroupBy(p => Line(p, nameOf, hint)).Select(g => (g.Key, Advice(g.First().Kind, hint), g.Sum(p => p.Count), g.First().Kind)).ToList();
 
     /// <summary>The Details fold without a name lookup: mod ids stand for names.</summary>
     public static string Details(IReadOnlyList<ModProblem> ps) => Details(ps, id => id);
@@ -71,8 +73,11 @@ internal static class NoticeText
         return sb.ToString();
     }
 
-    public static string Advice(ProblemKind kind) => kind switch
+    public static string Advice(ProblemKind kind, UpdateHint? hint = null) => kind switch
     {
+        ProblemKind.GameVersion when hint?.Game != null => hint.Switch && hint.Branch is { } branch
+            ? MenuText.T("Switch the game to the {0} branch", branch)
+            : MenuText.T("Wait for a mod update"),
         ProblemKind.ModError => MenuText.T("Turn it off and tell its author"),
         ProblemKind.Conflict => MenuText.T("These two mods change the same game code; turn one of them off."),
         _ => MenuText.T("Turn it off, or update it if a newer version exists"),
