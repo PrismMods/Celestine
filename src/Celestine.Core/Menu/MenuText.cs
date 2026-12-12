@@ -95,8 +95,6 @@ public static class MenuText
         ["{0} is causing errors"] = ("{0} 모드에서 오류가 나고 있습니다", "{0} 正在导致错误"),
         ["One of these mods is causing errors: {0}"] = ("이 중 한 모드에서 오류가 나고 있습니다: {0}", "其中一个模组正在导致错误：{0}"),
         ["Made for a different game version"] = ("다른 게임 버전용으로 만들어졌습니다", "是为其他游戏版本制作的"),
-        ["Needs a newer game version"] = ("더 최신 버전의 게임이 필요합니다", "需要更新版本的游戏"),
-        ["Update the game, or turn this mod off"] = ("게임을 업데이트하거나 이 모드를 끄세요", "请更新游戏，或关闭此模组"),
         ["Missing something it needs: {0}"] = ("필요한 것이 없습니다: {0}", "缺少所需的内容：{0}"),
         ["Error in the mod"] = ("모드 자체의 오류", "模组自身出错"),
         ["Turn it off, or update it if a newer version exists"] = ("끄거나, 새 버전이 있다면 업데이트하세요", "请将其关闭，或在有新版本时更新"),

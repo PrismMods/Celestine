@@ -4,8 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace Celestine;
 
-/// <summary>GameVersion: the mod is the old one, or just made for another version. GameTooOld: the mod says the game is.</summary>
-internal enum ProblemKind { GameVersion, GameTooOld, Missing, ModError }
+internal enum ProblemKind { GameVersion, Missing, ModError }
 
 /// <summary>Detail: the missing member or type, the missing assembly name, or the error's first line.</summary>
 internal sealed record Problem(ProblemKind Kind, string Detail);
@@ -28,7 +27,8 @@ internal static class Triage
     static readonly Regex MethodNotFound = new(@"Method not found:\s*(?:.*\s)?([^\s(]+)");
     static readonly Regex TypeNotLoaded = new(@"Could not load type '([^']+)'");
     static readonly Regex AssemblyNotLoaded = new(@"Could not load file or assembly '([^',]+)");
-    // A mod that checks for what it needs itself and says so, without an exception (Course Mod).
+    // A mod that checks for what it needs itself and says so, without an exception (Course Mod). "Too old" is its guess:
+    // it says so on the newest game too, so this only means the versions don't match.
     // ponytail: this one English wording; add others as mods turn up that say it differently.
     static readonly Regex GameTooOld = new(@"\bgame version is too old\b", RegexOptions.IgnoreCase);
     static readonly Regex MissingPart = new(@"\bMissing:\s*(.+)$");
@@ -63,7 +63,7 @@ internal static class Triage
             case "FileNotFoundException" or "FileLoadException" when AssemblyNotLoaded.Match(message) is { Success: true } a:
                 return new(ProblemKind.Missing, a.Groups[1].Value);
             default:
-                if (GameTooOld.IsMatch(first)) return new(ProblemKind.GameTooOld, MissingPart.Match(first) is { Success: true } part ? part.Groups[1].Value : first);
+                if (GameTooOld.IsMatch(first)) return new(ProblemKind.GameVersion, MissingPart.Match(first) is { Success: true } part ? part.Groups[1].Value : first);
                 return new(ProblemKind.ModError, first);
         }
     }

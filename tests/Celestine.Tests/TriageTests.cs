@@ -21,13 +21,14 @@ public class TriageTests
         Assert.That(t, Is.EqualTo(new Problem(ProblemKind.GameVersion, "Bar")));
     }
 
-    // Course Mod checks for the members it needs itself and says so in its log line; no exception is thrown.
-    [Test] public void Classify_ModSaysGameTooOld()
+    // Course Mod checks for the members it needs itself and says so in its log line; no exception is thrown. It guesses the
+    // game is too old, but says the same on the newest game: a missing member doesn't tell which of the two is behind.
+    [Test] public void Classify_ModSaysGameTooOld_OnlyThatVersionsDiffer()
     {
         var p = Triage.Classify("This game version is too old for CourseMod; update the game. Missing: scrMarginTracker.progressiveXAcc");
-        Assert.That(p, Is.EqualTo(new Problem(ProblemKind.GameTooOld, "scrMarginTracker.progressiveXAcc")));
+        Assert.That(p, Is.EqualTo(new Problem(ProblemKind.GameVersion, "scrMarginTracker.progressiveXAcc")));
         const string bare = "Sorry, your game version is too old";
-        Assert.That(Triage.Classify(bare), Is.EqualTo(new Problem(ProblemKind.GameTooOld, bare)));
+        Assert.That(Triage.Classify(bare), Is.EqualTo(new Problem(ProblemKind.GameVersion, bare)));
         Assert.That(Triage.Classify("could not update the game object").Kind, Is.EqualTo(ProblemKind.ModError));
     }
 
