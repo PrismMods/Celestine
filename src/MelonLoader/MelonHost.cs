@@ -152,6 +152,7 @@ public sealed class MelonHost : IForeignHost
         public bool Enabled => true;
         public bool CanToggle => false;
         public bool HasGUI => false;
+        public string? UpdateUrl => _m.Info.DownloadLink;
         public Assembly? Assembly => _m.MelonAssembly.Assembly;
         IReadOnlyList<SettingField>? _fields;
         int _fieldsFor = -1;

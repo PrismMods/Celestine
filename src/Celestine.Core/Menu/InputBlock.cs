@@ -19,7 +19,15 @@ internal static class InputBlock
     static Action? _clearAsync;
 
     static volatile bool _screen;
-    static bool Blocking => _on || _screen;
+    static volatile bool _card;
+    static bool Blocking => _on || _screen || _card;
+
+    /// <summary>The pointer is over the diagnosis notice: a click on it is not the game's. Set by the menu as the pointer moves.</summary>
+    internal static bool Card
+    {
+        get => _card;
+        set { if (_card == value) return; _card = value; try { _clearAsync?.Invoke(); } catch { } }
+    }
 
     /// <summary>The loading screen is up: the game gets no input, as while the menu is open.</summary>
     internal static bool Screen

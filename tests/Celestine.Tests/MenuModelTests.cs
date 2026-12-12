@@ -159,6 +159,7 @@ public class MenuModelTests
         public bool Enabled => true;
         public bool CanToggle { get; set; }
         public bool HasGUI { get; set; }
+        public string? UpdateUrl => null;
         public System.Reflection.Assembly? Assembly => null;
         public System.Collections.Generic.IReadOnlyList<SettingField> Fields => Array.Empty<SettingField>();
         public void SetEnabled(bool on) { }

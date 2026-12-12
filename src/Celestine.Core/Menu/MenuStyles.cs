@@ -28,7 +28,7 @@ internal sealed class MenuStyles
     public readonly float Scale;
     public readonly GUIStyle Window, Bar, Title, Summary, Side, Section, List, Row, RowSel, Name, Pane, PaneTitle, Version,
         Label, Small, Value, Error, Note, Reason, ReasonDim, Button, Primary, Switch, SwitchHead, Field, Slider, Thumb, Swatch, Foot, Hint,
-        SectionRow, SectionRowHover, SectionPlain, SectionHead, Chevron, Fold, ListButton, PathDim, PathLast, PathBack, Logo, Card, TitleVersion;
+        SectionRow, SectionRowHover, SectionPlain, SectionHead, Chevron, Fold, ListButton, PathDim, PathLast, PathBack, Logo, Card, NoticeCard, NoticeTitle, TitleVersion;
     public readonly float ControlH, Grip;
     public readonly Texture2D GripTex, Divider;
     public float Hair => _line;
@@ -168,6 +168,10 @@ internal sealed class MenuStyles
         // A hover note: a small raised card by the pointer.
         Card = Soft(RaisedHover, Pressed, _rs); Card.padding = Offsets(Px(10), Px(10), Px(6), Px(7));
         Card.fontSize = (int)Px(12); Card.wordWrap = true; SetText(Card, Text);
+
+        // The compatibility notice: the hover card's look, roomier; its title wraps in bold.
+        NoticeCard = new GUIStyle(Card) { padding = Offsets(Px(14), Px(14), Px(14), Px(14)) };
+        NoticeTitle = TextStyle(14, Text); NoticeTitle.fontStyle = FontStyle.Bold; NoticeTitle.wordWrap = true;
 
         // The loader's version beside the title, small and dim.
         TitleVersion = TextStyle(11, Dim); TitleVersion.alignment = TextAnchor.MiddleLeft; TitleVersion.fixedHeight = ControlH;

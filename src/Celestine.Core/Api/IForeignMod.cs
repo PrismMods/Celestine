@@ -10,6 +10,8 @@ public interface IForeignMod
     bool Enabled { get; }
     bool CanToggle { get; }
     bool HasGUI { get; }
+    /// <summary>Where a newer version can be had (UMM: HomePage, else Repository; ML: DownloadLink), if the mod says.</summary>
+    string? UpdateUrl { get; }
     /// <summary>The mod's own assembly; null when it never loaded.</summary>
     Assembly? Assembly { get; }
     /// <summary>Settings the menu draws for it (ML: its preference entries); empty for UMM, which draws its own.</summary>

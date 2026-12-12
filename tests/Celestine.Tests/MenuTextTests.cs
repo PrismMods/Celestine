@@ -23,6 +23,26 @@ public class MenuTextTests
         }
     }
 
+    static readonly string[] DiagnosisKeys =
+    {
+        "{0} is causing errors", "One of these mods is causing errors: {0}", "Made for a different game version",
+        "Missing something it needs: {0}", "Error in the mod", "Turn it off, or update it if a newer version exists",
+        "Turn it off and tell its author", "Turn off", "Ignore", "Don't ask again", "Update", "Check for a newer version",
+        "The game closed while {0} was starting, so it's off now", "Turn back on", "Keep off", "Problems", "Details",
+        "{0} errors", "Notify me about this mod",
+    };
+
+    [Test]
+    public void TheDiagnosisKeys_AreTranslated()
+    {
+        foreach (var k in DiagnosisKeys)
+        {
+            Assert.That(MenuText.Table.ContainsKey(k), Is.True, k);
+            Assert.That(MenuText.Table[k].Ko, Is.Not.EqualTo(k), "ko: " + k);
+            Assert.That(MenuText.Table[k].Zh, Is.Not.EqualTo(k), "zh: " + k);
+        }
+    }
+
     [Test]
     public void AnUnknownKey_ShowsAsWritten_InEveryLanguage()
     {

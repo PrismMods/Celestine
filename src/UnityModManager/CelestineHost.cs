@@ -154,6 +154,7 @@ public sealed class CelestineHost : IForeignHost
         public bool Enabled => _e.Active;
         public bool CanToggle => _e.Toggleable;
         public bool HasGUI => _e.OnGUI != null;
+        public string? UpdateUrl => _e.Info.HomePage ?? _e.Info.Repository;
         public Assembly? Assembly => _e.Assembly;
         public System.Collections.Generic.IReadOnlyList<SettingField> Fields => Array.Empty<SettingField>();
 

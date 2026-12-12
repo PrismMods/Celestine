@@ -134,6 +134,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         _lang = lang;
         MenuText.Current = lang;
         _close = _fieldOn = _fieldOff = _gameLang = null;
+        _problemViews.Clear(); _failKind.Clear();
         _reload.Clear();
         _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} · ADOFAI {_gameVersion ?? MenuText.T("unknown")}";
         _hint = MenuText.T("{0} to toggle", MenuKeys.Name(_cfg.menuKey, _cfg.menuMods));
@@ -214,6 +215,20 @@ public sealed class MenuBehaviour : MonoBehaviour
 
     // ---- frame ----
     void OnGUI()
+    {
+        var e = Event.current;
+        var repaint = e.type == EventType.Repaint;
+        // The notice card works with the menu open or closed. Its buttons see input before the window beneath; it paints after.
+        if (!repaint)
+        {
+            DrawNotice(e);
+            if (e.type == EventType.Used) return;
+        }
+        DrawGui();
+        if (repaint) DrawNotice(e);
+    }
+
+    void DrawGui()
     {
         var e = Event.current;
         var type = e.type; // controls Use() the event, so read it first
@@ -339,6 +354,8 @@ public sealed class MenuBehaviour : MonoBehaviour
     void Update()
     {
         _diagnosis?.Pump();
+        // A switch the notice card started with the menu closed: no Layout event comes then (useGUILayout is off), so here.
+        if (_switchPending != null && !useGUILayout) RunSwitch();
         if (_slide > 0 || _visible)
         {
             _slide = Mathf.MoveTowards(_slide, _visible ? 1f : 0f, Time.unscaledDeltaTime / (_visible ? SlideIn : SlideOut));
@@ -643,10 +660,14 @@ public sealed class MenuBehaviour : MonoBehaviour
 
     (MenuDot Dot, string Tip) Dot(MenuRow row)
     {
-        var dot = MenuModel.DotOf(row.State, row.Off, row.Error, _errors.Count(row.Id));
-        return (dot, row.Off ? MenuText.T("Off") : dot == MenuDot.Attention && _errors.Count(row.Id) > 0 ? MenuText.T("Its settings had an error; see celestine/Logs/latest.log")
+        int gui = _errors.Count(row.Id), problems = ProblemCount(row);
+        var dot = MenuModel.DotOf(row.State, row.Off, row.Error, gui + problems);
+        return (dot, row.Off ? MenuText.T("Off") : dot == MenuDot.Attention && gui > 0 ? MenuText.T("Its settings had an error; see celestine/Logs/latest.log")
+            : dot == MenuDot.Attention && problems > 0 && row.Error == null && row.State == ModState.Loaded ? MenuText.T("Problems")
             : FirstLine(row.Error) ?? MenuText.T(StateNames[(int)row.State]));
     }
+
+    int ProblemCount(MenuRow row) => _diagnosis?.ProblemsOf(row.Id).Count ?? 0;
 
     /// <summary>Makes the group just drawn open <paramref name="id"/>'s pane on a click.</summary>
     void Selectable(MenuStyles s, string id, bool chosen)
@@ -773,6 +794,232 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.EndHorizontal();
     }
 
+    // ---- what went wrong, in plain words ----
+    readonly Dictionary<string, (string? Error, string? Line)> _failKind = new(); // per failed row: its kind line, for the error it was made from
+
+    /// <summary>
+    /// A failed row's kind line ("Made for a different game version"), when the error is one Triage recognises; a plain
+    /// loader reason says enough itself, so ModError gets none.
+    /// </summary>
+    string? FailKind(MenuRow row)
+    {
+        if (_failKind.TryGetValue(row.Id, out var k) && ReferenceEquals(k.Error, row.Error)) return k.Line;
+        string? line = null;
+        try
+        {
+            if (!string.IsNullOrEmpty(row.Error) && Triage.Classify(row.Error!) is { Kind: not ProblemKind.ModError } p) line = NoticeText.KindLine(p.Kind, p.Detail);
+        }
+        catch (Exception e) { _log.Error($"menu: reading {row.Id}'s error failed", e); }
+        _failKind[row.Id] = (row.Error, line);
+        return line;
+    }
+
+    sealed class ProblemView
+    {
+        public int Stamp;
+        public GUIContent[] Kind = null!, Advice = null!, Count = null!;
+        public GUIContent Details = null!;
+    }
+
+    readonly Dictionary<string, ProblemView> _problemViews = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _detailsOpen = new(StringComparer.OrdinalIgnoreCase);
+    GUIContent? _updateC, _checkC, _turnOffC, _detailsC, _notifyC, _problemsC;
+
+    // The pane's Problems section: per problem its kind, advice and count; then Update (or where to look), Turn off, Details.
+    // Its text is rebuilt only when the problems change, which happens in Pump between frames, so a frame's passes match.
+    void DrawProblems(MenuStyles s, MenuRow row)
+    {
+        var ps = _diagnosis?.ProblemsOf(row.Id);
+        if (ps == null || ps.Count == 0) return;
+        var stamp = (int)MenuText.Current;
+        foreach (var p in ps) stamp = unchecked(stamp * 31 + p.Count + (p.Detail?.GetHashCode() ?? 0));
+        if (!_problemViews.TryGetValue(row.Id, out var v) || v.Stamp != stamp) _problemViews[row.Id] = v = BuildProblems(ps, stamp);
+        _problemsC ??= new GUIContent(MenuText.T("Problems"));
+        _updateC ??= new GUIContent(MenuText.T("Update")); _checkC ??= new GUIContent(MenuText.T("Check for a newer version"));
+        _turnOffC ??= new GUIContent(MenuText.T("Turn off")); _detailsC ??= new GUIContent(MenuText.T("Details"));
+        _notifyC ??= new GUIContent(MenuText.T("Notify me about this mod"));
+
+        GUILayout.Space(s.Px(14));
+        GUILayout.Label(_problemsC, s.Section);
+        for (var i = 0; i < v.Kind.Length; i++)
+        {
+            GUILayout.Label(v.Kind[i], s.Error);
+            GUILayout.Label(v.Advice[i], s.Note);
+            GUILayout.Label(v.Count[i], s.Note);
+        }
+        var url = LinkOf(row.Foreign?.UpdateUrl);
+        if (url == null) GUILayout.Label(_checkC, s.Note);
+        var open = _detailsOpen.Contains(row.Id);
+        var muted = _diagnosis!.IsMuted(row.Id);
+        GUILayout.BeginHorizontal();
+        if (url != null && GUILayout.Button(_updateC, s.Primary, GUILayout.ExpandWidth(false))) OpenLink(url);
+        if (_session != null && _session.IsOn(row.Id) && GUILayout.Button(_turnOffC, s.Button, GUILayout.ExpandWidth(false))) _switchPending = (row.Id, false);
+        if (GUILayout.Toggle(open, _detailsC, s.Button, GUILayout.ExpandWidth(false)) != open)
+        {
+            if (open) _detailsOpen.Remove(row.Id); else _detailsOpen.Add(row.Id);
+        }
+        if (muted && GUILayout.Button(_notifyC, s.Button, GUILayout.ExpandWidth(false))) _diagnosis.Unmute(row.Id);
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+        if (open) GUILayout.Label(v.Details, s.Note);
+        GUILayout.Space(s.Px(10));
+    }
+
+    static ProblemView BuildProblems(IReadOnlyList<ModProblem> ps, int stamp)
+    {
+        var v = new ProblemView
+        {
+            Stamp = stamp,
+            Kind = ps.Select(p => new GUIContent(NoticeText.KindLine(p.Kind, p.Detail))).ToArray(),
+            Advice = ps.Select(p => new GUIContent(NoticeText.Advice(p.Kind))).ToArray(),
+            Count = ps.Select(p => new GUIContent(MenuText.T("{0} errors", p.Count))).ToArray(),
+        };
+        var sb = new System.Text.StringBuilder();
+        foreach (var p in ps)
+        {
+            if (sb.Length > 0) sb.Append("\n\n");
+            sb.Append(p.Detail).Append('\n').Append(p.Text);
+            foreach (var line in p.Stack.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Take(8)) sb.Append('\n').Append(line);
+        }
+        v.Details = new GUIContent(sb.ToString());
+        return v;
+    }
+
+    // A mod's own metadata names the link: only web pages open, never a file or another program's scheme.
+    static string? LinkOf(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp) ? u.AbsoluteUri : null;
+
+    void OpenLink(string url)
+    {
+        try { Application.OpenURL(url); }
+        catch (Exception e) { _log.Error($"menu: could not open {url}", e); }
+    }
+
+    // ---- the notice card: bottom-right, menu open or closed; the game gets no input while the pointer is over it ----
+    sealed class NoticeView
+    {
+        public Notice For = null!;
+        public MenuStyles S = null!;
+        public MenuLang Lang;
+        public GUIContent Title = null!;
+        public GUIContent? Body;
+        public GUIContent[] Buttons = null!, Names = null!; // Buttons: TurnOff, Ignore, Mute, TurnOn, KeepOff
+        public float[] ButtonW = null!;
+        public float W, H, TitleH, BodyH;
+    }
+
+    const int BTurnOff = 0, BIgnore = 1, BMute = 2, BTurnOn = 3, BKeepOff = 4;
+    NoticeView? _nv;
+    int _noticePress = -1; // the card button the pointer went down on
+    bool _noticeOff; // drawing it failed once: off for the session, the mods' pages still list the problems
+
+    string NameOf(string id)
+    {
+        foreach (var r in _rows) if (string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase)) return r.Name;
+        return id;
+    }
+
+    NoticeView BuildNotice(MenuStyles s, Notice n)
+    {
+        var v = new NoticeView { For = n, S = s, Lang = MenuText.Current };
+        var (title, body) = NoticeText.Of(n, NameOf);
+        v.Title = new GUIContent(title);
+        if (body.Length > 0) v.Body = new GUIContent(body);
+        v.Buttons = new[] { "Turn off", "Ignore", "Don't ask again", "Turn back on", "Keep off" }.Select(t => new GUIContent(MenuText.T(t))).ToArray();
+        v.ButtonW = v.Buttons.Select(c => s.Button.CalcSize(c).x).ToArray();
+        v.Names = n.Mods.Select(id => new GUIContent(NameOf(id))).ToArray();
+        float p = s.Px(14), g = s.Px(8);
+        var row = n.Crash ? v.ButtonW[BTurnOn] + g + v.ButtonW[BKeepOff] : v.ButtonW[BIgnore] + g + v.ButtonW[BMute];
+        v.W = Mathf.Max(s.Px(340), Mathf.Ceil(row) + 2 * p);
+        var inner = v.W - 2 * p;
+        v.TitleH = s.NoticeTitle.CalcHeight(v.Title, inner);
+        v.BodyH = v.Body == null ? 0 : s.Note.CalcHeight(v.Body, inner);
+        var rows = n.Crash ? 1 : (_session != null ? n.Mods.Count : 0) + 1;
+        v.H = 2 * p + v.TitleH + (v.Body == null ? 0 : g / 2 + v.BodyH) + g + rows * s.ControlH + (rows - 1) * g;
+        return v;
+    }
+
+    void DrawNotice(Event e)
+    {
+        try
+        {
+            var n = _noticeOff ? null : _diagnosis?.Pending;
+            if (n == null || _s == null) { InputBlock.Card = false; _nv = null; return; }
+            var s = _s;
+            if (_nv == null || _nv.For != n || _nv.S != s || _nv.Lang != MenuText.Current) _nv = BuildNotice(s, n);
+            var v = _nv;
+            float p = s.Px(14), g = s.Px(8), h = s.ControlH, inner = v.W - 2 * p;
+            var r = new Rect(Mathf.Round(Screen.width - v.W - s.Px(16)), Mathf.Round(Screen.height - v.H - s.Px(16)), v.W, v.H);
+            var type = e.type;
+            var paint = type == EventType.Repaint;
+            if (paint) { InputBlock.Card = r.Contains(e.mousePosition); s.NoticeCard.Draw(r, GUIContent.none, false, false, false, false); }
+
+            float x = r.x + p, y = r.y + p;
+            if (paint) s.NoticeTitle.Draw(new Rect(x, y, inner, v.TitleH), v.Title, false, false, false, false);
+            y += v.TitleH;
+            if (v.Body != null)
+            {
+                y += g / 2;
+                if (paint) s.Note.Draw(new Rect(x, y, inner, v.BodyH), v.Body, false, false, false, false);
+                y += v.BodyH;
+            }
+            y += g;
+
+            var id = 0;
+            if (n.Crash)
+            {
+                var bx = x;
+                if (_session != null)
+                {
+                    if (NoticeButton(e, new Rect(bx, y, v.ButtonW[BTurnOn], h), v.Buttons[BTurnOn], s.Primary, id++)) { _switchPending = (n.Mods[0], true); _diagnosis!.Dismiss(); return; }
+                    bx += v.ButtonW[BTurnOn] + g;
+                }
+                if (NoticeButton(e, new Rect(bx, y, v.ButtonW[BKeepOff], h), v.Buttons[BKeepOff], s.Button, id++)) { _diagnosis!.Dismiss(); return; }
+            }
+            else
+            {
+                var multi = n.Mods.Count > 1;
+                for (var i = 0; _session != null && i < n.Mods.Count; i++, y += h + g)
+                {
+                    var bw = v.ButtonW[BTurnOff];
+                    if (multi && paint) s.Name.Draw(new Rect(x, y, inner - bw - g, h), v.Names[i], false, false, false, false);
+                    if (NoticeButton(e, new Rect(multi ? x + inner - bw : x, y, bw, h), v.Buttons[BTurnOff], s.Primary, id++))
+                    {
+                        _switchPending = (n.Mods[i], false); _diagnosis!.Dismiss(); return;
+                    }
+                }
+                if (NoticeButton(e, new Rect(x, y, v.ButtonW[BIgnore], h), v.Buttons[BIgnore], s.Button, id++)) { _diagnosis!.Ignore(n); _diagnosis.Dismiss(); return; }
+                if (NoticeButton(e, new Rect(x + v.ButtonW[BIgnore] + g, y, v.ButtonW[BMute], h), v.Buttons[BMute], s.Button, id++)) { _diagnosis!.Mute(n.Mods); _diagnosis.Dismiss(); return; }
+            }
+
+            // Anything else pressed on the card is not for the window beneath it.
+            if (r.Contains(e.mousePosition) && type is EventType.MouseDown or EventType.MouseUp or EventType.ScrollWheel) e.Use();
+        }
+        catch (Exception ex) when (ex is not ExitGUIException)
+        {
+            _log.Error("menu: drawing the notice failed; it stays off", ex);
+            _noticeOff = true; InputBlock.Card = false;
+        }
+    }
+
+    // A button without IMGUI control ids, so the card never shifts the window's ids between a frame's passes. Fires on the release.
+    bool NoticeButton(Event e, Rect b, GUIContent c, GUIStyle st, int id)
+    {
+        switch (e.type)
+        {
+            case EventType.Repaint:
+                st.Draw(b, c, b.Contains(e.mousePosition), _noticePress == id, false, false);
+                break;
+            case EventType.MouseDown when e.button == 0 && b.Contains(e.mousePosition):
+                _noticePress = id; e.Use();
+                break;
+            case EventType.MouseUp when e.button == 0 && _noticePress == id:
+                _noticePress = -1; e.Use();
+                return b.Contains(e.mousePosition);
+        }
+        return false;
+    }
+
     GUIContent? _gameLang;
     // The language row's choices after "Game language", in their own languages; the Chinese is machine translated.
     static readonly GUIContent[] LanguageNames = { GUIContent.none, new("English"), new("한국어"), new("简体中文*", "机器翻译 · Machine translated") };
@@ -846,7 +1093,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         }
         else GUILayout.Space(0); // CanToggleNow and the path are read live: the same control count in every pass
         // Green says nothing next to the switch; yellow and red do (the list shows every dot).
-        if (MenuModel.DotOf(row.State, row.Off, row.Error, 0) is not (MenuDot.Ok or MenuDot.Off)) DrawDot(s, row, s.ControlH);
+        if (MenuModel.DotOf(row.State, row.Off, row.Error, ProblemCount(row)) is not (MenuDot.Ok or MenuDot.Off)) DrawDot(s, row, s.ControlH);
         GUILayout.EndHorizontal();
         if (AlsoLine(row) is { } also) GUILayout.Label(also, s.Note);
         if (reload != null)
@@ -854,6 +1101,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             if ((reload.Reason ?? reload.AlsoReloads) is { } line) GUILayout.Label(line, reload.Enabled ? s.Note : s.Error);
             GUILayout.Label(MenuText.T(MenuReload.Note), s.Note);
         }
+        DrawProblems(s, row);
         DrawDetails(s, row);
     }
 
@@ -897,6 +1145,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (row.Mod == null && row.Foreign == null)
         {
             var err = row.Error ?? "";
+            if (row.State == ModState.Failed && FailKind(row) is { } kind) GUILayout.Label(kind, s.Note);
             var nl = err.IndexOfAny(Newlines);
             GUILayout.Label(err.Length == 0 ? MenuText.T("Not loaded.") : nl < 0 ? err : err.Substring(0, nl), row.State == ModState.Failed ? s.Error : s.Note);
             return;
