@@ -24,7 +24,8 @@ for p in Celestine.Core UnityModManager MelonLoader; do
     stale="$(find "src/$p" -type f -not -path '*/bin/*' -not -path '*/obj/*' -newer "src/$p/bin/Debug/netstandard2.1/$p.dll" | head -1)"
     [ -z "$stale" ] || { echo "$stale is newer than $p.dll; run ./build.sh first" >&2; exit 1; }
 done
-[ dist/0Harmony_UMM.dll -nt src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll ] || { echo "dist/0Harmony_UMM.dll is missing or older than Celestine.Core.dll; run ./build.sh first" >&2; exit 1; }
+# Not older, rather than newer: bash 3.2 (macOS) compares whole seconds, and the build writes both in the same one.
+[ -f dist/0Harmony_UMM.dll ] && ! [ dist/0Harmony_UMM.dll -ot src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll ] || { echo "dist/0Harmony_UMM.dll is missing or older than Celestine.Core.dll; run ./build.sh first" >&2; exit 1; }
 
 # The net45/net452/net40 builds the spike proved in game. Never Newtonsoft.Json: the game ships its own.
 cp src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll \
