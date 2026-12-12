@@ -575,19 +575,26 @@ internal sealed class MenuStyles
     }
 
     /// <summary>The logo from the embedded copy tools/brand/logo.py writes: size, then deflated RGBA rows, top first.</summary>
+    /// <summary>The logo's pixels, RGBA, top row first.</summary>
+    internal static (byte[] Rgba, int W, int H)? WordmarkPixels()
+    {
+        using var res = typeof(MenuStyles).Assembly.GetManifestResourceStream("Celestine.wordmark");
+        if (res == null) return null;
+        var head = new byte[4];
+        if (res.Read(head, 0, 4) != 4) return null;
+        int w = head[0] | head[1] << 8, h = head[2] | head[3] << 8;
+        var px = new byte[w * h * 4];
+        using var z = new System.IO.Compression.DeflateStream(res, System.IO.Compression.CompressionMode.Decompress);
+        for (int n = 0, got; n < px.Length; n += got)
+            if ((got = z.Read(px, n, px.Length - n)) == 0) return null;
+        return (px, w, h);
+    }
+
     Texture2D? Wordmark()
     {
         try
         {
-            using var res = typeof(MenuStyles).Assembly.GetManifestResourceStream("Celestine.wordmark");
-            if (res == null) return null;
-            var head = new byte[4];
-            if (res.Read(head, 0, 4) != 4) return null;
-            int w = head[0] | head[1] << 8, h = head[2] | head[3] << 8;
-            var px = new byte[w * h * 4];
-            using (var z = new System.IO.Compression.DeflateStream(res, System.IO.Compression.CompressionMode.Decompress))
-                for (int n = 0, got; n < px.Length; n += got)
-                    if ((got = z.Read(px, n, px.Length - n)) == 0) return null;
+            if (WordmarkPixels() is not var (px, w, h)) return null;
             var c = new Color32[w * h];
             for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)

@@ -3,6 +3,8 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p native/bin
 clang -arch arm64 -dynamiclib -O2 -install_name @rpath/libcelestine_jit.dylib -o native/bin/libcelestine_jit.dylib native/celestine_jit.c
+clang -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -dynamiclib -O2 -fobjc-arc -framework Cocoa -framework CoreText -framework QuartzCore \
+    -install_name @rpath/libcelestine_screen.dylib -o native/bin/libcelestine_screen.dylib native/celestine_screen.m
 # HarmonyX first, under the name everything below references.
 tool=tools/HarmonyUmm/bin/Debug/net472
 dotnet build tools/HarmonyUmm -c Debug

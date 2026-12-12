@@ -134,4 +134,99 @@ public class LoadingProgressTests
         Assert.That(Make(1, game: g).ForceDetails, Is.True);
         Assert.That(Make(1).ForceDetails, Is.False);
     }
+
+    [Test]
+    public void TheLine_NamesTheStep_AndModsOnlyWithTheDetails()
+    {
+        var p = Make(3);
+        Assert.That(LoadingScreen.Line(p, details: false), Is.EqualTo(("Loading mods ", "0/3", "")));
+        p.Done(O(Names[0], ModState.Loaded));
+        Assert.That(LoadingScreen.Line(p, details: false), Is.EqualTo(("Loading mods ", "1/3", "")));
+        Assert.That(LoadingScreen.Line(p, details: true), Is.EqualTo(p.LineParts));
+        Assert.That(LoadingScreen.Line(Make(0), details: false), Is.EqualTo(Make(0).LineParts), "no mods: not 0/0");
+        p.Phase = LoadPhase.Preparing;
+        Assert.That(LoadingScreen.Line(p, details: false), Is.EqualTo(("Preparing menu", "", "")));
+        p.Phase = LoadPhase.Opening; p.Target = Scene.LevelSelect;
+        Assert.That(LoadingScreen.Line(p, details: false), Is.EqualTo(("", "Opening level select", "")));
+    }
+
+    [Test]
+    public void AFrameHeldByAMod_DoesNotSkipTheDetailsOpening()
+    {
+        var t = LoadingScreen.Step(0f, true, 1.76f, 0.25f);
+        Assert.That(t, Is.InRange(0.01f, 0.2f));
+        var frames = 1;
+        while (t < 1f) { t = LoadingScreen.Step(t, true, 1 / 60f, 0.25f); frames++; }
+        Assert.That(frames, Is.InRange(14, 16));
+        Assert.That(LoadingScreen.Step(1f, false, 1 / 60f, 0.25f), Is.LessThan(1f), "closes too");
+        Assert.That(LoadingScreen.Step(0f, true, 1 / 60f, 0f), Is.EqualTo(1f), "animation off: at once");
+    }
+
+    static BarMotion Walk(params (double At, float From, float To, float Seconds)[] gos)
+    {
+        var m = new BarMotion();
+        foreach (var g in gos) m.Go(g.At, g.From, g.To, g.Seconds);
+        return m;
+    }
+
+    [Test]
+    public void TheBar_KeepsMovingThroughASlowMod_AndNeverPassesItsEnd()
+    {
+        var m = Walk((10, 0.2f, 0.6f, 1.5f));
+        for (var t = 10.1; t < 11.4; t += 0.1) Assert.That(m.At(t + 0.1).At, Is.GreaterThan(m.At(t).At + 0.005f), $"moving at {t:0.0}");
+        Assert.That(m.Keys, Is.Ordered);
+        Assert.That(m.Keys.Max(), Is.LessThanOrEqualTo(0.6f));
+        Assert.That(m.At(100).At, Is.EqualTo(0.6f).Within(0.002f), "late: waits at the mod's end");
+    }
+
+    [Test]
+    public void TheBar_HasNoJoltWhenAModFinishesEarly()
+    {
+        var m = Walk((0, 0f, 0.5f, 2f));
+        var (at, speed) = m.At(0.8);
+        m.Go(0.8, 0.5f, 0.7f, 0.5f);
+        Assert.That(m.At(0.8).At, Is.EqualTo(at).Within(1e-5f), "goes on from where it was");
+        Assert.That(m.At(0.8).Speed, Is.EqualTo(speed).Within(0.6f), "at about the speed it had");
+        var fastest = m.Keys.Zip(m.Keys.Skip(1), (a, b) => (b - a) / BarMotion.Step).Max();
+        Assert.That(fastest, Is.LessThan(2f), "no jump");
+        m.Go(1.0, 0.1f, 0.2f, 1f);
+        Assert.That(m.At(5).At, Is.GreaterThanOrEqualTo(m.At(1.0).At), "never goes back");
+    }
+
+    [Test]
+    public void TheBar_GivesEachModTheTimeItTookLastLaunch()
+    {
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "celestine-times-" + Guid.NewGuid().ToString("N"), "load-times.txt");
+        try
+        {
+            Assert.That(LoadTimes.Expect(path, Names), Is.All.EqualTo(0.4f), "the first launch");
+            LoadTimes.Write(path, new[] { O("A b", ModState.Loaded) with { Seconds = 3 }, O("C", ModState.Loaded) with { Seconds = 1 } });
+            var s = LoadTimes.Expect(path, new[] { "C", "A b", "new" });
+            Assert.That(s, Is.EqualTo(new[] { 1f, 3f, 2f }));
+            var p = new LoadingProgress(new[] { ("C", "1"), ("A b", "1"), ("new", "1") }, null, "0.1.0", null, true, null, s);
+            Assert.That(new[] { p.FractionAt(0), p.FractionAt(1), p.FractionAt(2), p.FractionAt(3) }, Is.EqualTo(new[] { 2 / 8f, 3 / 8f, 6 / 8f, 1f }).Within(1e-5f));
+            System.IO.File.WriteAllText(path, "junk\nNaN C\n-1 C\n");
+            Assert.That(LoadTimes.Expect(path, new[] { "C" }), Is.EqualTo(new[] { 0.4f }));
+        }
+        finally { try { System.IO.Directory.Delete(System.IO.Path.GetDirectoryName(path)!, true); } catch { } }
+    }
+
+    // The names native/celestine_screen.m reads.
+    [Test]
+    public void TheNativeScene_IsJsonWithBothPlacesOfEachItem()
+    {
+        UnityEngine.Rect a = new(1, 2, 3, 4), b = new(5, 6, 7, 8.5f);
+        using var scene = new NativeScreen.Scene(1600, 250, true, false, (a, b), new UnityEngine.Color(1, 0, 0, 1), (b, a));
+        scene.Logo(a, b);
+        scene.Text(a, b, "\"모드\" <b>", 13, UnityEngine.Color.white, align: 2, oa: 0, details: true);
+        scene.Text(a, b, "", 13, UnityEngine.Color.white);
+        scene.Box(a, a, UnityEngine.Color.white, 4, line: 1);
+        var j = Newtonsoft.Json.Linq.JObject.Parse(scene.Json());
+        Assert.That(((float)j["w"]!, (float)j["ms"]!, (bool)j["open"]!, (bool)j["force"]!), Is.EqualTo((1600f, 250f, true, false)));
+        Assert.That(j["bar"]!["o"]!.Select(x => (float)x), Is.EqualTo(new[] { 5, 6, 7, 8.5f }));
+        Assert.That(j["clip"]!["c"]!.Select(x => (float)x), Is.EqualTo(new[] { 5, 6, 7, 8.5f }));
+        Assert.That(j["items"]!.Select(x => (string)x["k"]!), Is.EqualTo(new[] { "logo", "text", "box" }), "no empty text");
+        var t = j["items"]![1]!;
+        Assert.That(((string)t["s"]!, (int)t["al"]!, (float)t["ca"]!, (float)t["oa"]!, (bool)t["d"]!, (float)t["size"]!), Is.EqualTo(("\"모드\" <b>", 2, 1f, 0f, true, 13f)));
+    }
 }

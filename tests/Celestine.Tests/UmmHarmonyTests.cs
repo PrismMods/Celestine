@@ -167,6 +167,43 @@ public class UmmHarmonyTests
         Assert.That(UmmTargets.Claimed(), Is.EqualTo("base"));
     }
 
+    [Test]
+    public void ClaimTargets_AreFoundByFullNameThenShortName()
+    {
+        var types = new UmmBridge.LoadedTypes();
+        Assert.That(types.Find("Celestine.UmmBridge"), Is.EqualTo(typeof(UmmBridge)));
+        Assert.That(types.Find("Celestine.UmmBridge+LoadedTypes"), Is.EqualTo(typeof(UmmBridge.LoadedTypes)), "nested");
+        Assert.That(types.Find("UmmBridge"), Is.EqualTo(typeof(UmmBridge)), "short name");
+        Assert.That(types.Find("System.Collections.Generic.List`1"), Is.EqualTo(typeof(System.Collections.Generic.List<>)));
+        Assert.That(new[] { "NoSuchClass", "", "Celestine.UmmBridge[]", "Celestine.UmmBridge, Celestine.Core" }.Select(types.Find), Is.All.Null);
+        Assert.That(UmmBridge.ResolveClaimType("Celestine.UmmBridge, Celestine.Core", types), Is.EqualTo(typeof(UmmBridge)));
+    }
+
+    // Read while the game starts, before any mod folder is registered: the same claims, and each read is used once.
+    [Test]
+    public void JALibClaims_ReadAhead_AreWhatTheScanTakes()
+    {
+        var mods = Path.Combine(_root, "Mods");
+        var dir = Path.Combine(mods, "AheadJALib");
+        Directory.CreateDirectory(dir);
+        var dll = Path.Combine(dir, "JALib.dll");
+        File.WriteAllText(Path.Combine(dir, "Info.json"), "{}");
+        File.WriteAllText(Path.Combine(dir, "native.dll"), "not .NET");
+        WriteJALibStandIn(dll, typeof(UmmTargets), "Claimed");
+        JALibClaims.ReadAhead(mods);
+
+        var ahead = JALibClaims.Of(new[] { dir });
+        Assert.That(ahead.Select(c => Path.GetFileName(c.File)), Is.EquivalentTo(new[] { "JALib.dll", "native.dll" }));
+        var claim = ahead.Single(c => c.File == dll).Claims.GetAwaiter().GetResult().Single();
+        Assert.That((claim.Patch, ((TypeReference)claim.Target!).FullName.Replace('/', '+'), claim.Method),
+            Is.EqualTo(("Mod.Patches", typeof(UmmTargets).FullName, "Claimed")));
+        Assert.That(() => ahead.Single(c => c.File != dll).Claims.GetAwaiter().GetResult(), Throws.TypeOf<BadImageFormatException>());
+
+        WriteJALibStandIn(dll, typeof(UmmTargets), "Listed");
+        Assert.That(JALibClaims.Of(new[] { dir }).Single(c => c.File == dll).Claims.GetAwaiter().GetResult().Single().Method,
+            Is.EqualTo("Listed"), "read again, not the old result");
+    }
+
     // 0Harmony builds a claimed method's replacement itself, so a patch it refuses fails inside Patch: the mod sees
     // Harmony's exception, and nothing is left behind on either side.
     [Test]

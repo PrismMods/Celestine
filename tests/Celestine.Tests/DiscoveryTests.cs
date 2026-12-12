@@ -48,6 +48,20 @@ public class DiscoveryTests
         Assert.That(m.Problem, Is.Null);
     }
 
+    // Startup reads on another thread while the game starts; loading must get the mods and the order it would have read itself.
+    [Test]
+    public void Read_ahead_gives_the_same_mods_in_dependency_order()
+    {
+        Mod("A", "mod.json", """{"id":"a","version":"1.0.0","requires":{"b":">=1.0.0"},"entry":{"assembly":"X.dll","type":"T"}}""");
+        Mod("B", "mod.json", """{"id":"b","version":"1.0.0","entry":{"assembly":"X.dll","type":"T"}}""");
+        Startup.ReadAhead(_paths, _log);
+        var ahead = Startup.Mods(_paths, _log);
+        var now = Startup.Mods(_paths, _log);
+        Assert.That(ahead.Plan.Select(p => p.Mod.Id), Is.EqualTo(new[] { "b", "a" }));
+        Assert.That(now.Plan.Select(p => p.Mod.Id), Is.EqualTo(new[] { "b", "a" }));
+        Assert.That(ahead.Mods.Select(m => m.Path), Is.EqualTo(now.Mods.Select(m => m.Path)));
+    }
+
     [Test]
     public void Native_entry_and_gameVersion_are_read()
     {

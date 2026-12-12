@@ -16,12 +16,14 @@ internal sealed class LoadingProgress
     readonly IReadOnlyList<(string Name, string Version)> _planned;
     readonly List<ModOutcome> _outcomes = new();
     readonly GameStartupLog? _game;
+    readonly IReadOnlyList<float> _seconds;
 
     public LoadingProgress(IReadOnlyList<(string Name, string Version)> planned, string? gameVersion, string celestineVersion,
-        string? branch, bool branchIsPublic, GameStartupLog? game = null)
+        string? branch, bool branchIsPublic, GameStartupLog? game = null, IReadOnlyList<float>? seconds = null)
     {
         _planned = planned;
         _game = game;
+        _seconds = seconds ?? planned.Select(_ => 1f).ToList();
         Corner = $"ADOFAI {gameVersion ?? "?"} · Celestine {celestineVersion}";
         Branch = string.IsNullOrEmpty(branch) || branchIsPublic ? null : " · " + MenuText.T("beta branch \"{0}\"", branch);
     }
@@ -44,7 +46,18 @@ internal sealed class LoadingProgress
     int Failed => _outcomes.Count(o => o.State == ModState.Failed);
     int Skipped => _outcomes.Count(o => o.State is ModState.Skipped or ModState.Unsupported);
 
-    public float Fraction => (1f + _outcomes.Count) / (1f + N);
+    public float Fraction => FractionAt(_outcomes.Count);
+
+    /// <summary>How full the bar is with <paramref name="done"/> mods done, each counting for the time it is expected to take; the game's own startup counts as an average mod.</summary>
+    public float FractionAt(int done)
+    {
+        if (N == 0) return 1f;
+        float all = _seconds.Sum(), startup = all / N;
+        return (startup + _seconds.Take(done).Sum()) / (startup + all);
+    }
+
+    /// <summary>Seconds the mod loading now is expected to take; 0 after the last.</summary>
+    public float Expected => _outcomes.Count < N ? _seconds[_outcomes.Count] : 0f;
     public bool Problem => Failed + Skipped > 0;
     public bool ForceDetails => Problem || _game?.HadError == true;
     public BarTone Tone => Phase == LoadPhase.Loading ? BarTone.Acc : Failed > 0 ? BarTone.Bad : Skipped > 0 ? BarTone.Warn : BarTone.Ok;
