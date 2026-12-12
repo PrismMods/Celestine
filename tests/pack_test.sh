@@ -35,8 +35,8 @@ celestine/THIRD_PARTY_NOTICES.md
 celestine/Tomlet.dll
 celestine/UnityModManager.dll
 celestine/dnlib.dll
-celestine/libcelestine_bar.dylib
 celestine/libcelestine_jit.dylib
+celestine/libcelestine_screen.dylib
 libdoorstop.dylib
 run.sh
 EOF

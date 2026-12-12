@@ -48,10 +48,10 @@ internal sealed class LoadingScreen : MonoBehaviour
         catch (Exception e) { Startup.Fail("reading the last load times", e); }
         _p = new LoadingProgress(run.Plan.Select(x => (x.Mod.Name, x.Mod.Version)).ToList(), LoadingProgress.GameLabel(run.GameVersion, Release()),
             LoaderInfo.Version.ToString(3), branch, isPublic, GameStartupLog.Current, times);
-        try { _native = NativeBar.Load(Startup.Paths.LoaderDir, log); }
-        catch (Exception e) { Startup.Fail("loading the native loading bar", e); }
+        try { _native = NativeScreen.Load(Startup.Paths.LoaderDir, log); }
+        catch (Exception e) { Startup.Fail("loading the native loading screen", e); }
         _motion.Go(Now, 0f, _p.Fraction, 0.3f);
-        if (_native) NativeBar.Play(_motion);
+        if (_native) NativeScreen.Play(_motion);
         StartCoroutine(Sequence(run));
     }
 
@@ -68,9 +68,9 @@ internal sealed class LoadingScreen : MonoBehaviour
     IEnumerable<object?> Stages(Startup.LoadRun run)
     {
         // StartCoroutine runs to the first yield inside scnSplash.Start: draw the screen before the first mod loads.
-        // Unity shows a frame only some frames after drawing it. With one frame, the first mod held the main thread
-        // before the logo and the text were on the display, and only the bar (NativeBar) was.
-        for (int i = 0; i < 4; i++) yield return null;
+        // Unity shows a frame only some frames after drawing it: with one, the first mod held the main thread before the
+        // logo and the text were on the display. NativeScreen shows them at once.
+        for (int i = 0; !_native && i < 3; i++) yield return null;
         // Splits the wait since "loading starts": up to here the game's own frame, from here the mods' and their layers.
         _log.Info("loading screen drawn" + Startup.SinceStart());
 
@@ -83,14 +83,14 @@ internal sealed class LoadingScreen : MonoBehaviour
         while (LoadNext())
         {
             if (frame.ElapsedMilliseconds < 50 && _t == (DetailsOpen ? 1f : 0f)) continue;
-            yield return null; // one more, so that the new count is on the display while the next mod loads
+            if (!_native) yield return null; // one more, so that the new count is on the display while the next mod loads
             do yield return null; while (_t != (DetailsOpen ? 1f : 0f));
             frame.Restart();
         }
 
         _p.Phase = LoadPhase.Preparing;
         yield return null; // show "Preparing menu" before the menu's build
-        yield return null;
+        if (!_native) yield return null;
         FinishOnce();
         // The menu's offscreen first draw (one long frame) happens under the screen.
         for (int i = 0; i < 600 && MenuBehaviour.Current?.WarmingUp == true; i++) yield return null;
@@ -115,7 +115,7 @@ internal sealed class LoadingScreen : MonoBehaviour
     }
 
     readonly BarMotion _motion = new();
-    bool _native; // macOS draws the bar (NativeBar), also while a mod holds the main thread
+    bool _native; // macOS draws the screen (NativeScreen), also while a mod holds the main thread
     static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     // The bar sets off across the stretch of the mod loading next, or to the end after the last.
@@ -123,7 +123,7 @@ internal sealed class LoadingScreen : MonoBehaviour
     {
         var n = _p.Outcomes.Count;
         _motion.Go(Now, _p.Fraction, _p.FractionAt(n + 1), _p.Expected);
-        if (_native) NativeBar.Play(_motion);
+        if (_native) NativeScreen.Play(_motion);
     }
 
     bool LoadNext()
@@ -156,7 +156,7 @@ internal sealed class LoadingScreen : MonoBehaviour
     {
         _s?.Destroy(); _s = null;
         _native = false;
-        try { NativeBar.Hide(); } catch (Exception e) { Startup.Fail("hiding the native loading bar", e); }
+        try { NativeScreen.Hide(); } catch (Exception e) { Startup.Fail("hiding the native loading screen", e); }
         if (_quitting) { Up = false; InputBlock.Screen = false; return; }
         if (_p != null) while (LoadNext()) { }
         if (_run != null) FinishOnce();
@@ -189,7 +189,12 @@ internal sealed class LoadingScreen : MonoBehaviour
         if (_p == null) return;
         var dt = Time.unscaledDeltaTime;
         var open = DetailsOpen;
-        _t = Step(_t, open, dt, _client.Time(Open));
+        if (_native)
+        {
+            if (!_p.ForceDetails) open = _details = NativeScreen.DetailsOpen;
+            _t = open ? 1f : 0f; // what is clicked and scrolled here; NativeScreen plays the motion
+        }
+        else _t = Step(_t, open, dt, _client.Time(Open));
         _shownT = open ? 1f - Mathf.Pow(1f - _t, 3f) : Mathf.Pow(_t, 3f); // ease-out both ways
         if (!_gameOpenSet && GameStartupLog.Current.HadError) { _gameOpen = _gameOpenSet = true; }
     }
@@ -228,12 +233,27 @@ internal sealed class LoadingScreen : MonoBehaviour
         if (e.type == EventType.KeyDown && e.keyCode != KeyCode.None)
         {
             if (_p.Phase == LoadPhase.Waiting) { _anyKey = true; e.Use(); }
-            else if (e.keyCode == KeyCode.Tab && !_p.ForceDetails) { if (!_tabHeld) _details = !_details; _tabHeld = true; e.Use(); }
+            else if (e.keyCode == KeyCode.Tab && !_p.ForceDetails) 
+            {
+                if (!_tabHeld && _native) NativeScreen.Tab();
+                else if (!_tabHeld) _details = !_details;
+                _tabHeld = true;
+                e.Use();
+            }
         }
         if (e.type == EventType.KeyUp && e.keyCode == KeyCode.Tab) _tabHeld = false; // a held Tab repeats KeyDown: one flip per press
         // Draw for what is seen and what is clicked or scrolled (the startup row, the details); skip the rest.
         if (_drawFailed || e.type is not (EventType.Repaint or EventType.MouseDown or EventType.MouseUp or EventType.ScrollWheel)) return;
-        try { Draw(); }
+        try
+        {
+            if (_native && e.type == EventType.Repaint)
+            {
+                _native = NativeScreen.Show(BuildScene());
+                if (_native) { NativeScreen.Alpha(_alpha); return; }
+                NativeScreen.Hide(); // drawn here from now on
+            }
+            Draw();
+        }
         catch (Exception x) { Startup.Fail("drawing the loading screen", x); _drawFailed = true; } // loading goes on undrawn
     }
 
@@ -257,27 +277,15 @@ internal sealed class LoadingScreen : MonoBehaviour
 
         // The column: logo, bar, line, then the details as they open.
         float t = _shownT;
-        float mark = s.Px(Mathf.Lerp(84, 56, t)), barW = Mathf.Min(W * 0.36f, s.Px(680)), barH = s.Px(5);
-        float lineH = s.Px(26), gap1 = s.Px(Mathf.Lerp(48, 28, t)), gap2 = s.Px(20), gap3 = s.Px(26);
-        float detW = Mathf.Min(W * 0.52f, s.Px(620));
-        float content = DetailsHeight(s), maxDet = H * 0.55f;
-        float detH = Mathf.Min(content, maxDet) * t;
-        float total = mark + gap1 + barH + gap2 + lineH + (t > 0 ? gap3 * t + detH : 0);
-        float y = Mathf.Round((H - total) / 2), cx = W / 2;
-
+        var at = LayoutAt(s, t, W, H);
         if (s.Logo.normal.background is { } logo)
-            {
-            var logoW = Mathf.Round(mark * logo.width / logo.height);
-            GUI.DrawTexture(new Rect(Mathf.Round(cx - logoW / 2), y, logoW, mark), logo, ScaleMode.StretchToFill, true, 0, A(new Color(1, 1, 1, 0.95f)), 0, 0);
-        }
-        y += mark + gap1;
-        var bar = new Rect(Mathf.Round(cx - barW / 2), y, barW, barH);
-        var tone = _p.Tone switch { BarTone.Ok => MenuStyles.Ok, BarTone.Warn => MenuStyles.Warn, BarTone.Bad => MenuStyles.Bad, _ => MenuStyles.Acc };
-        if (_native && Event.current.type == EventType.Repaint)
-            _native = NativeBar.Place(new Rect(bar.x / W, bar.y / H, bar.width / W, bar.height / H), tone, _alpha);
+            GUI.DrawTexture(at.Logo, logo, ScaleMode.StretchToFill, true, 0, A(new Color(1, 1, 1, 0.95f)), 0, 0);
+        var bar = at.Bar;
+        float barW = bar.width, barH = bar.height;
+        var tone = Tone;
         var shown = _motion.At(Now).At;
-        if (!_native) Fill(bar, Track, barH / 2);
-        if (!_native && shown > 0.001f)
+        Fill(bar, Track, barH / 2);
+        if (shown > 0.001f)
         {
             var fill = new Rect(bar.x, bar.y, barW * Mathf.Clamp01(shown), barH);
             // A soft glow: wider, fainter copies of the fill under it.
@@ -288,14 +296,12 @@ internal sealed class LoadingScreen : MonoBehaviour
             }
             Fill(fill, tone, barH / 2);
         }
-        y += barH + gap2;
-        DrawLine(Mathf.Round(y), W, lineH);
-        y += lineH;
+        foreach (var (text, rect, lit) in LineAt(DetailsOpen, at.LineY, W, s.Px(26))) GUI.Label(rect, text, lit ? _lineLit : _line);
 
         if (t > 0.001f)
         {
-            y += gap3 * t;
-            var view = new Rect(Mathf.Round(cx - detW / 2), Mathf.Round(y), detW, Mathf.Round(detH)); // whole pixels: text between two shimmers as it moves
+            var view = at.View;
+            float detW = view.width, content = DetailsHeight(s);
             var keepC = GUI.color;
             GUI.color = new Color(1, 1, 1, _alpha * t);
             _scroll = GUI.BeginScrollView(view, _scroll, new Rect(0, 0, detW, content), false, false, GUIStyle.none, GUIStyle.none);
@@ -313,15 +319,113 @@ internal sealed class LoadingScreen : MonoBehaviour
             : p.Phase == LoadPhase.Loading ? (MenuText.T("Loading mods") + " ", $"{p.Outcomes.Count}/{p.Planned.Count}", "")
             : ("", p.LineParts.Lit, "");
 
-    void DrawLine(float y, float W, float h)
+    Color Tone => _p.Tone switch { BarTone.Ok => MenuStyles.Ok, BarTone.Warn => MenuStyles.Warn, BarTone.Bad => MenuStyles.Bad, _ => MenuStyles.Acc };
+
+    /// <summary>Where the column's parts are with the details open by <paramref name="t"/>. Whole pixels: text between two shimmers as it moves.</summary>
+    (Rect Logo, Rect Bar, float LineY, Rect View) LayoutAt(MenuStyles s, float t, float W, float H)
     {
-        var (before, lit, after) = Line(_p, DetailsOpen);
-        GUIContent b = new(before), l = new(lit), a = new(after);
-        float bw = _line.CalcSize(b).x, lw = lit.Length > 0 ? _lineLit.CalcSize(l).x : 0, aw = after.Length > 0 ? _line.CalcSize(a).x : 0;
-        var x = Mathf.Round((W - bw - lw - aw) / 2);
-        GUI.Label(new Rect(x, y, bw, h), b, _line);
-        if (lw > 0) GUI.Label(new Rect(x + bw, y, lw, h), l, _lineLit);
-        if (aw > 0) GUI.Label(new Rect(x + bw + lw, y, aw, h), a, _line);
+        float mark = s.Px(Mathf.Lerp(84, 56, t)), barW = Mathf.Min(W * 0.36f, s.Px(680)), barH = s.Px(5);
+        float lineH = s.Px(26), gap1 = s.Px(Mathf.Lerp(48, 28, t)), gap2 = s.Px(20), gap3 = s.Px(26);
+        float detW = Mathf.Min(W * 0.52f, s.Px(620)), detH = Mathf.Min(DetailsHeight(s), H * 0.55f) * t;
+        float total = mark + gap1 + barH + gap2 + lineH + (t > 0 ? gap3 * t + detH : 0);
+        float y = Mathf.Round((H - total) / 2), cx = W / 2;
+        var logoW = s.Logo.normal.background is { } logo ? Mathf.Round(mark * logo.width / logo.height) : 0;
+        var bar = new Rect(Mathf.Round(cx - barW / 2), y + mark + gap1, barW, barH);
+        var line = bar.yMax + gap2;
+        return (new Rect(Mathf.Round(cx - logoW / 2), y, logoW, mark), bar, Mathf.Round(line),
+            new Rect(Mathf.Round(cx - detW / 2), Mathf.Round(line + lineH + gap3 * t), detW, Mathf.Round(detH)));
+    }
+
+    /// <summary><see cref="Line"/>'s runs side by side, centred.</summary>
+    List<(string Text, Rect At, bool Lit)> LineAt(bool details, float y, float W, float h)
+    {
+        var (before, lit, after) = Line(_p, details);
+        var runs = new[] { (before, false), (lit, true), (after, false) }.Where(r => r.Item1.Length > 0)
+            .Select(r => (Text: r.Item1, Lit: r.Item2, W: (r.Item2 ? _lineLit : _line).CalcSize(new GUIContent(r.Item1)).x)).ToList();
+        var x = Mathf.Round((W - runs.Sum(r => r.W)) / 2);
+        var placed = new List<(string, Rect, bool)>();
+        foreach (var r in runs) { placed.Add((r.Text, new Rect(x, y, r.W, h), r.Lit)); x += r.W; }
+        return placed;
+    }
+
+    NativeScreen.Scene? _scene; // the details go here instead of the window
+
+    /// <summary>The whole screen for <see cref="NativeScreen"/>, with the details closed and open. At Repaint: it measures text.</summary>
+    string BuildScene()
+    {
+        Styles();
+        var s = _s!;
+        float W = Screen.width, H = Screen.height, lineH = s.Px(26);
+        var (c, o) = (LayoutAt(s, 0, W, H), LayoutAt(s, 1, W, H));
+        using var scene = new NativeScreen.Scene(W, _client.Time(Open) * 1000f, DetailsOpen, _p.ForceDetails, (c.Bar, o.Bar), Tone, (c.View, o.View));
+        void Same(Rect r, string text, GUIStyle st) => scene.Text(r, r, text, st.fontSize, st.normal.textColor, false, st.alignment != TextAnchor.UpperLeft, st.alignment == TextAnchor.MiddleCenter ? 1 : 0);
+
+        var cs = _corner.CalcSize(new GUIContent(_p.Corner));
+        var bw = _p.Branch != null ? _branch.CalcSize(new GUIContent(_p.Branch)).x : 0;
+        var cr = new Rect(Mathf.Round((W - cs.x - bw) / 2), Mathf.Round(H * 0.05f), cs.x, cs.y);
+        Same(cr, _p.Corner, _corner);
+        if (_p.Branch != null) Same(new Rect(cr.xMax, cr.y, bw, cs.y), _p.Branch, _branch);
+        scene.Logo(c.Logo, o.Logo);
+
+        var same = Line(_p, false) == Line(_p, true);
+        foreach (var details in same ? new[] { false } : new[] { false, true })
+            foreach (var (text, at, lit) in LineAt(details, 0, W, lineH))
+                scene.Text(new Rect(at.x, c.LineY, at.width, at.height), new Rect(at.x, o.LineY, at.width, at.height), text, _line.fontSize, (lit ? _lineLit : _line).normal.textColor,
+                    ca: details ? 0 : 1, oa: details || same ? 1 : 0);
+
+        float hy = Mathf.Round(H * 0.95f - s.Px(20)), hh = s.Px(20);
+        if (_p.Phase == LoadPhase.Waiting)
+        {
+            var left = WaitText;
+            var w = _hint.CalcSize(new GUIContent(left)).x;
+            Same(new Rect(Mathf.Round((W - w) / 2), hy, w, hh), left, _hint);
+        }
+        else if (!_p.ForceDetails && _p.Phase != LoadPhase.Done)
+        {
+            var (kc, wc) = HintAt(s, false, W, hy);
+            var (ko, wo) = HintAt(s, true, W, hy);
+            scene.Box(kc, ko, KbdLine, s.Px(4), s.Hair);
+            scene.Text(kc, ko, "Tab", _kbd.fontSize, _kbd.normal.textColor, align: 1);
+            scene.Text(wc, wo, MenuText.T("details"), _hint.fontSize, _hint.normal.textColor, ca: 1, oa: 0);
+            scene.Text(wc, wo, MenuText.T("hide"), _hint.fontSize, _hint.normal.textColor, ca: 0, oa: 1);
+        }
+
+        _scene = scene;
+        try { DrawDetails(s, o.View.width); }
+        finally { _scene = null; }
+        var (ty, th) = SmoothScroll.Thumb(o.View.height, DetailsHeight(s), _scroll.y, s.Px(24));
+        if (th > 0)
+        {
+            var thumb = new Rect(o.View.width - s.Px(10), ty, s.Px(4), th);
+            scene.Box(thumb, thumb, new Color(MenuStyles.Dim.r, MenuStyles.Dim.g, MenuStyles.Dim.b, 0.45f), s.Px(2), details: true);
+        }
+        return scene.Json();
+    }
+
+    // The details' parts, on the window or in the scene.
+    void Put(Rect r, string text, GUIStyle st, bool right = false, bool cut = false)
+    {
+        if (_scene == null) { GUI.Label(r, text, st); return; }
+        r.y -= _scroll.y;
+        _scene.Text(r, r, text, st.fontSize, st.normal.textColor, st == _sec, st.alignment != TextAnchor.UpperLeft, right ? 2 : 0, details: true, cut: cut);
+    }
+
+    void PutDot(MenuStyles s, Rect r, MenuDot d)
+    {
+        if (_scene == null) { GUI.DrawTexture(r, s.DotTex(d)); return; }
+        r.y -= _scroll.y;
+        var c = d switch { MenuDot.Ok => MenuStyles.Ok, MenuDot.Attention => MenuStyles.Warn, MenuDot.Failed => MenuStyles.Bad, MenuDot.Update => MenuStyles.Acc, _ => MenuStyles.Dim };
+        _scene.Box(r, r, c, r.width / 2, d == MenuDot.Off ? s.Px(1.5f) : 0, details: true);
+    }
+
+    string WaitText => MenuText.T("continuing in {0} s · any key to continue now", Mathf.CeilToInt(Mathf.Max(0, _waitLeft)));
+
+    /// <summary>The hint's key and word.</summary>
+    (Rect Key, Rect Word) HintAt(MenuStyles s, bool details, float W, float y)
+    {
+        float kw = _kbd.CalcSize(new GUIContent("Tab")).x + s.Px(12), ww = _hint.CalcSize(new GUIContent(MenuText.T(details ? "hide" : "details"))).x, gap = s.Px(6), h = s.Px(20);
+        float x = Mathf.Round((W - kw - gap - ww) / 2);
+        return (new Rect(x, y, kw, h), new Rect(x + kw + gap, y, ww, h));
     }
 
     void DrawHint(MenuStyles s, float W, float H)
@@ -329,19 +433,16 @@ internal sealed class LoadingScreen : MonoBehaviour
         float y = Mathf.Round(H * 0.95f - s.Px(20));
         if (_p.Phase == LoadPhase.Waiting)
         {
-            var c = new GUIContent(MenuText.T("continuing in {0} s · any key to continue now", Mathf.CeilToInt(Mathf.Max(0, _waitLeft))));
+            var c = new GUIContent(WaitText);
             var w = _hint.CalcSize(c).x;
             GUI.Label(new Rect(Mathf.Round((W - w) / 2), y, w, s.Px(20)), c, _hint);
             return;
         }
         if (_p.ForceDetails || _p.Phase == LoadPhase.Done) return;
-        var key = new GUIContent("Tab");
-        var word = new GUIContent(MenuText.T(_details ? "hide" : "details"));
-        float kw = _kbd.CalcSize(key).x + s.Px(12), ww = _hint.CalcSize(word).x, gap = s.Px(6), h = s.Px(20);
-        float x = Mathf.Round((W - kw - gap - ww) / 2);
-        GUI.DrawTexture(new Rect(x, y, kw, h), Texture2D.whiteTexture, ScaleMode.StretchToFill, false, 0, A(KbdLine), s.Hair, s.Px(4));
-        GUI.Label(new Rect(x, y, kw, h), key, _kbd);
-        GUI.Label(new Rect(x + kw + gap, y, ww, h), word, _hint);
+        var (key, word) = HintAt(s, _details, W, y);
+        GUI.DrawTexture(key, Texture2D.whiteTexture, ScaleMode.StretchToFill, false, 0, A(KbdLine), s.Hair, s.Px(4));
+        GUI.Label(key, "Tab", _kbd);
+        GUI.Label(word, MenuText.T(_details ? "hide" : "details"), _hint);
     }
 
     // ---- details: GAME (ADOFAI's startup, a finished list) and MODS (one row each, a reason under a problem) ----
@@ -365,24 +466,24 @@ internal sealed class LoadingScreen : MonoBehaviour
         float y = 0, ind = s.Px(17), dot = s.Px(8);
         var g = GameStartupLog.Current;
 
-        void Section(string text) { GUI.Label(new Rect(0, y + s.Px(10), w, s.Px(14)), text, _sec); y += SecH(s); }
+        void Section(string text) { Put(new Rect(0, y + s.Px(10), w, s.Px(14)), text, _sec); y += SecH(s); }
         void Row(MenuDot d, string name, string? version, string right, GUIStyle rightStyle)
         {
             float rh = RowH(s);
-            GUI.DrawTexture(new Rect(0, y + Mathf.Round((rh - dot) / 2), dot, dot), s.DotTex(d));
+            PutDot(s, new Rect(0, y + Mathf.Round((rh - dot) / 2), dot, dot), d);
             var nc = new GUIContent(name);
             var nw = _row.CalcSize(nc).x;
-            GUI.Label(new Rect(ind, y, nw, rh), nc, _row);
-            if (version != null) GUI.Label(new Rect(ind + nw + s.Px(8), y, w, rh), version, _rowDim);
+            Put(new Rect(ind, y, nw, rh), name, _row);
+            if (version != null) Put(new Rect(ind + nw + s.Px(8), y, w, rh), version, _rowDim);
             var rc = new GUIContent(right);
             var rw = rightStyle.CalcSize(rc).x;
-            GUI.Label(new Rect(w - rw, y, rw, rh), rc, rightStyle);
+            Put(new Rect(w - rw, y, rw, rh), right, rightStyle, right: true);
             y += rh;
         }
         void Sub(string text, GUIStyle st, string? right = null)
         {
-            GUI.Label(new Rect(ind, y, w - ind - s.Px(70), SubH(s)), text, st);
-            if (right != null) { var rc = new GUIContent(right); var rw = _small.CalcSize(rc).x; GUI.Label(new Rect(w - rw, y, rw, SubH(s)), rc, _small); }
+            Put(new Rect(ind, y, w - ind - s.Px(70), SubH(s)), text, st, cut: true);
+            if (right != null) { var rc = new GUIContent(right); var rw = _small.CalcSize(rc).x; Put(new Rect(w - rw, y, rw, SubH(s)), right, _small, right: true); }
             y += SubH(s);
         }
 
@@ -390,14 +491,14 @@ internal sealed class LoadingScreen : MonoBehaviour
         var gameRow = new Rect(0, y, w, RowH(s));
         Row(g.HadError ? MenuDot.Failed : MenuDot.Ok, MenuText.T("Startup"), null,
             MenuText.T("{0} steps · {1} s", g.Count, g.Total.ToString("0.00", CultureInfo.InvariantCulture)), _rowDim);
-        if (GUI.Button(gameRow, GUIContent.none, GUIStyle.none)) _gameOpen = !_gameOpen;
+        if (_scene == null && GUI.Button(gameRow, GUIContent.none, GUIStyle.none)) _gameOpen = !_gameOpen;
         if (_gameOpen)
             foreach (var st in g.Steps)
                 Sub(st.Line, st.Error ? _whyBad ??= Colored(_why, MenuStyles.Bad) : _small, $"{st.Took * 1000:0} ms");
 
         var n = _p.Planned.Count;
         Section(MenuText.T("MODS · {0} OF {1}", _p.Outcomes.Count, n));
-        if (n == 0) { GUI.Label(new Rect(0, y, w, RowH(s)), MenuText.T("No mods"), _rowDim); return; }
+        if (n == 0) { Put(new Rect(0, y, w, RowH(s)), MenuText.T("No mods"), _rowDim); return; }
         for (int i = 0; i < n; i++)
         {
             var (name, version) = _p.Planned[i];

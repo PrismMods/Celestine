@@ -1,7 +1,7 @@
 # Third-party notices
 
 Celestine's pack (`pack.sh`) ships the files below. Celestine's own code is `Celestine.Core.dll`, `UnityModManager.dll`,
-`libcelestine_bar.dylib` and `libcelestine_jit.dylib`; everything else, and the parts of those four noted under Components, comes from the projects
+`libcelestine_jit.dylib` and `libcelestine_screen.dylib`; everything else, and the parts of those four noted under Components, comes from the projects
 listed here. Full licence texts follow the list.
 
 ## What each shipped file contains
@@ -10,7 +10,7 @@ listed here. Full licence texts follow the list.
 |---|---|
 | `celestine/Celestine.Core.dll` | Celestine; code ported from UMMBridge; approach from MelonLoader (no code copied) |
 | `celestine/UnityModManager.dll` | Celestine (a reimplementation of UnityModManager's public surface; no UMM code) |
-| `celestine/libcelestine_bar.dylib` (macOS) | Celestine |
+| `celestine/libcelestine_screen.dylib` (macOS) | Celestine |
 | `celestine/libcelestine_jit.dylib` (macOS) | Celestine; approach from MelonLoader (no code copied) |
 | `celestine/0HarmonyX.dll` | HarmonyX 2.10.2, modified (see Components), with JetBrains.Annotations attribute definitions |
 | `celestine/MonoMod.RuntimeDetour.dll`, `celestine/MonoMod.Utils.dll` | MonoMod 22.7.31.1 |

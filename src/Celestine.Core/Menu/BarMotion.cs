@@ -4,7 +4,7 @@ namespace Celestine;
 
 /// <summary>
 /// The loading bar's movement, worked out ahead as one position per 1/60 s, so that macOS can play it while a mod holds
-/// the main thread (<see cref="NativeBar"/>). It moves at the pace the mod loading took last launch, slows down if this
+/// the main thread (<see cref="NativeScreen"/>). It moves at the pace the mod loading took last launch, slows down if this
 /// one takes longer, never passes the mod's end before the mod is done, and changes speed without a jolt.
 /// </summary>
 internal sealed class BarMotion

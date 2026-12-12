@@ -210,4 +210,23 @@ public class LoadingProgressTests
         }
         finally { try { System.IO.Directory.Delete(System.IO.Path.GetDirectoryName(path)!, true); } catch { } }
     }
+
+    // The names native/celestine_screen.m reads.
+    [Test]
+    public void TheNativeScene_IsJsonWithBothPlacesOfEachItem()
+    {
+        UnityEngine.Rect a = new(1, 2, 3, 4), b = new(5, 6, 7, 8.5f);
+        using var scene = new NativeScreen.Scene(1600, 250, true, false, (a, b), new UnityEngine.Color(1, 0, 0, 1), (b, a));
+        scene.Logo(a, b);
+        scene.Text(a, b, "\"모드\" <b>", 13, UnityEngine.Color.white, align: 2, oa: 0, details: true);
+        scene.Text(a, b, "", 13, UnityEngine.Color.white);
+        scene.Box(a, a, UnityEngine.Color.white, 4, line: 1);
+        var j = Newtonsoft.Json.Linq.JObject.Parse(scene.Json());
+        Assert.That(((float)j["w"]!, (float)j["ms"]!, (bool)j["open"]!, (bool)j["force"]!), Is.EqualTo((1600f, 250f, true, false)));
+        Assert.That(j["bar"]!["o"]!.Select(x => (float)x), Is.EqualTo(new[] { 5, 6, 7, 8.5f }));
+        Assert.That(j["clip"]!["c"]!.Select(x => (float)x), Is.EqualTo(new[] { 5, 6, 7, 8.5f }));
+        Assert.That(j["items"]!.Select(x => (string)x["k"]!), Is.EqualTo(new[] { "logo", "text", "box" }), "no empty text");
+        var t = j["items"]![1]!;
+        Assert.That(((string)t["s"]!, (int)t["al"]!, (float)t["ca"]!, (float)t["oa"]!, (bool)t["d"]!, (float)t["size"]!), Is.EqualTo(("\"모드\" <b>", 2, 1f, 0f, true, 13f)));
+    }
 }
