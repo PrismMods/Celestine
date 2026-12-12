@@ -34,6 +34,12 @@ public class TriageTests
         Assert.That(p.Detail, Is.EqualTo("scrHitErrorMeter.straightMeter"));
     }
 
+    [Test] public void Classify_Prefixed_FindsExceptionType()
+    {
+        var p = Triage.Classify("load failed: System.MissingMethodException: Method not found: void scrPlanet.Foo()");
+        Assert.That(p, Is.EqualTo(new Problem(ProblemKind.GameVersion, "scrPlanet.Foo")));
+    }
+
     [Test] public void Classify_Other_ModError()
     {
         var p = Triage.Classify("NullReferenceException: Object reference not set to an instance of an object\n  at Foo.Bar ()");
@@ -67,9 +73,23 @@ public class TriageTests
 
     [Test] public void Culprits_ModFrame_Wins()
     {
-        var stack = "  at (wrapper dynamic-method) scrHitErrorMeter.DMD<scrHitErrorMeter::UpdateLayout>(scrHitErrorMeter)\n  at Mine.Thing.Run () [0x0] in <h>:0";
+        var stack = "  at Mine.Thing.Run () [0x0] in <h>:0\n  at (wrapper dynamic-method) scrHitErrorMeter.DMD<scrHitErrorMeter::UpdateLayout>(scrHitErrorMeter)";
         var r = Triage.Culprits(stack, t => t == "Mine.Thing" ? "Mine" : null, (t, m) => new[] { "A", "B" });
         Assert.That(r, Is.EqualTo(new[] { "Mine" }));
+    }
+
+    [Test] public void Culprits_PatchedFrameAboveModFrame_Owners()
+    {
+        var stack = "  at (wrapper dynamic-method) scrHitErrorMeter.DMD<scrHitErrorMeter::UpdateLayout>(scrHitErrorMeter)\n  at Mine.Thing.Run () [0x0] in <h>:0";
+        var r = Triage.Culprits(stack, t => t == "Mine.Thing" ? "Mine" : null, (t, m) => new[] { "A", "B" });
+        Assert.That(r, Is.EqualTo(new[] { "A", "B" }));
+    }
+
+    [Test] public void Culprits_GameFrameAbovePatchedFrame_Empty()
+    {
+        var stack = "  at scrController.Hit () [0x0] in <h>:0\n  at (wrapper dynamic-method) scrController.DMD<scrController::Update>(scrController)";
+        var r = Triage.Culprits(stack, _ => null, (t, m) => new[] { "A", "B" });
+        Assert.That(r, Is.Empty);
     }
 
     [Test] public void Culprits_PatchedFrame_Owners()

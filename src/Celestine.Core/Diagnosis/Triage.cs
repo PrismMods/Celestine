@@ -21,7 +21,8 @@ internal static class Triage
         "Celestine.", "UnityModManagerNet.", "MelonLoader.", "DG.Tweening.",
     };
 
-    static readonly Regex ExceptionLine = new(@"^\s*(?:[\w.`+]*\.)?(\w+Exception):\s*(.*)$", RegexOptions.Singleline);
+    // The first exception type on the first line, after any prefix ("load failed: System.MissingMethodException: …").
+    static readonly Regex ExceptionLine = new(@"^\s*[^\n]*?(?:[\w.`+]*\.)?(\w+Exception):\s*(.*)$", RegexOptions.Singleline);
     static readonly Regex FieldNotFound = new(@"Field not found:\s*\S+\s+\.(.+?)(?:\s+Due to:|$)", RegexOptions.Singleline);
     static readonly Regex MethodNotFound = new(@"Method not found:\s*(?:.*\s)?([^\s(]+)");
     static readonly Regex TypeNotLoaded = new(@"Could not load type '([^']+)'");
@@ -88,17 +89,16 @@ internal static class Triage
     public static IReadOnlyList<string> Culprits(string stack, Func<string, string?> modOfType,
         Func<string, string, IReadOnlyList<string>> ownersOfPatched)
     {
-        var frames = Frames(stack);
-        foreach (var f in frames)
+        // Top down, the first mod frame wins. A patched method counts only as the topmost non-shared frame: then it is
+        // what failed (a patch that won't JIT, a missing member). Below game code, the error is the game's, not its patchers'.
+        var top = true;
+        foreach (var f in Frames(stack))
         {
             if (IsShared(f.Type)) continue;
             if (modOfType(f.Type) is { } mod) return new[] { mod };
-        }
-        foreach (var f in frames)
-        {
-            if (f.PatchedType == null || f.PatchedMethod == null) continue;
-            var owners = ownersOfPatched(f.PatchedType, f.PatchedMethod);
-            if (owners.Count > 0) return owners;
+            if (top && f.PatchedType != null && f.PatchedMethod != null
+                && ownersOfPatched(f.PatchedType, f.PatchedMethod) is { Count: > 0 } owners) return owners;
+            top = false;
         }
         return Array.Empty<string>();
     }
