@@ -99,6 +99,7 @@ public static class MenuText
         ["Update {0} available in Celestine Client"] = ("Celestine Client에서 {0} 업데이트 가능", "可在 Celestine Client 中更新到 {0}"),
         ["Made for game {0}"] = ("게임 {0}용으로 만들어졌습니다", "为游戏 {0} 制作"),
         ["Switch the game to the {0} branch"] = ("게임을 {0} 브랜치로 바꾸세요", "请将游戏切换到 {0} 分支"),
+        ["Update the game in Steam"] = ("Steam에서 게임을 업데이트하세요", "请在 Steam 中更新游戏"),
         ["Wait for a mod update"] = ("모드 업데이트를 기다리세요", "请等待模组更新"),
         ["Missing something it needs: {0}"] = ("필요한 것이 없습니다: {0}", "缺少所需的内容：{0}"),
         ["Error in the mod"] = ("모드 자체의 오류", "模组自身出错"),

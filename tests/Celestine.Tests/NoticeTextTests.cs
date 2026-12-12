@@ -135,6 +135,7 @@ public class NoticeTextTests
     {
         Assert.That(NoticeText.KindLine(ProblemKind.GameVersion, "Foo.bar", null), Is.EqualTo("Made for a different game version"));
         Assert.That(NoticeText.Advice(ProblemKind.GameVersion, new UpdateHint("2.0", null, null, false)), Is.EqualTo("Turn it off, or update it if a newer version exists"));
+        Assert.That(NoticeText.Advice(ProblemKind.GameVersion, new UpdateHint(null, "3.4.0 r150", "public", false, UpdateGame: true)), Is.EqualTo("Update the game in Steam"));
         Assert.That(NoticeText.Advice(ProblemKind.ModError, new UpdateHint(null, "3.3.2 r140", "public", true)), Is.EqualTo("Turn it off and tell its author"));
         var lines = NoticeText.Lines(new[] { new ModProblem(ProblemKind.GameVersion, "X.y", "t", "", 1, new string[0]) }, id => id, new UpdateHint(null, "3.3.2 r140", "alpha", true));
         Assert.That(lines[0].Kind, Is.EqualTo("Made for game 3.3.2 r140"));

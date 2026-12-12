@@ -703,7 +703,7 @@ public sealed class MenuBehaviour : MonoBehaviour
 
     UpdateHint? Hint(string id)
     {
-        _updates ??= _paths == null ? new Dictionary<string, UpdateHint>() : UpdateFile.Read(_paths.UpdatesPath);
+        _updates ??= _paths == null ? new Dictionary<string, UpdateHint>() : UpdateFile.Read(_paths.UpdatesPath, m => _log.Warn(m));
         _gameBuild ??= _gameVersion != null && LoadingScreen.Release() is { } r ? $"{_gameVersion} r{r}" : "";
         return _updates.TryGetValue(id, out var h) ? UpdateFile.ForGame(h, _gameBuild) : null;
     }
