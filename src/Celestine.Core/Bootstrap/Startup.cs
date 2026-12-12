@@ -117,6 +117,8 @@ internal static class Startup
         internal readonly LoadReport Report = new();
         internal SettingsStore Store = null!;
         internal ISet<string> Off = new HashSet<string>();
+        /// <summary>The mod the game died starting last launch (now in <see cref="Off"/>), for the diagnosis.</summary>
+        internal string? Crashed;
         internal Lazy<IForeignHost> Umm = null!, Ml = null!;
         internal readonly List<LoadedMod> Native = new();
         internal readonly List<IForeignMod> Foreign = new();
@@ -136,6 +138,17 @@ internal static class Startup
         Finish(run);
     }
 
+    /// <summary>The game died starting a mod last launch: switch it off (and keep it off) so this launch gets past it. Returns its id.</summary>
+    internal static string? ApplyCrashGuard(GamePaths paths, ISet<string> off, IEnumerable<string> knownIds, ILog log)
+    {
+        var id = CrashGuard.Recover(paths, knownIds);
+        if (id == null) return null;
+        off.Add(id);
+        try { OffList.Write(paths.OffListPath, off); } catch (Exception e) { log.Error("writing " + paths.OffListPath, e); }
+        log.Warn($"{id}: the game closed while it was starting; switched off");
+        return id;
+    }
+
     // One store serves the mods and the menu.
     internal static LoadRun Begin()
     {
@@ -144,6 +157,7 @@ internal static class Startup
         try { r.Mods = Discovery.Scan(_paths, Log); } catch (Exception e) { Fail("discovery", e); }
         try { r.Plan = LoadOrder.Plan(r.Mods); } catch (Exception e) { Fail("load order", e); }
         try { r.Off = OffList.Read(_paths.OffListPath, Log); } catch (Exception e) { Fail("reading the off list", e); }
+        try { r.Crashed = ApplyCrashGuard(_paths, r.Off, r.Plan.Select(p => p.Mod.Id), Log); } catch (Exception e) { Fail("crash guard", e); }
         try { r.GameVersion = GameVersion(); } catch (Exception e) { Fail("reading Application.version", e); }
         // One host per layer for the launch and every reload; each factory still runs at most once.
         r.Umm = new Lazy<IForeignHost>(UmmHost);

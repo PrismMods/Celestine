@@ -100,6 +100,18 @@ public class NativeLoaderTests
     }
 
     [Test]
+    public void LoadEach_LeavesNoGuardFile()
+    {
+        NativeMod("a", "ThrowsInOnLoad");
+        NativeMod("good", "Good");
+        var plan = LoadOrder.Plan(Discovery.Scan(_paths, _log));
+        var loaded = new List<LoadedMod>();
+        NativeLoader.LoadEach(plan, _paths, "2.9.0", _report, _log, null, null, null, loaded, new List<IForeignMod>(), null).ToList();
+        _loaded.AddRange(loaded);
+        Assert.That(File.Exists(_paths.StartingPath), Is.False);
+    }
+
+    [Test]
     public void Off_SkippedInPlace_StateOff_NoError()
     {
         NativeMod("a", "Good");

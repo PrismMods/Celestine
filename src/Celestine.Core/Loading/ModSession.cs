@@ -303,6 +303,11 @@ internal sealed class ModSession
 
     (ModState, string?) Start(Planned p, IReadOnlyDictionary<string, string> renames, Dictionary<string, ModState> notLoaded, ISet<string> off)
     {
+        using (CrashGuard.Enter(_paths, p.Mod.Id)) return StartGuarded(p, renames, notLoaded, off);
+    }
+
+    (ModState, string?) StartGuarded(Planned p, IReadOnlyDictionary<string, string> renames, Dictionary<string, ModState> notLoaded, ISet<string> off)
+    {
         var m = p.Mod;
         try
         {

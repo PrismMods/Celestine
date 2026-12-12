@@ -118,7 +118,9 @@ public static class NativeLoader
         {
             var m = p.Mod;
             var clock = Stopwatch.StartNew();
-            var (state, error, mod) = Decide(p, notLoaded, gameVersion, log, settings, ummHost, mlHost, foreign, off);
+            // A caught failure leaves the guard normally: only a game death leaves the file behind.
+            ModState state; string? error; LoadedMod? mod;
+            using (CrashGuard.Enter(paths, m.Id)) (state, error, mod) = Decide(p, notLoaded, gameVersion, log, settings, ummHost, mlHost, foreign, off);
             if (mod != null) loaded.Add(mod);
             if (state != ModState.Loaded) notLoaded.TryAdd(m.Id, state);
             report.Add(m, state, error);
