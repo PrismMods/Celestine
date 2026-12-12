@@ -257,11 +257,35 @@ public class ModPageTests
         Assert.That(next.Rows.Single(r => r.Start == t).Section, Is.LessThan(0), "on, it opens no page");
     }
 
+    // JRP's 진행도 표시 on at first sight: its settings stay as the mod lays them out. Seen off, they are gone: they are
+    // its settings, and from then on (kept) it opens a page of them.
+    [Test]
+    public void GatedToggle_Learned_ThenOpensAPage()
+    {
+        var items = Load("jrp-status-nested");
+        var status = new PagePath(2, "상태창");
+        var gated = new HashSet<string>();
+        int learned = 0;
+        var page = new ModPage(null, null, () => learned++, gated);
+        page.Open(status);
+        for (int pass = 0; pass < 3; pass++) page.Decide(items);
+        Assert.That(page.Rows.Single(r => r.Start == 23).Section, Is.LessThan(0), "first sight: no page");
+
+        var off = items.Take(24).Concat(items.Skip(93)).ToList();
+        off[23] = off[23] with { Value = "0" };
+        page.Decide(off);
+        Assert.That(gated, Does.Contain("진행도 표시"));
+        Assert.That(learned, Is.GreaterThan(0));
+        page.Decide(items);
+        Assert.That(page.Rows.Single(r => r.Start == 23).Section, Is.EqualTo(0), "on again: a page");
+    }
+
     [Test]
     public void NestedPage_ToggleWithSettings()
     {
         var items = Load("jrp-status-nested");
-        var page = new ModPage();
+        // Learned: each toggle was seen off with nothing after it.
+        var page = new ModPage(null, null, null, new HashSet<string>(items.Where(x => x.Kind == PageControl.Toggle).Select(x => x.Text)));
         var status = new PagePath(2, "상태창");
         page.Open(status);
         page.Decide(items);

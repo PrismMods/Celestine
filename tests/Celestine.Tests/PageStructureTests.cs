@@ -140,6 +140,10 @@ public class PageStructureTests
         var items = Load("jrp-status-nested");
         var p = PageStructure.Read(items);
         var status = p.Find(new PagePath(2, "상태창"))!;
+        Assert.That(p.Inside(status).Select(p.HasBody), Is.All.False, "first sight: no toggle seen off yet, so none owns what follows");
+        // As after each was seen off with nothing after it.
+        p = PageStructure.Read(items);
+        p.Gated = new HashSet<string>(items.Where(x => x.Kind == PageControl.Toggle).Select(x => x.Text));
         var inside = p.Inside(status);
         Assert.That(inside.Select(x => x.Title), Is.EqualTo(new[] { "진행도 표시", "정확도 표시", "절대 정확도 표시", "절대 점수 표시",
             "노래 시간 표시", "맵 시간 표시", "노래가 없을 때 맵 시간으로 변경", "체크포인트 표시", "최고 기록 표시", "입력 타이밍 표시", "진행도바 표시" }));
@@ -380,7 +384,7 @@ public class PageStructureTests
         var inner = ks.Inside(ks.Sections.First(x => x.Title == "키뷰어"));
         var kps = inner.First(x => x.Title.StartsWith("Total"));
         Assert.That(ks.HasBody(kps), Is.False, "one row: under the switch, no page");
-        Assert.That(ks.HasBody(inner.First(x => x.Title.StartsWith("키 제한"))), Is.True, "two rows: a page");
+        Assert.That(ks.HasBody(inner.First(x => x.Title.StartsWith("키 제한"))), Is.False, "first sight: the mod's own layout");
 
         // Seen off with its rows, they are the page's own, on too.
         int t = kv.FindIndex(x => x.Text.StartsWith("키 제한"));

@@ -110,6 +110,12 @@ internal sealed class PageStructure
     /// </summary>
     /// <summary>Titles of nested toggles whose rows were seen while they were off: not their settings. ModPage keeps one set across records.</summary>
     public HashSet<string> Loose { get; set; } = new();
+    /// <summary>
+    /// Titles of nested toggles seen off with nothing after them: what follows them while on is their settings, a page.
+    /// A toggle not seen off yet has none: a record alone can't tell its settings (JRP's 진행도 표시) from the page's own
+    /// rows after it (JRP's 키 제한 키 자동 설정 and the 키뷰어 스타일 rows), so they stay as the mod lays them out.
+    /// </summary>
+    public HashSet<string> Gated { get; set; } = new();
 
     bool HasRows(int from, int to)
     {
@@ -129,8 +135,9 @@ internal sealed class PageStructure
             // Rows a toggle that is off still has are drawn whatever it is: the page's own, then and once it is on too
             // (JRP's 키 제한 키 자동 설정 and the 키뷰어 스타일 rows under it).
             bool off = _items[toggle].Value == "0";
-            if (off && HasRows(header, end)) Loose.Add(_items[toggle].Text);
-            if (off || Loose.Contains(_items[toggle].Text) || toggle != start || OneRow(_items, header, end)) end = header;
+            var title = _items[toggle].Text;
+            if (off) (HasRows(header, end) ? Loose : Gated).Add(title);
+            if (off || !Gated.Contains(title) || Loose.Contains(title) || toggle != start || OneRow(_items, header, end)) end = header;
             r.Add(new Section(r.Count, _items[toggle].Text, start, header, end, -1, toggle));
         }
         bool Titled(int i) => i < _items.Count && _items[i].Kind == PageControl.Toggle && !IsArrowText(_items[i].Text);

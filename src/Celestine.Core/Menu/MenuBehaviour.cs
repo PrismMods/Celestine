@@ -1309,17 +1309,21 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         if (!_pages.TryGetValue(row.Id, out var p))
         {
-            // Kept in the same file shape as mods-off.json, one "id\ttitle" per learned toggle.
+            // Kept in the same file shape as mods-off.json: "id\ttitle" per loose toggle, "id\t+\ttitle" per gated one.
             var hints = _hints ??= _paths == null ? new HashSet<string>() : OffList.Read(_paths.PageHintsPath, _log);
             var prefix = row.Id + "\t";
-            var loose = new HashSet<string>(hints.Where(h => h.StartsWith(prefix, StringComparison.Ordinal)).Select(h => h.Substring(prefix.Length)));
+            var gp = prefix + "+\t";
+            var mine = hints.Where(h => h.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+            var gated = new HashSet<string>(mine.Where(h => h.StartsWith(gp, StringComparison.Ordinal)).Select(h => h.Substring(gp.Length)));
+            var loose = new HashSet<string>(mine.Where(h => !h.StartsWith(gp, StringComparison.Ordinal)).Select(h => h.Substring(prefix.Length)));
             void Learned()
             {
                 foreach (var t in loose) hints.Add(prefix + t);
+                foreach (var t in gated) hints.Add(gp + t);
                 if (_paths == null) return;
                 try { OffList.Write(_paths.PageHintsPath, hints); } catch (Exception e) { _log.Error("menu: could not save " + _paths.PageHintsPath, e); }
             }
-            _pages[row.Id] = p = (new ModPage(ex => _log.Error($"menu: mod page drawing failed for {row.Id} (a Celestine error; the page now draws as the mod does)", ex), loose, Learned), row.DrawCustom);
+            _pages[row.Id] = p = (new ModPage(ex => _log.Error($"menu: mod page drawing failed for {row.Id} (a Celestine error; the page now draws as the mod does)", ex), loose, Learned, gated), row.DrawCustom);
         }
         return p;
     }
