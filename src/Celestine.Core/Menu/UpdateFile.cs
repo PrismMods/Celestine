@@ -27,5 +27,10 @@ internal static class UpdateFile
         return hints;
     }
 
+    /// <summary>Drops the game advice of a hint written for the game build that is running now ("3.3.2 r140"): FINAL
+    /// told the player to switch to it, they did, and the mod still fails, so the advice is stale.</summary>
+    public static UpdateHint ForGame(UpdateHint h, string? runningGame) =>
+        runningGame != null && h.Game == runningGame ? h with { Game = null, Branch = null, Switch = false } : h;
+
     static string? Str(JToken? t) => t is { Type: JTokenType.String } ? (string?)t : null;
 }

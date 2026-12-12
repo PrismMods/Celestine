@@ -699,11 +699,13 @@ public sealed class MenuBehaviour : MonoBehaviour
 
     // FINAL's updates.json: read on first use (the menu's first draw) and again after a reload, never per frame.
     IReadOnlyDictionary<string, UpdateHint>? _updates;
+    string? _gameBuild; // FINAL's label for the running game, "3.4.0 r150"; "" when unknown
 
     UpdateHint? Hint(string id)
     {
         _updates ??= _paths == null ? new Dictionary<string, UpdateHint>() : UpdateFile.Read(_paths.UpdatesPath);
-        return _updates.TryGetValue(id, out var h) ? h : null;
+        _gameBuild ??= _gameVersion != null && LoadingScreen.Release() is { } r ? $"{_gameVersion} r{r}" : "";
+        return _updates.TryGetValue(id, out var h) ? UpdateFile.ForGame(h, _gameBuild) : null;
     }
 
     /// <summary>Makes the group just drawn open <paramref name="id"/>'s pane on a click.</summary>

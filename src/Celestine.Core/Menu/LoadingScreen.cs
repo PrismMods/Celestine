@@ -362,7 +362,7 @@ internal sealed class LoadingScreen : MonoBehaviour
     static string FirstLine(string text) { var k = text.IndexOf('\n'); return k < 0 ? text : text.Substring(0, k).TrimEnd('\r'); }
 
     // "150": the game's release number (Releases.releaseNumber, a constant); null if not found.
-    static string? Release()
+    internal static string? Release()
     {
         try { return Type.GetType("Releases, Assembly-CSharp")?.GetField("releaseNumber")?.GetRawConstantValue()?.ToString(); }
         catch { return null; }

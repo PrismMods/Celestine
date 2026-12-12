@@ -51,4 +51,13 @@ public class UpdateFileTests
         File.WriteAllText(_path, "{\"mods\": {\"xperfect\": {\"update\": \"3.1.0\"}}}");
         Assert.That(UpdateFile.Read(_path)["XPerfect"].Update, Is.EqualTo("3.1.0"));
     }
+
+    [Test] // final review I5: a hint written for another game build tells a player on 3.3.2 r140 to switch to it
+    public void UpdateFile_GameHintForTheRunningGame_Dropped()
+    {
+        var h = new UpdateHint("3.1.0", "3.3.2 r140", "public", true);
+        Assert.That(UpdateFile.ForGame(h, "3.3.2 r140"), Is.EqualTo(new UpdateHint("3.1.0", null, null, false)));
+        Assert.That(UpdateFile.ForGame(h, "3.4.0 r150"), Is.EqualTo(h));
+        Assert.That(UpdateFile.ForGame(h, null), Is.EqualTo(h), "an unknown game keeps the hint");
+    }
 }
