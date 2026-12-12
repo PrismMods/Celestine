@@ -16,6 +16,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # Exactly these, in sorted order; never Newtonsoft.Json (the game ships it).
 expected="$(LC_ALL=C sort <<'EOF'
+Play without Steam.command
 celestine/0Harmony.dll
 celestine/0HarmonyX.dll
 celestine/Celestine.Core.dll
@@ -33,6 +34,7 @@ celestine/MonoMod.Utils.dll
 celestine/THIRD_PARTY_NOTICES.md
 celestine/Tomlet.dll
 celestine/UnityModManager.dll
+celestine/dnlib.dll
 celestine/libcelestine_jit.dylib
 libdoorstop.dylib
 run.sh
@@ -46,6 +48,7 @@ rm -rf "$base"
 mkdir -p "$root"
 unzip -q "$zip" -d "$root"
 [ -x "$root/run.sh" ] || fail "run.sh is not executable after unzip"
+[ -x "$root/Play without Steam.command" ] || fail "Play without Steam.command is not executable after unzip"
 
 mkdir -p "$app/Contents/MacOS"
 cat > "$app/Contents/Info.plist" <<'EOF'
@@ -78,4 +81,23 @@ $args"
 launch "$base" "$app"
 launch "$base" "A Dance 얼불춤/ADanceOfFireAndIce.app"   # relative to the caller's cwd, not run.sh's folder
 
-echo "PASS pack_test: zip entries, DOORSTOP_TARGET_ASSEMBLY and argv"
+# The .command must hand the game to macOS's open (a stub here): started from Terminal, the game would ask for
+# Input Monitoring in Terminal's name.
+mkdir "$base/bin"
+printf '#!/bin/sh\nfor a in "$@"; do printf "%%s\\n" "$a"; done\n' > "$base/bin/open"
+chmod +x "$base/bin/open"
+out="$(cd / && PATH="$base/bin:$PATH" "$root/Play without Steam.command")" || fail "Play without Steam.command exited non-zero"
+real="$(cd "$root" && pwd)"
+[ "$out" = "--env
+DOORSTOP_ENABLED=1
+--env
+DOORSTOP_TARGET_ASSEMBLY=$real/celestine/Celestine.Core.dll
+--env
+DYLD_INSERT_LIBRARIES=$real/libdoorstop.dylib
+$real/ADanceOfFireAndIce.app" ] || fail "Play without Steam.command ran open with:
+$out"
+mv "$app" "$app.away"
+if out="$("$root/Play without Steam.command" 2>&1 </dev/null)"; then fail "Play without Steam.command succeeded without a game"; fi
+case "$out" in *"isn't in this folder"*) ;; *) fail "no clear message without a game: $out" ;; esac
+
+echo "PASS pack_test: zip entries, DOORSTOP_TARGET_ASSEMBLY, argv and Play without Steam"

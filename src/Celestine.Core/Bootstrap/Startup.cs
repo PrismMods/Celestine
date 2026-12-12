@@ -56,6 +56,10 @@ internal static class Startup
         try { Log.Info($"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} started by Doorstop; root {_paths.Root}; {RuntimeInformation.ProcessArchitecture}{SinceStart()}"); }
         catch (Exception e) { Fail("start log", e); }
 
+        // As when Steam starts it. Opened by macOS (Play without Steam), the game starts in /, where a mod's relative paths would miss.
+        try { Environment.CurrentDirectory = _paths.Root; }
+        catch (Exception e) { Fail("setting the working folder", e); }
+
         try
         {
             AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoad;
