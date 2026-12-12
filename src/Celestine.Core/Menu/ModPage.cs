@@ -87,10 +87,11 @@ internal sealed class ModPage
     /// <param name="loose">The mod's nested toggles already seen off with their rows (kept across launches); grows as the page learns more.</param>
     /// <param name="learned">Called when <paramref name="loose"/> or <paramref name="gated"/> grew, to keep them.</param>
     /// <param name="gated">The mod's nested toggles already seen off with nothing after them (<see cref="PageStructure.Gated"/>).</param>
-    public ModPage(Action<Exception>? failed = null, HashSet<string>? loose = null, Action? learned = null, HashSet<string>? gated = null)
+    /// <param name="owns">The mod's nested toggles already seen on with a page of settings (<see cref="PageStructure.Owns"/>).</param>
+    public ModPage(Action<Exception>? failed = null, HashSet<string>? loose = null, Action? learned = null, HashSet<string>? gated = null, HashSet<string>? owns = null)
     {
         _before = Before; _after = After; _failed = failed; _learned = learned;
-        _loose = loose ?? new(); _gated = gated ?? new(); _seen = _loose.Count + _gated.Count;
+        _loose = loose ?? new(); _gated = gated ?? new(); _owns = owns ?? new(); _seen = Learnt;
     }
 
     public void Open(PagePath? p)
@@ -147,15 +148,17 @@ internal sealed class ModPage
     readonly HashSet<string> _loose, _gated;
     readonly Action? _learned;
     int _seen;
+    HashSet<string> _owns = new();
+    int Learnt => _loose.Count + _gated.Count + _owns.Count;
 
     internal IReadOnlyList<PageDecision> Decide(IReadOnlyList<PageItem> last)
     {
         _marks.Clear(); _rows.Clear(); _picks.Clear(); _level = null;
         var st = _structure = PageStructure.Read(last);
         // What nested toggles were seen doing while off, kept across launches.
-        st.Loose = _loose; st.Gated = _gated;
+        st.Loose = _loose; st.Gated = _gated; st.Owns = _owns;
         try { return Plan(last, st); }
-        finally { if (_loose.Count + _gated.Count != _seen) { _seen = _loose.Count + _gated.Count; _learned?.Invoke(); } }
+        finally { if (Learnt != _seen) { _seen = Learnt; _learned?.Invoke(); } }
     }
 
     PageDecision[] Plan(IReadOnlyList<PageItem> last, PageStructure st)

@@ -116,6 +116,8 @@ internal sealed class PageStructure
     /// rows after it (JRP's 키 제한 키 자동 설정 and the 키뷰어 스타일 rows), so they stay as the mod lays them out.
     /// </summary>
     public HashSet<string> Gated { get; set; } = new();
+    /// <summary>Titles of nested toggles seen on with a page of settings: while off, they open a page still (the switch alone).</summary>
+    public HashSet<string> Owns { get; set; } = new();
 
     bool HasRows(int from, int to)
     {
@@ -138,6 +140,7 @@ internal sealed class PageStructure
             var title = _items[toggle].Text;
             if (off) (HasRows(header, end) ? Loose : Gated).Add(title);
             if (off || !Gated.Contains(title) || Loose.Contains(title) || toggle != start || OneRow(_items, header, end)) end = header;
+            else if (HasRows(header, end)) Owns.Add(title);
             r.Add(new Section(r.Count, _items[toggle].Text, start, header, end, -1, toggle));
         }
         bool Titled(int i) => i < _items.Count && _items[i].Kind == PageControl.Toggle && !IsArrowText(_items[i].Text);
@@ -167,7 +170,7 @@ internal sealed class PageStructure
     }
 
     /// <summary>A section with settings to open: anything but Spaces after its header.</summary>
-    public bool HasBody(Section s) => HasRows(s.HeaderEnd, s.End);
+    public bool HasBody(Section s) => HasRows(s.HeaderEnd, s.End) || s.Toggle >= 0 && _items[s.Toggle].Value == "0" && Owns.Contains(_items[s.Toggle].Text);
 
     /// <summary>The sections <paramref name="p"/> names, top-level first: as far as they resolve (shorter than <see cref="PagePath.Depth"/> when a level is gone or not recorded open).</summary>
     public IReadOnlyList<Section> Chain(PagePath? p)

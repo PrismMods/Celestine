@@ -329,6 +329,31 @@ public class ModPageTests
         Assert.That(page.Rows.Single(r => r.Start == 23).Section, Is.EqualTo(0), "on again: a page");
     }
 
+    // Seen on with its settings page, 진행도 표시 keeps opening a page while off (kept): the page holds its switch, and its
+    // settings once it is on.
+    [Test]
+    public void OwnedSettings_PageStaysWhileOff()
+    {
+        var items = Load("jrp-status-nested");
+        var off = items.Take(24).Concat(items.Skip(93)).ToList();
+        off[23] = off[23] with { Value = "0" };
+        var gated = new HashSet<string> { "진행도 표시" };
+        var owns = new HashSet<string>();
+        int learned = 0;
+        var page = new ModPage(null, null, () => learned++, gated, owns);
+        page.Open(new PagePath(2, "상태창"));
+        page.Decide(items);
+        Assert.That(owns, Does.Contain("진행도 표시"));
+        Assert.That(learned, Is.GreaterThan(0));
+        page.Decide(off);
+        Assert.That(page.Rows.Single(r => r.Start == 23).Section, Is.EqualTo(0), "off: still a page");
+
+        var next = new ModPage(null, null, null, gated, owns);
+        next.Open(new PagePath(2, "상태창"));
+        next.Decide(off); next.Decide(off); // the first pass resolves the open page
+        Assert.That(next.Rows.Single(r => r.Start == 23).Section, Is.EqualTo(0), "next launch, off from the start");
+    }
+
     [Test]
     public void NestedPage_ToggleWithSettings()
     {
