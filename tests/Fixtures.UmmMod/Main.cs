@@ -74,6 +74,11 @@ public static class ReturnsFalse
     public static bool Load(UnityModManager.ModEntry entry) => false;
 }
 
+public static class ReturnsFalseSayingWhy
+{
+    public static bool Load(UnityModManager.ModEntry entry) { entry.Logger.Error("the mod's own reason"); return false; }
+}
+
 public static class NoToggle
 {
     public static bool Load(UnityModManager.ModEntry entry) => true;

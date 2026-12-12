@@ -231,6 +231,23 @@ public class UmmFacadeTests
         Assert.That(UnityModManager.FindMod("falsemod")!.ErrorOnLoading, Is.True);
     }
 
+    // Course Mod logs why it can't run, then returns false: one failure, told once, in the mod's words.
+    [TestCase("ReturnsFalseSayingWhy", "the mod's own reason")]
+    [TestCase("ReturnsFalse", "load failed: entry method Fixtures.UmmMod.ReturnsFalse.Load returned false")]
+    public void EntryMethod_BoolFalse_IsOneProblem(string entry, string text)
+    {
+        var d = new Diagnosis(new GamePaths(_root), _log, _ => null, (_, _) => Array.Empty<string>(), () => null);
+        ModErrors.Target = d;
+        try
+        {
+            _host.Load(Mod("falsemod", $"Fixtures.UmmMod.{entry}.Load"), "2.9.4");
+            d.Pump();
+            Assert.That(d.ProblemsOf("falsemod").Select(p => (p.Text, p.Count)), Is.EqualTo(new[] { (text, 1) }));
+            Assert.That(_log.Lines, Has.Some.Contains("load failed: entry method"), "the log still has it");
+        }
+        finally { ModErrors.Target = null; }
+    }
+
     [Test]
     public void EntryMethod_Void_IsLoaded()
     {

@@ -918,7 +918,6 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (muted && GUILayout.Button(_notifyC, s.Button, GUILayout.ExpandWidth(false))) _diagnosis.Unmute(row.Id);
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
-        if (_session != null && _session.IsOn(row.Id) && AlsoLine(row) is { } also) GUILayout.Label(also, s.Note); // the switch's line: on, it says "turns off"
         if (open) GUILayout.Label(v.Details, s.Note);
         GUILayout.Space(s.Px(10));
     }
@@ -937,14 +936,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             Counts = lines.Select(l => l.Count).ToArray(),
             Sums = new int[lines.Count],
         };
-        var sb = new System.Text.StringBuilder();
-        foreach (var p in ps)
-        {
-            if (sb.Length > 0) sb.Append("\n\n");
-            sb.Append(p.Detail).Append('\n').Append(p.Text);
-            foreach (var line in p.Stack.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Take(8)) sb.Append('\n').Append(line);
-        }
-        v.Details = new GUIContent(sb.ToString());
+        v.Details = new GUIContent(NoticeText.Details(ps));
         return v;
     }
 

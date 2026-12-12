@@ -137,6 +137,7 @@ public partial class UnityModManager
             if (mStarted) return true;
             mErrorOnLoading = false;
             LoadError = null;
+            var errors = Logger.Errors;
             try
             {
                 if (mAssembly == null)
@@ -153,7 +154,8 @@ public partial class UnityModManager
                     var method = dot <= 0 ? null : mAssembly.GetType(name.Substring(0, dot), false)?.GetMethod(name.Substring(dot + 1),
                         BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(ModEntry) }, null);
                     if (method == null) return Fail($"entry method {name}(ModEntry) not found in {mAssembly.GetName().Name}");
-                    if (method.Invoke(null, new object[] { this }) is false) return Fail($"entry method {name} returned false");
+                    if (method.Invoke(null, new object[] { this }) is false)
+                        return Fail($"entry method {name} returned false", told: Logger.Errors != errors);
                 }
             }
             catch (Exception e)
@@ -190,11 +192,12 @@ public partial class UnityModManager
             }
         }
 
-        bool Fail(string error)
+        // told: the mod logged why itself, which is already its problem; ours only goes to the log, not counted as a second one.
+        bool Fail(string error, bool told = false)
         {
             mErrorOnLoading = true;
             LoadError = error;
-            Logger.Error("load failed: " + error);
+            if (told) Logger.ErrorLine("load failed: " + error); else Logger.Error("load failed: " + error);
             return false;
         }
 
@@ -218,13 +221,19 @@ public partial class UnityModManager
                 PrefixException = "[" + Id + "] [Exception] ";
             }
 
+            /// <summary>How many errors this mod reported (not UMM API).</summary>
+            internal int Errors;
+            void Report(string text, Exception? e) { Errors++; ModErrors.Report(_id, text, e); }
+
             public void Log(string str) => UnityModManager.Logger.Write(Prefix + str, 0);
-            public void Error(string str) { UnityModManager.Logger.Write(PrefixError + str, 2); ModErrors.Report(_id, str, null); }
-            public void Critical(string str) { UnityModManager.Logger.Write(PrefixCritical + str, 2); ModErrors.Report(_id, str, null); }
+            public void Error(string str) { ErrorLine(str); Report(str, null); }
+            /// <summary>The log line only. Not an overload of Error: mods look that up by name.</summary>
+            internal void ErrorLine(string str) => UnityModManager.Logger.Write(PrefixError + str, 2);
+            public void Critical(string str) { UnityModManager.Logger.Write(PrefixCritical + str, 2); Report(str, null); }
             public void Warning(string str) => UnityModManager.Logger.Write(PrefixWarning + str, 1);
             public void NativeLog(string str) => UnityModManager.Logger.Write(Prefix + str, 0);
-            public void LogException(string key, Exception e) { UnityModManager.Logger.LogException(key, e, PrefixException); ModErrors.Report(_id, key ?? e?.Message ?? "", e); }
-            public void LogException(Exception e) { UnityModManager.Logger.LogException(null, e, PrefixException); ModErrors.Report(_id, e?.Message ?? "", e); }
+            public void LogException(string key, Exception e) { UnityModManager.Logger.LogException(key, e, PrefixException); Report(key ?? e?.Message ?? "", e); }
+            public void LogException(Exception e) { UnityModManager.Logger.LogException(null, e, PrefixException); Report(e?.Message ?? "", e); }
         }
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace Celestine;
 
@@ -26,6 +27,20 @@ internal static class NoticeText
     /// <summary>One line per kind of problem as the player reads it (same words merged), its advice and total count, first seen first.</summary>
     public static IReadOnlyList<(string Kind, string Advice, int Count)> Lines(IReadOnlyList<ModProblem> ps) =>
         ps.GroupBy(p => KindLine(p.Kind, p.Detail)).Select(g => (g.Key, Advice(g.First().Kind), g.Sum(p => p.Count))).ToList();
+
+    /// <summary>The Details fold: each problem's raw log text (never translated: it is what an author needs to read) and first stack lines.</summary>
+    public static string Details(IReadOnlyList<ModProblem> ps)
+    {
+        var sb = new StringBuilder();
+        foreach (var p in ps)
+        {
+            if (sb.Length > 0) sb.Append("\n\n");
+            if (!p.Text.StartsWith(p.Detail, StringComparison.Ordinal)) sb.Append(p.Detail).Append('\n'); // a mod error's detail is its text's first line
+            sb.Append(p.Text);
+            foreach (var line in p.Stack.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Take(8)) sb.Append('\n').Append(line);
+        }
+        return sb.ToString();
+    }
 
     public static string Errors(int n) => n == 1 ? MenuText.T("1 error") : MenuText.T("{0} errors", n);
 

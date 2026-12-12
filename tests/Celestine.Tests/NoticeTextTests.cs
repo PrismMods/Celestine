@@ -39,6 +39,15 @@ public class NoticeTextTests
         Assert.That(lines[0].Advice, Is.EqualTo("Turn it off and tell its author"));
     }
 
+    // A mod error's detail is its text's first line; a missing member's is not.
+    [Test]
+    public void Details_FirstLineSaidOnce()
+    {
+        var own = new ModProblem(ProblemKind.ModError, "boom", "boom", "  at A.B ()\n", 1, new[] { "q" });
+        var version = new ModProblem(ProblemKind.GameVersion, "Foo.bar", "Field not found: Foo.bar", "", 1, new[] { "q" });
+        Assert.That(NoticeText.Details(new[] { own, version }), Is.EqualTo("boom\nat A.B ()\n\nFoo.bar\nField not found: Foo.bar"));
+    }
+
     [Test]
     public void Errors_One_Singular() =>
         Assert.That((NoticeText.Errors(1), NoticeText.Errors(3)), Is.EqualTo(("1 error", "3 errors")));
