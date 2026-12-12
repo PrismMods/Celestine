@@ -96,6 +96,22 @@ public class ModPageTests
         Assert.That(page.DrawsAsMod, Is.False);
     }
 
+    // AdofaiTweaks' 등록된 키들 row: labels between spaces, after an empty vertical group. Its labels are measured, so the
+    // row wraps at the pane's edge as a button strip does.
+    [Test]
+    public void LabelRow_IsMeasuredToWrap()
+    {
+        var items = PageRecord.Parse(string.Join("\n",
+            "Label\t등록된 키들:\t\t0\t0\t0\t0", "BeginHorizontal\t\t\t0\t0\t0\t0", "Space\t\t20\t1\t0\t0\t0",
+            "BeginVertical\t\t\t1\t0\t0\t0", "Space\t\t8\t2\t0\t0\t0", "EndVertical\t\t\t1\t0\t0\t0",
+            "Label\t43(Tab)\t\t1\t0\t0\t0", "Space\t\t8\t1\t0\t0\t0", "Label\t20(Q)\t\t1\t0\t0\t0",
+            "Space\t\t8\t1\t0\t0\t0", "Label\t26(W)\t\t1\t0\t0\t0", "EndHorizontal\t\t\t0\t0\t0\t0"));
+        var page = new ModPage();
+        page.Decide(items);
+        Assert.That(page.Measured, Is.SupersetOf(new[] { 6, 8, 10 }));
+        Assert.That(page.DrawsAsMod, Is.False);
+    }
+
     // A page that opens slides in from the side it lies on (12 px) while it fades in, easing out; 0 ms: no motion at all.
     [Test]
     public void PageMotion_SlidesAndFades_ZeroIsOff()

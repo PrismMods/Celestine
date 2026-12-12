@@ -6,7 +6,8 @@ using HarmonyLib;
 namespace Celestine;
 
 /// <summary>
-/// KeyboardChatterBlocker names async keys from its own table of Windows virtual-key codes, but on macOS the game's async
+/// AdofaiTweaks names an async key only after it is pressed in the session ("43(Unknown)" until then); its unknown names
+/// are asked of the game's mapper. KeyboardChatterBlocker names async keys from its own table of Windows virtual-key codes, but on macOS the game's async
 /// input (SkyHook) reports native key codes, so its key lists read "43(Unknown) 20(CapsLock) 65(A)" for Tab, Q and F8.
 /// Its name table is refilled from the game's own mapper, <c>SkyHookKeyMapper.NativeKeyCodeToKeyLabel</c>, which is right
 /// on every platform.
@@ -18,6 +19,10 @@ internal static class KeyNames
 
     public static void Install(Harmony h, ILog log)
     {
+        // AdofaiTweaks names an async key only once it is pressed this session, and "Unknown" until then.
+        if (AccessTools.Method("AdofaiTweaks.Utils.SkyHookUtils:GetLabel") is { } at)
+            try { h.Patch(at, postfix: new HarmonyMethod(typeof(KeyNames), nameof(AtLabel))); }
+            catch (Exception e) { log.Error("menu: could not fix AdofaiTweaks' key names", e); }
         var init = AccessTools.Method("KeyboardChatterBlocker.Main:InitializeKeyLabelDict");
         if (init == null) return;
         try
@@ -51,19 +56,29 @@ internal static class KeyNames
     internal static string Labels(string[] p) =>
         p.Length == 5 && p[2] == "(" && p[4] == ")  " && ushort.TryParse(p[1], out _) ? p[0] + p[3] + "  " : string.Concat(p);
 
+    internal static void AtLabel(ushort code, ref string __result)
+    {
+        if (__result == "Unknown" && Name(code) is { } name) __result = name;
+    }
+
+    static MethodInfo? _map;
+    static readonly object[] Arg = new object[1];
+
+    /// <summary>The game's name for a native key code (a modifier's where the mapper has none), or null.</summary>
+    static string? Name(int k)
+    {
+        _map ??= AccessTools.Method("SkyHook.SkyHookKeyMapper:NativeKeyCodeToKeyLabel");
+        string? name = null;
+        if (_map != null) { Arg[0] = (ushort)k; name = _map.Invoke(null, Arg)?.ToString(); }
+        return name is null or "Unknown" or "IgnoredInternal" ? k is >= 224 and < 232 ? Modifiers[k - 224] : null : name;
+    }
+
     internal static void Refill()
     {
         if (AccessTools.Field("KeyboardChatterBlocker.Main:keyLabels")?.GetValue(null) is not IDictionary<ushort, string> labels) return;
-        var map = AccessTools.Method("SkyHook.SkyHookKeyMapper:NativeKeyCodeToKeyLabel");
-        if (map == null) return;
+        if (AccessTools.Method("SkyHook.SkyHookKeyMapper:NativeKeyCodeToKeyLabel") == null) return;
         labels.Clear(); // a code the game can't name reads "Unknown", not a Windows key's name
-        var arg = new object[1];
         for (int k = 0; k < 256; k++)
-        {
-            arg[0] = (ushort)k;
-            var name = map.Invoke(null, arg)?.ToString();
-            if (name is null or "Unknown" or "IgnoredInternal") name = k is >= 224 and < 232 ? Modifiers[k - 224] : null;
-            if (name != null) labels[(ushort)k] = name;
-        }
+            if (Name(k) is { } name) labels[(ushort)k] = name;
     }
 }

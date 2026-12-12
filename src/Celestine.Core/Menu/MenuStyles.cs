@@ -149,11 +149,9 @@ internal sealed class MenuStyles
         SetText(ListButton, Text);
         PathLast = new GUIStyle(PaneTitle);
         PathDim = new GUIStyle(PaneTitle); SetText(PathDim, Dim); PathDim.hover.textColor = Text;
-        // The path bar's back button: a square outline button, dim until hovered.
-        PathBack = new GUIStyle(Button) { fontSize = (int)Px(18), padding = new RectOffset(), margin = Offsets(0, Px(10), 0, 0), fixedWidth = ControlH };
-        SetText(PathBack, Dim); PathBack.hover.textColor = Text;
-        foreach (var st in new[] { PathBack.normal, PathBack.hover, PathBack.active, PathBack.focused, PathBack.onNormal, PathBack.onHover, PathBack.onActive, PathBack.onFocused })
-            st.background = null; // the glyph alone, no outline; hover brightens it
+        // The path bar's back button: the glyph alone, at its own width from the pane's left edge (as the text below it),
+        // dim until hovered as the crumbs are.
+        PathBack = new GUIStyle(PathDim) { fontSize = (int)Px(18), fontStyle = FontStyle.Normal, padding = new RectOffset(), margin = Offsets(0, Px(12), 0, 0) };
         PathBack.active.textColor = Text;
 
         Field = Soft(Inset, Inset, _rs); Field.fontSize = (int)Px(13); Field.wordWrap = false; Field.clipping = TextClipping.Clip;

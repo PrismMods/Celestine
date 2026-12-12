@@ -48,6 +48,7 @@ internal sealed class ModPage
     // pane's coordinates, and per strip the indent its new lines start at (under its first button).
     readonly Dictionary<int, Rect> _rects = new();
     readonly HashSet<int> _measure = new();
+    internal IReadOnlyCollection<int> Measured => _measure;
     readonly List<float> _indents = new();
     float _paneRight, _gap;
     bool _rootPlan;
@@ -234,29 +235,48 @@ internal sealed class ModPage
             for (int i = b + 1; i < end && strip; i++)
             {
                 if (items[i].Depth != child || d[i].Act != PageAct.Show) continue;
+                if (items[i].Kind == PageControl.BeginVertical && EmptyGroup(items, i) is var ve and > 0) { i = ve; continue; } // AdofaiTweaks' spacer
                 strip = items[i].Kind is PageControl.Button or PageControl.Label or PageControl.Space;
                 if (items[i].Kind != PageControl.Space) shown.Add(i);
             }
             var buttons = shown.Where(i => items[i].Kind == PageControl.Button).ToArray();
-            if (!strip || buttons.Length < 2) continue;
-            var texts = buttons.Select(i => Plain(items[i].Text)).ToArray();
-            var label = shown.Where(i => items[i].Kind == PageControl.Label).Select(i => items[i].Text).FirstOrDefault();
-            if (IsLanguagePicker(label, texts))
+            if (!strip) continue;
+            var labels = shown.Where(i => items[i].Kind == PageControl.Label).ToArray();
+            // What wraps: three or more buttons, or, in a row of none, three or more labels (AdofaiTweaks' 등록된 키들).
+            var units = buttons.Length >= 3 ? buttons : buttons.Length == 0 && labels.Length >= 3 ? labels : null;
+            if (buttons.Length >= 2)
             {
-                foreach (var i in buttons) d[i] = Hide;
-                _marks.Add(new Mark(buttons[0], MarkKind.Pick, _picks.Count));
-                _picks.Add(new Pick(buttons, texts, Array.FindIndex(buttons, i => items[i].Value == "1" || items[i].Text.Contains("<b>"))));
-                continue;
+                var texts = buttons.Select(i => Plain(items[i].Text)).ToArray();
+                var label = shown.Where(i => items[i].Kind == PageControl.Label).Select(i => items[i].Text).FirstOrDefault();
+                if (IsLanguagePicker(label, texts))
+                {
+                    foreach (var i in buttons) d[i] = Hide;
+                    _marks.Add(new Mark(buttons[0], MarkKind.Pick, _picks.Count));
+                    _picks.Add(new Pick(buttons, texts, Array.FindIndex(buttons, i => items[i].Value == "1" || items[i].Text.Contains("<b>"))));
+                    continue;
+                }
             }
-            if (buttons.Length < 3) continue;
+            if (units == null) continue;
             foreach (var i in shown) _measure.Add(i);
             if (_paneRight <= 0 || !shown.All(_rects.ContainsKey)) continue;
-            float start = _rects[buttons[0]].xMin;
-            var breaks = Breaks(start, buttons.Select(i => _rects[i].width).ToArray(), _gap, _paneRight);
+            float start = _rects[units[0]].xMin, between = _rects[units[1]].xMin - _rects[units[0]].xMax;
+            var breaks = Breaks(start, units.Select(i => _rects[i].width).ToArray(), between > 0 ? between : _gap, _paneRight);
             if (breaks.Count == 0) continue;
-            foreach (var k in breaks) _marks.Add(new Mark(buttons[k], MarkKind.Wrap, _indents.Count));
-            _indents.Add(start - _rects[shown[0]].xMin);
+            foreach (var k in breaks) _marks.Add(new Mark(units[k], MarkKind.Wrap, _indents.Count));
+            // Under the first unit: from the group's left, which is the first control's less the spaces before it.
+            float lead = 0;
+            for (int i = b + 1; i < shown[0]; i++)
+                if (items[i].Depth == child && items[i].Kind == PageControl.Space && float.TryParse(items[i].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var w)) lead += w;
+            _indents.Add(start - _rects[shown[0]].xMin + lead);
         }
+    }
+
+    // A vertical group holding only spaces: its end, or -1.
+    static int EmptyGroup(IReadOnlyList<PageItem> items, int begin)
+    {
+        int end = PageStructure.Close(items, begin);
+        for (int i = begin + 1; i < end; i++) if (items[i].Kind != PageControl.Space) return -1;
+        return end;
     }
 
     /// <summary>
