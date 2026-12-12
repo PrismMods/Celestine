@@ -132,7 +132,8 @@ public sealed class MenuBehaviour : MonoBehaviour
     void Relang()
     {
         _relang = false;
-        var lang = MenuText.Resolve(_cfg.language, MenuText.GameLanguage());
+        _gameLanguage = MenuText.GameLanguage();
+        var lang = MenuText.Resolve(_cfg.language, _gameLanguage);
         if (lang == _lang) return;
         _lang = lang;
         MenuText.Current = lang;
@@ -746,11 +747,11 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (off != _countsOff) { _countsOff = off; _counts = MenuOverview.Counts(_rows.Select(r => (r.State, r.Off))); }
         GUILayout.Label(_counts, s.Note);
 
-        GUILayout.Space(s.Px(22));
-        GUILayout.Label(MenuText.T("Needs attention"), s.Section);
-        if (_attention.Length == 0) GUILayout.Label(MenuText.T("Every mod loaded."), s.Small);
-        else
+        // Only when something needs it: every mod loaded says nothing the counts above don't.
+        if (_attention.Length > 0)
         {
+            GUILayout.Space(s.Px(22));
+            GUILayout.Label(MenuText.T("Needs attention"), s.Section);
             GUILayout.BeginVertical(s.List);
             foreach (var row in _attention)
             {
@@ -1311,6 +1312,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                 if (layout)
                 {
                     TookPageRecord(row.Id, page.Page.Last);
+                    AutoLanguage(row.Id, page.Page);
                     // The path after this Layout's plan (a one-section page opens itself there, unseen: no motion).
                     var path = page.Page.Path;
                     if (row.Id == _movedRow && !Equals(path, _movedPath))
@@ -1323,7 +1325,9 @@ public sealed class MenuBehaviour : MonoBehaviour
             }
             // The frame a mod's page changes shape (a foldout opens) still follows the old plan, which hides the rest:
             // the pane would come up short for that frame and IMGUI would clamp the scroll to the top.
-            if (PageSession.Current.Mismatch) GUILayout.Space(_paneH);
+            // Decided at the Layout pass: a page that goes off the plan only at a later pass must not add a control then.
+            if (layout) _padPane = PageSession.Current.Mismatch;
+            if (_padPane) GUILayout.Space(_paneH);
         }
     }
 
@@ -1337,7 +1341,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             var gp = prefix + "+\t";
             var mine = hints.Where(h => h.StartsWith(prefix, StringComparison.Ordinal)).ToList();
             var gated = new HashSet<string>(mine.Where(h => h.StartsWith(gp, StringComparison.Ordinal)).Select(h => h.Substring(gp.Length)));
-            var loose = new HashSet<string>(mine.Where(h => !h.StartsWith(gp, StringComparison.Ordinal)).Select(h => h.Substring(prefix.Length)));
+            var loose = new HashSet<string>(mine.Where(h => !h.StartsWith(gp, StringComparison.Ordinal) && !h.StartsWith(prefix + "@", StringComparison.Ordinal)).Select(h => h.Substring(prefix.Length)));
             void Learned()
             {
                 foreach (var t in loose) hints.Add(prefix + t);
@@ -1350,6 +1354,26 @@ public sealed class MenuBehaviour : MonoBehaviour
         return p;
     }
     HashSet<string>? _hints;
+    bool _padPane; // this frame's Layout pass found the page off its plan
+    int? _gameLanguage; // ADOFAI's (RDString.language), read with the menu's own (Relang)
+
+    // A mod's language strip takes the game's language, once per game language and strip ("id\t@language\toptions" in
+    // page-hints.json), so a language the player picks after stays. A strip on a default (BetterCalibration's 기본값)
+    // follows the game already.
+    void AutoLanguage(string id, ModPage page)
+    {
+        if (page.Picks.Count == 0 || _gameLanguage is not { } g || _hints == null) return;
+        for (int k = 0; k < page.Picks.Count; k++)
+        {
+            var p = page.Picks[k];
+            var key = id + "\t@" + g + "\t" + string.Join("|", p.Options);
+            if (!_hints.Add(key)) continue;
+            var want = ModPage.GameOption(p.Options, g);
+            if (want >= 0 && p.Chosen >= 0 && want != p.Chosen && ModPage.IsLanguageName(p.Options[p.Chosen])) page.Press(k, want);
+            if (_paths == null) continue;
+            try { OffList.Write(_paths.PageHintsPath, _hints); } catch (Exception e) { _log.Error("menu: could not save " + _paths.PageHintsPath, e); }
+        }
+    }
 
     /// <summary>
     /// The pane title: the path bar on a mod page ("JipperResourcePack › 상태창 › 진행도 색"; the mod's name goes back to the root), the

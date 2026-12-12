@@ -299,6 +299,38 @@ internal sealed class ModPage
         return named >= 2 && named * 2 >= buttons.Count;
     }
 
+    // UnityEngine.SystemLanguage (ADOFAI's RDString.language) to the names language buttons give it.
+    static readonly Dictionary<int, string[]> GameNames = new()
+    {
+        [10] = new[] { "English" }, [23] = new[] { "한국어" }, [22] = new[] { "日本語" },
+        [40] = new[] { "简体中文", "中文（简体）", "中文(简体)", "中文" }, [6] = new[] { "简体中文", "中文（简体）", "中文(简体)", "中文" },
+        [41] = new[] { "繁體中文", "繁体中文", "中文（繁體）", "中文(繁體)" },
+        [30] = new[] { "Русский" }, [38] = new[] { "Українська" }, [27] = new[] { "Polski" }, [14] = new[] { "Français" },
+        [34] = new[] { "Español" }, [15] = new[] { "Deutsch" }, [39] = new[] { "Tiếng Việt" }, [28] = new[] { "Português", "Português (Brasil)" },
+        [21] = new[] { "Italiano" }, [37] = new[] { "Türkçe" }, [36] = new[] { "ไทย" }, [20] = new[] { "Bahasa Indonesia" },
+        [7] = new[] { "Čeština" }, [9] = new[] { "Nederlands" }, [18] = new[] { "Magyar" }, [35] = new[] { "Svenska" },
+        [13] = new[] { "Suomi" }, [8] = new[] { "Dansk" }, [26] = new[] { "Norsk" }, [29] = new[] { "Română" },
+        [16] = new[] { "Ελληνικά" }, [1] = new[] { "العربية" },
+    };
+
+    static string Bare(string option) => Plain(option).TrimEnd('*').Trim();
+
+    /// <summary>The option of a language strip that names ADOFAI's language (<paramref name="systemLanguage"/>, a SystemLanguage), or -1.</summary>
+    internal static int GameOption(IReadOnlyList<string> options, int systemLanguage)
+    {
+        if (!GameNames.TryGetValue(systemLanguage, out var names)) return -1;
+        foreach (var n in names)
+            for (int i = 0; i < options.Count; i++)
+                if (string.Equals(Bare(options[i]), n, StringComparison.OrdinalIgnoreCase)) return i;
+        return -1;
+    }
+
+    /// <summary>An option that names a language (not BetterCalibration's 기본값, which follows the game already).</summary>
+    internal static bool IsLanguageName(string option) => Endonyms.Contains(Bare(option));
+
+    /// <summary>Presses option <paramref name="option"/> of language strip <paramref name="pick"/> on the next Layout pass, as a pick in its dropdown does.</summary>
+    internal void Press(int pick, int option) => _press = _picks[pick].Buttons[option];
+
     /// <summary>Which buttons start a new line: laid out from <paramref name="start"/>, <paramref name="gap"/> apart, each line ending by <paramref name="right"/>. The first never does.</summary>
     internal static List<int> Breaks(float start, IReadOnlyList<float> widths, float gap, float right)
     {
@@ -607,12 +639,13 @@ internal sealed class ModPage
         GUILayout.Label(open ? "▾" : "▸", _s!.Fold);
     }
 
-    // The language strip's dropdown. A pick presses the mod's own button on the next pass (not a Layout, so the mod's
-    // reaction never changes what a frame lays out), as if clicked: the mod does what it does on that click.
+    // The language strip's dropdown. A pick presses the mod's own button on the next Layout pass, as if clicked: the mod
+    // does what it does on that click. On a Layout, so a page the mod redraws in another shape (AdofaiTweaks' does) has
+    // that shape in the Layout and the Repaint alike; pressed between them, the Repaint had a control the Layout hadn't.
     void DrawPick(int k)
     {
         var p = _picks[k];
-        if (_press >= 0 && _type != EventType.Layout && Array.IndexOf(p.Buttons, _press) >= 0)
+        if (_press >= 0 && _type == EventType.Layout && Array.IndexOf(p.Buttons, _press) >= 0)
         {
             _live[_press] = new PageDecision(PageAct.ForceBool, "1");
             _press = -1;

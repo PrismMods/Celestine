@@ -63,6 +63,25 @@ public class ModPageTests
         Assert.That(page.Marks.Any(m => m.Kind == ModPage.MarkKind.Wrap), Is.False);
     }
 
+    // ADOFAI's language (a UnityEngine.SystemLanguage) to the option a language strip names it by.
+    [TestCase(23, 1)]  // Korean: 한국어
+    [TestCase(40, 2)]  // ChineseSimplified: 中文（简体）
+    [TestCase(6, 2)]   // Chinese
+    [TestCase(10, 0)]  // English
+    [TestCase(22, 4)]  // Japanese: 日本語
+    [TestCase(29, -1)] // Romanian: not offered
+    public void GameOption_NamesTheGameLanguage(int game, int option)
+        => Assert.That(ModPage.GameOption(new[] { "English", "한국어", "中文（简体）", "Русский", "日本語" }, game), Is.EqualTo(option));
+
+    [Test]
+    public void GameOption_BetterCalibrationAndKcb()
+    {
+        Assert.That(ModPage.GameOption(new[] { "기본값", "한국어", "English", "日本語", "Tiếng Việt" }, 39), Is.EqualTo(4));
+        Assert.That(ModPage.GameOption(new[] { "한국어", "简体中文", "English", "Tiếng Việt" }, 40), Is.EqualTo(1));
+        Assert.That(ModPage.IsLanguageName("기본값"), Is.False, "a default that follows the game already");
+        Assert.That(ModPage.IsLanguageName("简体中文*"), Is.True);
+    }
+
     // KeyboardChatterBlocker's page has no sections: it still gets its Language dropdown, so Celestine's marks still draw.
     [Test]
     public void LanguageStrip_OnAPageWithoutSections()
