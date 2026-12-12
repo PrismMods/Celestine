@@ -170,6 +170,14 @@ public class UmmFacadeTests
     }
 
     [Test]
+    public void UmmModLogger_LogExceptionNull_DoesNotThrow()
+    {
+        var logger = new UnityModManager.ModEntry.ModLogger("Mod");
+        Assert.DoesNotThrow(() => logger.LogException(null!));
+        Assert.DoesNotThrow(() => logger.LogException(null!, null!));
+    }
+
+    [Test]
     public void Logger_WritesIdPrefixAndJALibsBufferedLines()
     {
         var buffer = (List<string>)typeof(UnityModManager.Logger).GetField("buffer", Any)!.GetValue(null)!;

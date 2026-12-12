@@ -223,8 +223,8 @@ public partial class UnityModManager
             public void Critical(string str) { UnityModManager.Logger.Write(PrefixCritical + str, 2); ModErrors.Report(_id, str, null); }
             public void Warning(string str) => UnityModManager.Logger.Write(PrefixWarning + str, 1);
             public void NativeLog(string str) => UnityModManager.Logger.Write(Prefix + str, 0);
-            public void LogException(string key, Exception e) { UnityModManager.Logger.LogException(key, e, PrefixException); ModErrors.Report(_id, key, e); }
-            public void LogException(Exception e) { UnityModManager.Logger.LogException(null, e, PrefixException); ModErrors.Report(_id, e.Message, e); }
+            public void LogException(string key, Exception e) { UnityModManager.Logger.LogException(key, e, PrefixException); ModErrors.Report(_id, key ?? e?.Message ?? "", e); }
+            public void LogException(Exception e) { UnityModManager.Logger.LogException(null, e, PrefixException); ModErrors.Report(_id, e?.Message ?? "", e); }
         }
     }
 }
