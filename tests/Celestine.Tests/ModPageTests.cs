@@ -36,6 +36,33 @@ public class ModPageTests
     public void ChosenButton_Detected(string text, bool skinButton, bool bold, bool boldFont, bool chosen)
         => Assert.That(PageHooks.Chosen(text, skinButton, bold, boldFont), Is.EqualTo(chosen));
 
+    [TestCase("언어", new[] { "<b>기본값</b>", "한국어", "English", "日本語", "Tiếng Việt" }, true)] // BetterCalibration
+    [TestCase("Language:", new[] { "English", "한국어", "Español", "Polski" }, true)]           // AdofaiTweaks
+    [TestCase("시간 텍스트 언어", new[] { "한국어", "<b>English</b>" }, true)]                     // JRP: two will do
+    [TestCase(null, new[] { "English", "한국어", "简体中文*" }, true)]                              // no label: the names say it
+    [TestCase("키뷰어 스타일", new[] { "Key4", "Key8", "<b>Key16</b>" }, false)]
+    [TestCase(null, new[] { "English", "Reset", "Save" }, false)]
+    [TestCase("Language", new[] { "Reset" }, false)]                                             // one button is no choice
+    public void LanguagePicker_Detected(string? label, string[] buttons, bool picker)
+        => Assert.That(ModPage.IsLanguagePicker(label, buttons), Is.EqualTo(picker));
+
+    // AdofaiTweaks' Language: strip becomes one dropdown: its label stays the mod's, its buttons go, the dropdown before the first.
+    [Test]
+    public void LanguageStrip_OneDropdown()
+    {
+        var items = Load("at-root");
+        items[5] = items[5] with { Value = "1" }; // 한국어 drawn chosen
+        var page = new ModPage();
+        var d = page.Decide(items);
+        Assert.That(page.Marks, Does.Contain(new ModPage.Mark(4, ModPage.MarkKind.Pick, 0)));
+        Assert.That(page.Picks[0].Buttons, Is.EqualTo(Enumerable.Range(4, 10)));
+        Assert.That(page.Picks[0].Chosen, Is.EqualTo(1));
+        Assert.That(page.Picks[0].Options[2], Is.EqualTo("Español"));
+        Assert.That(Enumerable.Range(4, 10).Select(i => d[i]), Is.All.EqualTo(Hide));
+        Assert.That(d[3], Is.EqualTo(Show), "Language:");
+        Assert.That(page.Marks.Any(m => m.Kind == ModPage.MarkKind.Wrap), Is.False);
+    }
+
     /// <summary>A section page after its probe frame.</summary>
     static IReadOnlyList<PageDecision> Page(ModPage page, List<PageItem> items, PagePath p)
     {
@@ -120,7 +147,7 @@ public class ModPageTests
         Assert.That(d[17], Is.EqualTo(Hide), "an off tweak's empty arrow");
         Assert.That(d[18], Is.EqualTo(Hide), "an off tweak's toggle: Celestine's switch in a plain row");
         Assert.That(d[19], Is.EqualTo(Hide)); Assert.That(d[20], Is.EqualTo(Hide));
-        Assert.That(d[4], Is.EqualTo(Show), "Language buttons");
+        Assert.That(d[3], Is.EqualTo(Show), "Language: (its buttons are a dropdown now)");
         Assert.That(page.Marks, Does.Contain(new ModPage.Mark(18, ModPage.MarkKind.Switch, 18)));
         Assert.That(page.Rows.Single(r => r.Start == 16), Is.EqualTo(new ModPage.Row(16, 21, -1, -1, -1, false)), "a plain row: no click");
         Assert.That(page.Rows.Single(r => r.Start == 58).Section, Is.EqualTo(0), "Planet Color opens its page");

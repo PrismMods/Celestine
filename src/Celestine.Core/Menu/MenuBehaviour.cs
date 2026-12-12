@@ -134,7 +134,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (lang == _lang) return;
         _lang = lang;
         MenuText.Current = lang;
-        _close = _fieldOn = _fieldOff = _gameLang = null;
+        _close = _fieldOn = _fieldOff = null; _langNames = null;
         _problemViews.Clear(); _failKind.Clear(); _updateC = _turnOffC = _detailsC = _notifyC = _problemsC = null;
         _reload.Clear();
         _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} · ADOFAI {_gameVersion ?? MenuText.T("unknown")}";
@@ -224,6 +224,8 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         var e = Event.current;
         var repaint = e.type == EventType.Repaint;
+        // An open dropdown's list is over everything: it sees input first and paints last.
+        if (!repaint && _s != null) { Dropdown.Input(_s, e); if (e.type == EventType.Used) return; }
         // The notice card works with the menu open or closed. Its buttons see input before the window beneath; it paints after.
         if (!repaint)
         {
@@ -231,7 +233,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             if (e.type == EventType.Used) return;
         }
         DrawGui();
-        if (repaint) DrawNotice(e);
+        if (repaint) { DrawNotice(e); if (_s != null) Dropdown.Paint(_s); }
     }
 
     void DrawGui()
@@ -786,16 +788,12 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.Space(s.Px(8));
         GUILayout.BeginHorizontal();
         GUILayout.Label(MenuText.T("Language"), s.Label, GUILayout.Width(s.Px(160)));
-        _gameLang ??= new GUIContent(MenuText.T("Game language"));
-        for (int i = 0; i < LanguageNames.Length; i++)
+        _langNames ??= new[] { MenuText.T("Game language"), "English", "한국어", "简体中文*" };
+        Dropdown.Draw(s, OverviewId, _langNames, _cfg.language, i =>
         {
-            var on = _cfg.language == i;
-            if (GUILayout.Toggle(on, i == 0 ? _gameLang : LanguageNames[i], s.Button, GUILayout.ExpandWidth(false)) && !on)
-            {
-                _cfg.language = i; _relang = true;
-                try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the language", e); }
-            }
-        }
+            _cfg.language = i; _relang = true;
+            try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the language", e); }
+        });
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
     }
@@ -1074,9 +1072,8 @@ public sealed class MenuBehaviour : MonoBehaviour
         return false;
     }
 
-    GUIContent? _gameLang;
+    string[]? _langNames; // the Language dropdown's options; "简体中文*": machine translated
     // The language row's choices after "Game language", in their own languages; the Chinese is machine translated.
-    static readonly GUIContent[] LanguageNames = { GUIContent.none, new("English"), new("한국어"), new("简体中文*", "机器翻译 · Machine translated") };
 
     // A label and a switch for one of Celestine's own settings; a flip is saved at once.
     void SwitchRow(MenuStyles s, string label, bool on, Action<bool> set)

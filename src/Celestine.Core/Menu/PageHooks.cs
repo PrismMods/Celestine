@@ -144,17 +144,22 @@ internal static class PageHooks
     static bool Button(GUIContent content, ref GUIStyle style, ref bool __result, ref GUILayoutOption[]? options)
     {
         if (!S.Active) return true;
-        var d = S.Next(Item(PageControl.Button, content?.text));
+        // Recorded as its value ("1"), so a language strip's dropdown knows which is chosen (AdofaiTweaks marks it by style
+        // alone). The skin is read only for a bold button: plain ones are never chosen by style.
+        var bold = style != null && (style.fontStyle is FontStyle.Bold or FontStyle.BoldAndItalic || style.font != null && style.font.name.IndexOf("bold", StringComparison.OrdinalIgnoreCase) >= 0);
+        var chosen = S.Scrolls == 0 && style != null && Chosen(content?.text, !bold || style == GUI.skin.button, bold, false);
+        var d = S.Next(Item(PageControl.Button, content?.text, chosen ? "1" : ""));
         if (Shown(d))
         {
+            var skin = GUI.skin.button;
             options = Compact(Scaled(options));
             // In a scroll view (JRP's font list, each button in its own font) nothing is "chosen": a list row instead.
-            if (S.Scrolls > 0) { if (ListButton != null && style == GUI.skin.button) style = ListButton; }
+            if (S.Scrolls > 0) { if (ListButton != null && style == skin) style = ListButton; }
             else if (Styles != null && style != null)
             {
-                var skin = GUI.skin.button;
-                if (style != skin) style = MenuStyles.NoWrap(Styles.ModSized(style, skin));
-                if (Chosen(content?.text, style == skin, style.fontStyle is FontStyle.Bold or FontStyle.BoldAndItalic, style.font != null && style.font.name.IndexOf("bold", StringComparison.OrdinalIgnoreCase) >= 0)) style = Styles.ChosenButton(style);
+                var own = style != skin;
+                if (own) style = MenuStyles.NoWrap(Styles.ModSized(style, skin));
+                if (chosen) style = Styles.ChosenButton(style);
             }
             return true;
         }

@@ -21,8 +21,8 @@ internal sealed class ModPage
     static readonly PageDecision Show = new(PageAct.Show), Hide = new(PageAct.Hide), Open1 = new(PageAct.ForceBool, "1");
 
     /// <summary>What Celestine draws before item Index. At one index they run in this order.</summary>
-    internal enum MarkKind { RowOpen, Switch, Chevron, Title, Color, Wrap }
-    /// <summary>Ref: the row (RowOpen, into <see cref="Rows"/>), the mod's toggle (Switch), arrow (Chevron) or title (Title), the colour run (Color), the button strip (Wrap, into its indents).</summary>
+    internal enum MarkKind { RowOpen, Switch, Chevron, Title, Color, Wrap, Pick }
+    /// <summary>Ref: the row (RowOpen, into <see cref="Rows"/>), the mod's toggle (Switch), arrow (Chevron) or title (Title), the colour run (Color), the button strip (Wrap, into its indents), the language strip (Pick, into <see cref="Picks"/>).</summary>
     internal readonly record struct Mark(int Index, MarkKind Kind, int Ref);
 
     /// <summary>
@@ -35,6 +35,9 @@ internal sealed class ModPage
     public PagePath? Path { get; private set; }
     internal IReadOnlyList<Mark> Marks => _marks;
     internal IReadOnlyList<Row> Rows => _rows;
+    /// <summary>A language strip drawn as one dropdown: the mod's buttons (hidden), their texts without bold tags, the one drawn chosen (-1: none).</summary>
+    internal sealed record Pick(int[] Buttons, string[] Options, int Chosen);
+    internal IReadOnlyList<Pick> Picks => _picks;
     /// <summary>The last Layout pass's record.</summary>
     public IReadOnlyList<PageItem> Last => _last;
 
@@ -54,6 +57,8 @@ internal sealed class ModPage
     PageDecision[] _live = Array.Empty<PageDecision>();
     readonly List<Mark> _marks = new();
     readonly List<Row> _rows = new();
+    readonly List<Pick> _picks = new();
+    int _press = -1; // a language strip's button picked in its dropdown: pressed on the next pass that reaches it (not a Layout)
     readonly Action<int> _before, _after;
     float _scrollH; // the mod's first scroll view's height, from the last Repaint
     int _toggle = -1; // a nested foldout's arrow whose row was clicked: forced over on the next pass that reaches it
@@ -133,7 +138,7 @@ internal sealed class ModPage
 
     internal IReadOnlyList<PageDecision> Decide(IReadOnlyList<PageItem> last)
     {
-        _marks.Clear(); _rows.Clear(); _level = null;
+        _marks.Clear(); _rows.Clear(); _picks.Clear(); _level = null;
         var st = _structure = PageStructure.Read(last);
         // A toggle seen only on still opens a page until it is seen off (once per install: the set is kept).
         st.Loose = _loose;
@@ -222,7 +227,17 @@ internal sealed class ModPage
                 if (items[i].Kind != PageControl.Space) shown.Add(i);
             }
             var buttons = shown.Where(i => items[i].Kind == PageControl.Button).ToArray();
-            if (!strip || buttons.Length < 3) continue;
+            if (!strip || buttons.Length < 2) continue;
+            var texts = buttons.Select(i => Plain(items[i].Text)).ToArray();
+            var label = shown.Where(i => items[i].Kind == PageControl.Label).Select(i => items[i].Text).FirstOrDefault();
+            if (IsLanguagePicker(label, texts))
+            {
+                foreach (var i in buttons) d[i] = Hide;
+                _marks.Add(new Mark(buttons[0], MarkKind.Pick, _picks.Count));
+                _picks.Add(new Pick(buttons, texts, Array.FindIndex(buttons, i => items[i].Value == "1" || items[i].Text.Contains("<b>"))));
+                continue;
+            }
+            if (buttons.Length < 3) continue;
             foreach (var i in shown) _measure.Add(i);
             if (_paneRight <= 0 || !shown.All(_rects.ContainsKey)) continue;
             float start = _rects[buttons[0]].xMin;
@@ -231,6 +246,34 @@ internal sealed class ModPage
             foreach (var k in breaks) _marks.Add(new Mark(buttons[k], MarkKind.Wrap, _indents.Count));
             _indents.Add(start - _rects[shown[0]].xMin);
         }
+    }
+
+    static string Plain(string t) => t.Replace("<b>", "").Replace("</b>", "").Trim();
+
+    // A label naming a language setting, in the languages mods are written in; matched as a word (CJK: anywhere).
+    static readonly string[] LanguageWords =
+        { "language", "lang", "언어", "言語", "语言", "語言", "idioma", "langue", "sprache", "язык", "мова", "ngôn ngữ", "język", "lingua", "dil", "taal", "ภาษา" };
+    // Languages by their own names, as language buttons show them.
+    static readonly HashSet<string> Endonyms = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "English", "한국어", "日本語", "中文", "简体中文", "繁體中文", "繁体中文", "中文（简体）", "中文（繁體）", "中文(简体)", "中文(繁體)",
+        "Русский", "Українська", "Polski", "Français", "Español", "Deutsch", "Tiếng Việt", "Português", "Português (Brasil)",
+        "Italiano", "Türkçe", "ไทย", "Bahasa Indonesia", "Čeština", "Nederlands", "Magyar", "Svenska", "Suomi", "Dansk", "Norsk",
+        "Română", "Ελληνικά", "العربية", "Filipino", "Bahasa Melayu",
+    };
+
+    /// <summary>
+    /// A strip of buttons that picks a language: two or more buttons, and a label that names a language setting
+    /// (BetterCalibration's 언어, AdofaiTweaks' Language:, JRP's 시간 텍스트 언어), or at least half the buttons, two or more,
+    /// named as languages name themselves (English, 한국어, …).
+    /// </summary>
+    internal static bool IsLanguagePicker(string? label, IReadOnlyList<string> buttons)
+    {
+        if (buttons.Count < 2) return false;
+        var l = " " + (label ?? "").Trim().TrimEnd(':', '：').Trim().ToLowerInvariant() + " ";
+        if (LanguageWords.Any(w => w[0] > 0x2E80 ? l.Contains(w) : l.Contains(" " + w + " "))) return true;
+        int named = buttons.Count(b => Endonyms.Contains(Plain(b).TrimEnd('*').Trim()));
+        return named >= 2 && named * 2 >= buttons.Count;
     }
 
     /// <summary>Which buttons start a new line: laid out from <paramref name="start"/>, <paramref name="gap"/> apart, each line ending by <paramref name="right"/>. The first never does.</summary>
@@ -430,6 +473,7 @@ internal sealed class ModPage
                     // 노래 설정 again): its title goes. A heading switch keeps its label (Switch), as it names what it turns on.
                     case MarkKind.Title when !(_row >= 0 && _rows[_row].Head): GUILayout.Label(_planned[m.Ref].Text, _s!.Name, GUILayout.ExpandWidth(false), GUILayout.Height(_s.ControlH)); break;
                     case MarkKind.Color: DrawColor(m.Ref); break;
+                    case MarkKind.Pick: DrawPick(m.Ref); break;
                     case MarkKind.Wrap: GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); GUILayout.Space(_indents[m.Ref]); break;
                 }
             }
@@ -526,6 +570,19 @@ internal sealed class ModPage
             _live[arrow] = new PageDecision(PageAct.ForceBool, open ? "0" : "1");
         }
         GUILayout.Label(open ? "▾" : "▸", _s!.Fold);
+    }
+
+    // The language strip's dropdown. A pick presses the mod's own button on the next pass (not a Layout, so the mod's
+    // reaction never changes what a frame lays out), as if clicked: the mod does what it does on that click.
+    void DrawPick(int k)
+    {
+        var p = _picks[k];
+        if (_press >= 0 && _type != EventType.Layout && Array.IndexOf(p.Buttons, _press) >= 0)
+        {
+            _live[_press] = new PageDecision(PageAct.ForceBool, "1");
+            _press = -1;
+        }
+        Dropdown.Draw(_s!, (this, p.Buttons[0]), p.Options, p.Chosen, i => _press = p.Buttons[i]);
     }
 
     void DrawColor(int r)

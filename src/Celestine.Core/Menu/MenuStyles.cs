@@ -28,7 +28,7 @@ internal sealed class MenuStyles
     public readonly float Scale;
     public readonly GUIStyle Window, Bar, Title, Summary, Side, Section, List, Row, RowSel, Name, Pane, PaneTitle, Version,
         Label, Small, Value, Error, Problem, ProblemCount, ProblemAdvice, Note, Reason, ReasonDim, Button, Primary, Switch, SwitchHead, Field, Slider, Thumb, Swatch, Foot, Hint,
-        SectionRow, SectionRowHover, SectionPlain, SectionHead, Chevron, Fold, ListButton, PathDim, PathLast, PathBack, Logo, Card, NoticeCard, NoticeTitle, TitleVersion;
+        SectionRow, SectionRowHover, SectionPlain, SectionHead, Chevron, Fold, ListButton, PathDim, PathLast, PathBack, Logo, Card, NoticeCard, NoticeTitle, TitleVersion, Select, Option, OptionOn;
     public readonly float ControlH, Grip;
     public readonly Texture2D GripTex, Divider;
     public float Hair => _line;
@@ -141,6 +141,11 @@ internal sealed class MenuStyles
         ListButton.wordWrap = false; ListButton.clipping = TextClipping.Clip; ListButton.richText = true;
         ListButton.padding = Offsets(Px(10), Px(10), Px(6), Px(6));
         ListButton.hover.background = RoundTex(RowHover, RowHover, _rs); ListButton.active.background = RoundTex(Pressed, Pressed, _rs);
+        // A dropdown (Dropdown): the button with its text at the left and room for its ▾; its list's rows, the chosen one tinted.
+        Select = new GUIStyle(Button) { alignment = TextAnchor.MiddleLeft, padding = Offsets(Px(12), Px(30), 0, 0) };
+        Option = TextStyle(13, Text); Option.alignment = TextAnchor.MiddleLeft; Option.padding = Offsets(Px(10), Px(10), 0, 0);
+        Option.hover.background = RoundTex(RowHover, RowHover, _rs);
+        OptionOn = new GUIStyle(Option); OptionOn.normal.background = OptionOn.hover.background = RoundTex(Chosen, Chosen, _rs);
         SetText(ListButton, Text);
         PathLast = new GUIStyle(PaneTitle);
         PathDim = new GUIStyle(PaneTitle); SetText(PathDim, Dim); PathDim.hover.textColor = Text;
