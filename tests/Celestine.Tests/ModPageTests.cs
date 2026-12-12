@@ -63,6 +63,19 @@ public class ModPageTests
         Assert.That(page.Marks.Any(m => m.Kind == ModPage.MarkKind.Wrap), Is.False);
     }
 
+    // A page that opens slides in from the side it lies on (12 px) while it fades in, easing out; 0 ms: no motion at all.
+    [Test]
+    public void PageMotion_SlidesAndFades_ZeroIsOff()
+    {
+        Assert.That(ModPage.Motion(0f, 0.15f, 1, 12f), Is.EqualTo((0f, 12f)));
+        Assert.That(ModPage.Motion(0f, 0.15f, -1, 12f), Is.EqualTo((0f, -12f)), "back: from the left");
+        var (a, dx) = ModPage.Motion(0.075f, 0.15f, 1, 12f);
+        Assert.That(a, Is.EqualTo(0.875f).Within(1e-4), "eased out: most of the way at half the time");
+        Assert.That(dx, Is.EqualTo(1.5f).Within(1e-4));
+        Assert.That(ModPage.Motion(0.2f, 0.15f, 1, 12f), Is.EqualTo((1f, 0f)));
+        Assert.That(ModPage.Motion(0f, 0f, 1, 12f), Is.EqualTo((1f, 0f)));
+    }
+
     /// <summary>A section page after its probe frame.</summary>
     static IReadOnlyList<PageDecision> Page(ModPage page, List<PageItem> items, PagePath p)
     {

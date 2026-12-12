@@ -110,6 +110,8 @@ public static class MenuText
         ["Details"] = ("자세히", "详情"),
         ["{0} errors"] = ("오류 {0}회", "{0} 次错误"),
         ["1 error"] = ("오류 1회", "1 次错误"),
+        ["Animation"] = ("애니메이션", "动画"),
+        ["{0} ms"] = ("{0}ms", "{0} 毫秒"),
         ["Notify me about this mod"] = ("이 모드 알림 받기", "接收此模组的提醒"),
         // Overview counts
         ["{0} loaded"] = ("{0}개 로드됨", "{0} 个已加载"),

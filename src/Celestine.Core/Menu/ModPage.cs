@@ -248,6 +248,18 @@ internal sealed class ModPage
         }
     }
 
+    /// <summary>
+    /// A page that just opened, <paramref name="elapsed"/> seconds in: its opacity and its offset, easing out from
+    /// <paramref name="distance"/> on the side it comes from (<paramref name="dir"/> 1: deeper, from the right; -1: back,
+    /// from the left). A <paramref name="duration"/> of 0 is no motion.
+    /// </summary>
+    internal static (float Alpha, float Dx) Motion(float elapsed, float duration, int dir, float distance)
+    {
+        var t = duration <= 0 ? 1f : Mathf.Clamp01(elapsed / duration);
+        var k = 1f - (1f - t) * (1f - t) * (1f - t);
+        return (k, dir * distance * (1f - k));
+    }
+
     static string Plain(string t) => t.Replace("<b>", "").Replace("</b>", "").Trim();
 
     // A label naming a language setting, in the languages mods are written in; matched as a word (CJK: anywhere).

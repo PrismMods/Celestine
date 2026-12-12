@@ -32,6 +32,8 @@ internal sealed class CelestineSettings
     [Toggle("Open on startup")] public bool openOnStart = true;
     // Covers ADOFAI's startup while mods load one per frame (LoadingScreen); off loads them in one block, as before.
     [Toggle("Loading screen")] public bool loadingScreen = true;
+    // How long a mod's sub-page takes to slide in, in milliseconds; 0 turns the menu's motion off (the window's too).
+    [Slider("Animation", 0, 400, 50)] public int animationMs = 150;
 }
 
 /// <summary>
@@ -366,7 +368,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (_switchPending != null && !useGUILayout) RunSwitch();
         if (_slide > 0 || _visible)
         {
-            _slide = Mathf.MoveTowards(_slide, _visible ? 1f : 0f, Time.unscaledDeltaTime / (_visible ? SlideIn : SlideOut));
+            _slide = _cfg.animationMs <= 0 ? (_visible ? 1f : 0f) : Mathf.MoveTowards(_slide, _visible ? 1f : 0f, Time.unscaledDeltaTime / (_visible ? SlideIn : SlideOut));
             if (_slide <= 0 && !_visible) { useGUILayout = _warmup; if (_hidePending) NotifyHidden(); }
         }
         // A mod's own menu opened from its page: shown, and this menu closed so it takes the input.
@@ -796,6 +798,20 @@ public sealed class MenuBehaviour : MonoBehaviour
         });
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
+
+        // Steps of 50 ms; saved when the step changes, so a drag writes a handful of times at most.
+        GUILayout.Space(s.Px(8));
+        GUILayout.BeginHorizontal();
+        GUILayout.Label(MenuText.T("Animation"), s.Label, GUILayout.Width(s.Px(160)));
+        var ms = Mathf.RoundToInt(GUILayout.HorizontalSlider(_cfg.animationMs, 0, 400, s.Slider, s.Thumb, GUILayout.Width(s.Px(220))) / 50f) * 50;
+        GUILayout.Label(ms == 0 ? MenuText.T("Off") : MenuText.T("{0} ms", ms), s.Value);
+        if (ms != _cfg.animationMs)
+        {
+            _cfg.animationMs = ms;
+            try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the animation time", e); }
+        }
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
     }
 
     // ---- what went wrong, in plain words ----
@@ -1072,6 +1088,11 @@ public sealed class MenuBehaviour : MonoBehaviour
         return false;
     }
 
+    // The mod page whose path last changed, and when; for its slide-in.
+    string? _movedRow;
+    PagePath? _movedPath;
+    float _movedAt = float.NegativeInfinity;
+    int _moveDir = 1;
     string[]? _langNames; // the Language dropdown's options; "简体中文*": machine translated
     // The language row's choices after "Game language", in their own languages; the Chinese is machine translated.
 
@@ -1250,13 +1271,33 @@ public sealed class MenuBehaviour : MonoBehaviour
             if (!_pageHooks) InstallPageHooks();
             var layout = Event.current.type == EventType.Layout;
             var page = Page(row);
+            // A sub-page that just opened slides in and fades in (ModPage.Motion); the matrix moves input with it.
+            var (alpha, dx) = ModPage.Motion(Time.unscaledTime - _movedAt, _cfg.animationMs / 1000f, _moveDir, s.Px(12));
+            var keepMatrix = GUI.matrix; var keepColor = GUI.color;
+            if (alpha < 1)
+            {
+                GUI.matrix = Matrix4x4.Translate(new Vector3(Mathf.Round(dx), 0, 0)) * keepMatrix;
+                GUI.color = new Color(keepColor.r, keepColor.g, keepColor.b, keepColor.a * alpha);
+            }
             // ModPage ends the page session and closes its own groups before this finally.
             try { page.Page.Draw(s, page.Draw, _paneFree, _paneRight); _errors.Succeeded(row.Id); }
             catch (Exception ex) { Fail(row, row.Foreign != null ? "OnGUI" : "OnCustomGUI", ex); }
             finally
             {
+                GUI.matrix = keepMatrix; GUI.color = keepColor;
                 GUI.skin = skin; GUILayout.EndVertical();
-                if (layout) TookPageRecord(row.Id, page.Page.Last);
+                if (layout)
+                {
+                    TookPageRecord(row.Id, page.Page.Last);
+                    // The path after this Layout's plan (a one-section page opens itself there, unseen: no motion).
+                    var path = page.Page.Path;
+                    if (row.Id == _movedRow && !Equals(path, _movedPath))
+                    {
+                        _movedAt = Time.unscaledTime;
+                        _moveDir = (path?.Depth ?? 0) >= (_movedPath?.Depth ?? 0) ? 1 : -1;
+                    }
+                    _movedRow = row.Id; _movedPath = path;
+                }
             }
             // The frame a mod's page changes shape (a foldout opens) still follows the old plan, which hides the rest:
             // the pane would come up short for that frame and IMGUI would clamp the scroll to the top.

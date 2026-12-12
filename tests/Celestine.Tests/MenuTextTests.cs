@@ -27,7 +27,7 @@ public class MenuTextTests
     {
         "{0} is causing errors", "One of these mods is causing errors: {0}", "Made for a different game version",
         "Missing something it needs: {0}", "Error in the mod", "Turn it off, or update it if a newer version exists",
-        "Turn it off and tell its author", "Turn off", "Ignore", "Don't ask again", "Update", "1 error",
+        "Turn it off and tell its author", "Turn off", "Ignore", "Don't ask again", "Update", "1 error", "Animation", "{0} ms",
         "The game closed while {0} was starting, so it's off now", "Turn back on", "Keep off", "Problems", "Details",
         "{0} errors", "Notify me about this mod",
     };
