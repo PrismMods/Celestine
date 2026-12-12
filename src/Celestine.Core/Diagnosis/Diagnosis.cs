@@ -24,8 +24,7 @@ sealed class Diagnosis
         public string Text = "", Stack = "";
         public string? Mod, Starting; // Starting: the mod being started when this was logged
         public Exception? Error;
-        public Problem? Fixed; // set: skip triage; Culprits are then the mods to blame
-        public string[]? Culprits;
+        public Problem? Fixed; // set: skip triage; Sides name the mods to blame
         public (string? Type, string Fallback)[]? Sides; // a conflict's two sides, named after their mods in Pump
         public int Count;
         public readonly List<DateTime> Times = new(); // the last Burst occurrences: all a window needs
@@ -130,16 +129,20 @@ sealed class Diagnosis
 
     void Handle((string, string) key, Entry en)
     {
+        (Problem Problem, IReadOnlyList<string> Culprits) p;
         if (en.Sides is { } sides)
         {
+            // Named afresh every time, never cached: a mod whose assembly loads later is named on its next report.
             var mods = sides.Select(s => (s.Type is { } t ? _modOfType(t) : null) ?? s.Fallback).ToArray();
-            en.Culprits = mods.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            // One mod on both sides: "turn one of them off" can't help, so no conflict (the bridge's warning stays in the log).
+            if (string.Equals(mods[0], mods[1], StringComparison.OrdinalIgnoreCase)) return;
             en.Text = $"{mods[0]} and {mods[1]} change {en.Fixed!.Detail}";
+            p = (en.Fixed, mods);
         }
-        if (!_parsed.TryGetValue(key, out var p))
+        else if (!_parsed.TryGetValue(key, out p))
         {
-            var problem = en.Fixed ?? (en.Error != null ? Triage.Classify(en.Error) : Triage.Classify(en.Text));
-            var culprits = en.Culprits ?? (en.Mod != null ? new[] { en.Mod } : Triage.Culprits(en.Stack, _modOfType, _ownersOf));
+            var problem = en.Error != null ? Triage.Classify(en.Error) : Triage.Classify(en.Text);
+            var culprits = en.Mod != null ? new[] { en.Mod } : Triage.Culprits(en.Stack, _modOfType, _ownersOf);
             if (_parsed.Count >= MaxParsed) _parsed.Clear(); // a mod with ever-changing text: re-parse on demand
             _parsed[key] = p = (problem, culprits);
         }
@@ -149,7 +152,9 @@ sealed class Diagnosis
         foreach (var mod in p.Culprits)
         {
             if (!_problems.TryGetValue(mod, out var list)) _problems[mod] = list = new();
-            var i = list.FindIndex(x => x.Kind == p.Problem.Kind && x.Detail == p.Problem.Detail);
+            // A conflict's row is its pair of mods, either order: one mod can clash with several on one method.
+            var i = list.FindIndex(x => x.Kind == p.Problem.Kind && x.Detail == p.Problem.Detail
+                && (x.Kind != ProblemKind.Conflict || x.Candidates.All(c => p.Culprits.Contains(c, StringComparer.OrdinalIgnoreCase))));
             if (i < 0 && list.Count < MaxProblems) list.Add(new ModProblem(p.Problem.Kind, p.Problem.Detail, en.Text, en.Stack, en.Count, p.Culprits));
             else
             {

@@ -388,7 +388,26 @@ public class UmmHarmonyTests
             Assert.That(UmmTargets.HandoffUnresolved(), Is.EqualTo("dyn"));
             d.Pump();
             Assert.That(Conflicts(d, "JALib").Select(p => p.Count), Is.EqualTo(new[] { 1 }));
-            Assert.That(Conflicts(d, "hx").Select(p => p.Count), Is.EqualTo(new[] { 1 }));
+            Assert.That(Conflicts(d, "hx").Select(p => p.Detail), Is.EqualTo(new[] { "UmmTargets.HandoffUnresolved" }));
+        }
+        finally { ModErrors.Target = before; }
+    }
+
+    // The HarmonyX side's type belongs to no mod: it is named after its assembly.
+    [Test]
+    public void Clash_HxSideUnresolved_ConflictNamesItsAssembly()
+    {
+        var d = ConflictTarget(n => n == typeof(UmmHarmonyTests).FullName ? "ja" : null);
+        var before = ModErrors.Target;
+        ModErrors.Target = d;
+        try
+        {
+            new Harmony(Hx).Patch(M("HandoffHxUnresolved"), transpiler: HxModPatch(nameof(HxMod.Noop)));
+            UmmBridge.DetourNative(M("HandoffHxUnresolved"), Ja("JaA"));
+            d.Pump();
+            var asm = typeof(HxMod).Assembly.GetName().Name;
+            Assert.That(Conflicts(d, "ja").Single().Candidates, Is.EqualTo(new[] { "ja", asm }));
+            Assert.That(Conflicts(d, asm).Single().Detail, Is.EqualTo("UmmTargets.HandoffHxUnresolved"));
         }
         finally { ModErrors.Target = before; }
     }

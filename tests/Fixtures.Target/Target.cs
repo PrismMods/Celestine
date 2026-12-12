@@ -37,6 +37,7 @@ public static class UmmTargets
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffOnlyJa() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffOnlyHx() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffUnresolved() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffHxUnresolved() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffResolvedInPump() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffNoAddTranspilers() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffSwapped() => "base";

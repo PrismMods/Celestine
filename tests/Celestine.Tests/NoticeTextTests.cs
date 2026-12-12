@@ -39,6 +39,36 @@ public class NoticeTextTests
         Assert.That(NoticeText.Advice(ProblemKind.Conflict), Is.EqualTo("These two mods change the same game code; turn one of them off."));
     }
 
+    // A conflict is one fact, not a tally of errors: its line has no count.
+    [Test]
+    public void Count_ConflictHasNone()
+    {
+        Assert.That(NoticeText.Count(ProblemKind.Conflict, 1), Is.Null);
+        Assert.That(NoticeText.Count(ProblemKind.ModError, 1), Is.EqualTo("1 error"));
+        var lines = NoticeText.Lines(new[] { new ModProblem(ProblemKind.Conflict, "X.Y", "", "", 1, new[] { "a", "b" }) }, Name);
+        Assert.That(lines.Single().Problem, Is.EqualTo(ProblemKind.Conflict));
+    }
+
+    // Details: a conflict reads in the menu's language and names the mods, not the raw English report.
+    [Test]
+    public void Details_ConflictLocalized()
+    {
+        MenuText.Current = MenuLang.Ko;
+        var p = new ModProblem(ProblemKind.Conflict, "X.Y", "a and b change X.Y", "", 1, new[] { "a", "b" });
+        var e = new ModProblem(ProblemKind.ModError, "boom", "boom happened", "at A.B ()\n  at C.D ()", 1, new[] { "a" });
+        Assert.That(NoticeText.Details(new[] { p, e }, id => id.ToUpper()),
+            Is.EqualTo("A, B: 같은 게임 코드를 바꿉니다 (X.Y)\n\nboom\nboom happened\nat A.B ()\nat C.D ()"));
+    }
+
+    // The Problems view is rebuilt when its stamp changes: the same method clashing with another mod must change it.
+    [Test]
+    public void Stamp_ChangesWithTheConflictPair()
+    {
+        ModProblem C(string other) => new(ProblemKind.Conflict, "X.Y", "", "", 1, new[] { "a", other });
+        Assert.That(NoticeText.Stamp(new[] { C("b") }), Is.Not.EqualTo(NoticeText.Stamp(new[] { C("c") })));
+        Assert.That(NoticeText.Stamp(new[] { C("b") }), Is.EqualTo(NoticeText.Stamp(new[] { C("b") })));
+    }
+
     [Test]
     public void Lines_SameWords_MergedWithTotal()
     {

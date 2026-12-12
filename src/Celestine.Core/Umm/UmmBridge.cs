@@ -346,12 +346,17 @@ public static class UmmBridge
     /// <summary>
     /// Every clash becomes a conflict. Only names cross here: this runs inside HarmonyX's lock, and the mod lookup
     /// (every mod assembly, an unlocked cache) waits for Diagnosis.Pump. A JALib side no mod declares is "JALib";
-    /// the other side falls back to its assembly, else its Harmony id.
+    /// the other side falls back to its assembly, else its Harmony id. Never throws: HarmonyX has already applied the
+    /// patch, and a throw here would fail its Patch call.
     /// </summary>
     static void ReportConflict(MethodBase original, string? ja, Patch other)
     {
-        var type = other.PatchMethod.DeclaringType;
-        ModErrors.Conflict(ja, "JALib", type?.FullName, type?.Assembly.GetName().Name ?? other.owner, original);
+        try
+        {
+            var type = other.PatchMethod.DeclaringType;
+            ModErrors.Conflict(ja, "JALib", type?.FullName, type?.Assembly.GetName().Name ?? other.owner, original);
+        }
+        catch { }
     }
 
     /// <summary>[JAPatch] declaring type name per claimed method (<see cref="ClaimJALibPatchTargets"/>): the mod's assembly isn't loaded at claim time.</summary>

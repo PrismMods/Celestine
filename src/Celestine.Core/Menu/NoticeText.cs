@@ -29,10 +29,39 @@ internal static class NoticeText
         : KindLine(p.Kind, p.Detail);
 
     /// <summary>One line per kind of problem as the player reads it (same words merged), its advice and total count, first seen first.</summary>
-    public static IReadOnlyList<(string Kind, string Advice, int Count)> Lines(IReadOnlyList<ModProblem> ps, Func<string, string> nameOf) =>
-        ps.GroupBy(p => Line(p, nameOf)).Select(g => (g.Key, Advice(g.First().Kind), g.Sum(p => p.Count))).ToList();
+    public static IReadOnlyList<(string Kind, string Advice, int Count, ProblemKind Problem)> Lines(IReadOnlyList<ModProblem> ps, Func<string, string> nameOf) =>
+        ps.GroupBy(p => Line(p, nameOf)).Select(g => (g.Key, Advice(g.First().Kind), g.Sum(p => p.Count), g.First().Kind)).ToList();
 
     public static string Errors(int n) => n == 1 ? MenuText.T("1 error") : MenuText.T("{0} errors", n);
+
+    /// <summary>A line's count label; a conflict is one fact, not a tally of errors, so it has none.</summary>
+    public static string? Count(ProblemKind kind, int n) => kind == ProblemKind.Conflict ? null : Errors(n);
+
+    /// <summary>What the Problems view shows: rebuilt when this changes (a count that only rose just re-labels).</summary>
+    public static int Stamp(IReadOnlyList<ModProblem> ps)
+    {
+        var stamp = (int)MenuText.Current;
+        foreach (var p in ps)
+        {
+            stamp = unchecked(stamp * 31 + (int)p.Kind + (p.Detail?.GetHashCode() ?? 0));
+            foreach (var c in p.Candidates) stamp = unchecked(stamp * 31 + c.GetHashCode()); // a conflict's line names its pair
+        }
+        return stamp;
+    }
+
+    /// <summary>The Details text: per problem its detail and text (a conflict: its <see cref="Line"/>), then the top of its stack.</summary>
+    public static string Details(IReadOnlyList<ModProblem> ps, Func<string, string> nameOf)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var p in ps)
+        {
+            if (sb.Length > 0) sb.Append("\n\n");
+            if (p.Kind == ProblemKind.Conflict) sb.Append(Line(p, nameOf));
+            else sb.Append(p.Detail).Append('\n').Append(p.Text);
+            foreach (var line in p.Stack.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Take(8)) sb.Append('\n').Append(line);
+        }
+        return sb.ToString();
+    }
 
     public static string Advice(ProblemKind kind) => kind switch
     {

@@ -69,6 +69,71 @@ public class DiagnosisTests
         Assert.That(_d.ProblemsOf("B").Single().Text, Is.EqualTo("JALib and B change X.Y"));
     }
 
+    // One mod against two others on one method: two clashes, each named in its own row.
+    [Test]
+    public void Conflict_SameModTwoPartners_RowPerPair()
+    {
+        _d.Conflict("A", "B", "X.Y");
+        _d.Conflict("A", "C", "X.Y");
+        _d.Pump();
+        Assert.That(_d.ProblemsOf("A").Select(p => (string.Join(",", p.Candidates), p.Text)),
+            Is.EqualTo(new[] { ("A,B", "A and B change X.Y"), ("A,C", "A and C change X.Y") }));
+        Assert.That(_d.ProblemsOf("C").Single().Candidates, Is.EqualTo(new[] { "A", "C" }));
+    }
+
+    // A mod whose assembly loads after the first report: the next report names it, not the fallback again.
+    [Test]
+    public void Conflict_TypeKnownLater_NamedAfterItsMod()
+    {
+        _d.Conflict(("ModC.Thing", "Fallback"), ("ModB.Thing", "ModB"), "X.Y");
+        _d.Pump();
+        _types["ModC.Thing"] = "C";
+        _d.Conflict(("ModC.Thing", "Fallback"), ("ModB.Thing", "ModB"), "X.Y");
+        _d.Pump();
+        Assert.That(_d.ProblemsOf("C").Single().Candidates, Is.EqualTo(new[] { "C", "B" }));
+    }
+
+    // (A, B) and (B, A) are one clash: one row each, counted twice, in the first report's order.
+    [Test]
+    public void Conflict_EitherOrder_OneRow()
+    {
+        _d.Conflict("A", "B", "X.Y");
+        _d.Conflict("B", "A", "X.Y");
+        _d.Pump();
+        _d.Conflict("B", "A", "X.Y");
+        _d.Pump();
+        Assert.That(_d.ProblemsOf("A").Select(p => (string.Join(",", p.Candidates), p.Count)), Is.EqualTo(new[] { ("A,B", 3) }));
+        Assert.That(_d.ProblemsOf("B").Select(p => p.Count), Is.EqualTo(new[] { 3 }));
+    }
+
+    // "Turn one of them off" means nothing when both sides are one mod: no conflict (the bridge's warning stays in the log).
+    [Test]
+    public void Conflict_SameModBothSides_NotReported()
+    {
+        _d.Conflict(("ModA.Thing", "x"), ("ModA.Other", "A"), "X.Y");
+        _d.Conflict("Q", "q", "X.Y");
+        _d.Pump();
+        Assert.That(_d.ProblemsOf("A"), Is.Empty);
+        Assert.That(_d.ProblemsOf("Q"), Is.Empty);
+        Assert.That(_d.Pending, Is.Null);
+    }
+
+    [Test]
+    public void ModErrorsConflict_DetailIsTypeDotMethod_OrJustTheMethod()
+    {
+        var before = ModErrors.Target;
+        ModErrors.Target = _d;
+        try
+        {
+            ModErrors.Conflict(null, "JALib", null, "Other", typeof(DiagnosisTests).GetMethod(nameof(SetUp))!);
+            ModErrors.Conflict(null, "JALib", null, "Other2", new System.Reflection.Emit.DynamicMethod("Hit", typeof(void), Type.EmptyTypes));
+            _d.Pump();
+            Assert.That(_d.ProblemsOf("JALib").Select(p => p.Detail), Is.EqualTo(new[] { "DiagnosisTests.SetUp", "Hit" }));
+            Assert.That(_d.ProblemsOf("Other").Single().Candidates, Is.EqualTo(new[] { "JALib", "Other" }));
+        }
+        finally { ModErrors.Target = before; }
+    }
+
     Diagnosis Make(Func<string, string?>? typeLookup = null) => new(_paths, _log,
         typeLookup ?? (t => { _typeCalls++; return _types.TryGetValue(t, out var m) ? m : null; }),
         (t, m) => _owners.TryGetValue(t + "." + m, out var o) ? o : Array.Empty<string>(),

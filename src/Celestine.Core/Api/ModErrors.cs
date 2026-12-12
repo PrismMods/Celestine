@@ -22,7 +22,7 @@ public static class ModErrors
     /// </summary>
     public static void Conflict(string? jalibType, string jalibFallback, string? otherType, string otherFallback, MethodBase method)
     {
-        try { Target?.Conflict((jalibType, jalibFallback), (otherType, otherFallback), $"{method.DeclaringType?.Name}.{method.Name}"); }
+        try { Target?.Conflict((jalibType, jalibFallback), (otherType, otherFallback), method.DeclaringType is { } t ? t.Name + "." + method.Name : method.Name); }
         catch { }
     }
 }
