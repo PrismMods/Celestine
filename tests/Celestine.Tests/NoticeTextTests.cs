@@ -1,5 +1,6 @@
 using System;
 using NUnit.Framework;
+using UnityModManagerNet;
 
 namespace Celestine.Tests;
 
@@ -47,5 +48,17 @@ public class NoticeTextTests
         MenuText.Current = MenuLang.Ko;
         var (title, _) = NoticeText.Of(new Notice(new[] { "q" }, ProblemKind.GameVersion, "", false), Name);
         Assert.That(title, Is.EqualTo(MenuText.Table["{0} is causing errors"].Ko.Replace("{0}", "Quartz")));
+    }
+}
+
+public class UpdateLinkTests
+{
+    [Test]
+    public void UpdateLink_PrefersTheRepository_ThenTheHomePage()
+    {
+        var both = new UnityModManager.ModInfo { Repository = "https://r.example/repo.json", HomePage = "https://h.example/" };
+        Assert.That(CelestineHost.UpdateLink(both), Is.EqualTo("https://r.example/repo.json"));
+        both.Repository = null;
+        Assert.That(CelestineHost.UpdateLink(both), Is.EqualTo("https://h.example/"));
     }
 }

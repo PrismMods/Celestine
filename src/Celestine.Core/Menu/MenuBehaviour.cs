@@ -134,7 +134,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         _lang = lang;
         MenuText.Current = lang;
         _close = _fieldOn = _fieldOff = _gameLang = null;
-        _problemViews.Clear(); _failKind.Clear();
+        _problemViews.Clear(); _failKind.Clear(); _updateC = _checkC = _turnOffC = _detailsC = _notifyC = _problemsC = null;
         _reload.Clear();
         _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} · ADOFAI {_gameVersion ?? MenuText.T("unknown")}";
         _hint = MenuText.T("{0} to toggle", MenuKeys.Name(_cfg.menuKey, _cfg.menuMods));
@@ -830,7 +830,19 @@ public sealed class MenuBehaviour : MonoBehaviour
     void DrawProblems(MenuStyles s, MenuRow row)
     {
         var ps = _diagnosis?.ProblemsOf(row.Id);
-        if (ps == null || ps.Count == 0) return;
+        if (ps == null || ps.Count == 0)
+        {
+            // Muted in an earlier session, nothing recorded now: the way back must still be here.
+            if (_diagnosis?.IsMuted(row.Id) == true)
+            {
+                _notifyC ??= new GUIContent(MenuText.T("Notify me about this mod"));
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Button(_notifyC, s.Button, GUILayout.ExpandWidth(false))) _diagnosis.Unmute(row.Id);
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+            }
+            return;
+        }
         var stamp = (int)MenuText.Current;
         foreach (var p in ps) stamp = unchecked(stamp * 31 + p.Count + (p.Detail?.GetHashCode() ?? 0));
         if (!_problemViews.TryGetValue(row.Id, out var v) || v.Stamp != stamp) _problemViews[row.Id] = v = BuildProblems(ps, stamp);

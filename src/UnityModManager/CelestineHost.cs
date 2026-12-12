@@ -144,6 +144,9 @@ public sealed class CelestineHost : IForeignHost
         catch (Exception e) { _log.Error($"{id}: reload: {what} threw", e is TargetInvocationException { InnerException: { } inner } ? inner : e); }
     }
 
+    /// <summary>Where a newer version is: the repository, else the home page.</summary>
+    internal static string? UpdateLink(ModInfo info) => info.Repository ?? info.HomePage;
+
     sealed class ForeignEntry : IForeignMod
     {
         readonly ModEntry _e;
@@ -154,7 +157,7 @@ public sealed class CelestineHost : IForeignHost
         public bool Enabled => _e.Active;
         public bool CanToggle => _e.Toggleable;
         public bool HasGUI => _e.OnGUI != null;
-        public string? UpdateUrl => _e.Info.HomePage ?? _e.Info.Repository;
+        public string? UpdateUrl => UpdateLink(_e.Info);
         public Assembly? Assembly => _e.Assembly;
         public System.Collections.Generic.IReadOnlyList<SettingField> Fields => Array.Empty<SettingField>();
 
