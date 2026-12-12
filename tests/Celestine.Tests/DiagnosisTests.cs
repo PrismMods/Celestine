@@ -205,6 +205,28 @@ public class DiagnosisTests
     }
 
     [Test]
+    public void Starting_CapturedAtLogTime()
+    {
+        _starting = "A";
+        _d.OnLog("boom", StackA, LogType.Exception);
+        _starting = null;
+        _d.Pump();
+        Assert.That(_d.Pending!.Mods, Is.EqualTo(new[] { "A" }));
+    }
+
+    [Test]
+    public void ParseCache_Bounded_CountsStillRight()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            for (var i = 0; i < 500; i++) _d.OnLog("boom " + round + "/" + i, StackA, LogType.Exception);
+            _d.Pump();
+        }
+        Assert.That(_d.ParsedCount, Is.LessThanOrEqualTo(Diagnosis.MaxParsed));
+        Assert.That(_d.ProblemsOf("A").Sum(p => p.Count), Is.EqualTo(2500));
+    }
+
+    [Test]
     public void Crashed_SetsCrashNotice()
     {
         _d.Crashed("A");

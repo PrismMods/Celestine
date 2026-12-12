@@ -16,12 +16,13 @@ sealed record Notice(IReadOnlyList<string> Mods, ProblemKind Kind, string Detail
 /// </summary>
 sealed class Diagnosis
 {
+    internal const int MaxParsed = 1000;
     const int Burst = 10, BurstSeconds = 10, MaxPendingKeys = 1000;
 
     sealed class Entry
     {
         public string Text = "", Stack = "";
-        public string? Mod;
+        public string? Mod, Starting; // Starting: the mod being started when this was logged
         public Exception? Error;
         public int Count;
         public readonly List<DateTime> Times = new(); // the last Burst occurrences: all a window needs
@@ -54,6 +55,8 @@ sealed class Diagnosis
         _muted = OffList.Read(paths.DiagnosisPath, log); // same file shape as mods-off.json; corrupt reads as empty
     }
 
+    internal int ParsedCount => _parsed.Count;
+
     public Notice? Pending => _notices.Count > 0 ? _notices.Peek() : null;
     public void Dismiss() { if (_notices.Count > 0) _notices.Dequeue(); }
 
@@ -73,6 +76,8 @@ sealed class Diagnosis
             var line = stack.IndexOf('\n') is var i and >= 0 ? stack.Substring(0, i) : stack;
             var key = (mod + "\0" + text, line);
             var at = _now();
+            string? starting = null;
+            try { starting = _starting(); } catch { } // a static read; must stay cheap, this runs on any thread
             lock (_gate)
             {
                 if (!_queue.TryGetValue(key, out var en))
@@ -80,6 +85,7 @@ sealed class Diagnosis
                     if (_queue.Count >= MaxPendingKeys) return; // a flood of distinct messages: the first ones say enough
                     _queue[key] = en = new Entry { Text = text, Stack = stack, Mod = mod, Error = e };
                 }
+                en.Starting ??= starting;
                 en.Count++;
                 en.Times.Add(at);
                 if (en.Times.Count > Burst) en.Times.RemoveAt(0);
@@ -95,11 +101,9 @@ sealed class Diagnosis
             KeyValuePair<(string, string), Entry>[] batch;
             lock (_gate) { batch = _queue.ToArray(); _queue.Clear(); }
             if (batch.Length == 0) return;
-            string? starting = null;
-            try { starting = _starting(); } catch (Exception e) { LogOnce(e); }
             foreach (var (key, en) in batch)
             {
-                try { Handle(key, en, starting); } catch (Exception e) { LogOnce(e); }
+                try { Handle(key, en); } catch (Exception e) { LogOnce(e); }
             }
         }
         catch (Exception e) { LogOnce(e); }
@@ -110,12 +114,13 @@ sealed class Diagnosis
         try { if (_failures.Add(e.GetType().FullName ?? "")) _log.Error("diagnosis failed", e); } catch { }
     }
 
-    void Handle((string, string) key, Entry en, string? starting)
+    void Handle((string, string) key, Entry en)
     {
         if (!_parsed.TryGetValue(key, out var p))
         {
             var problem = en.Error != null ? Triage.Classify(en.Error) : Triage.Classify(en.Text);
             var culprits = en.Mod != null ? new[] { en.Mod } : Triage.Culprits(en.Stack, _modOfType, _ownersOf);
+            if (_parsed.Count >= MaxParsed) _parsed.Clear(); // a mod with ever-changing text: re-parse on demand
             _parsed[key] = p = (problem, culprits);
         }
         if (p.Culprits.Count == 0) return;
@@ -136,7 +141,7 @@ sealed class Diagnosis
             w.AddRange(en.Times);
             w.Sort();
             if (w.Count > Burst) w.RemoveRange(0, w.Count - Burst);
-            if (string.Equals(mod, starting, StringComparison.OrdinalIgnoreCase)
+            if (string.Equals(mod, en.Starting, StringComparison.OrdinalIgnoreCase)
                 || (w.Count == Burst && (w[w.Count - 1] - w[0]).TotalSeconds <= BurstSeconds)) fire = true;
         }
         if (!fire) return;
