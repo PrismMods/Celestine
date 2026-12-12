@@ -312,7 +312,7 @@ public static class UmmBridge
             try { result = orig(original, patchInfo); }
             catch (Exception ex) when (handing)
             {
-                RollBack(original, patchInfo, native.Replacement, ex);
+                RollBack(original, patchInfo, native!.Replacement!, ex); // handing implies NativeDetours had it
                 throw;
             }
             if (refused != null)
