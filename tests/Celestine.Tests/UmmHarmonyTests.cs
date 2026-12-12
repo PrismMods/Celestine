@@ -40,8 +40,10 @@ public class UmmHarmonyTests
     [TearDown]
     public void UnpatchBoth()
     {
+        _hxThrows = 0;
         Call("Remove", Umm);
         new Harmony(Hx).UnpatchSelf();
+        new Harmony(JALibBody.Owner).UnpatchSelf();
     }
 
     static object? Call(string name, params object[] args)
@@ -158,6 +160,76 @@ public class UmmHarmonyTests
     [Test]
     public void NullOriginal_ThrowsLikeHarmony()
         => Assert.That(() => Call("Prefix", Umm, null!), Throws.TypeOf<NullReferenceException>().With.Message.EqualTo("Null method for " + Umm));
+
+    // ── Gap 1: JALib's native detour onto a method HarmonyX already owns is handed to HarmonyX as the body ──
+    // Handed-off state lives for the test process, so each test has its own target.
+
+    static MethodInfo Ja(string name) => typeof(UmmHarmonyTests).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!;
+    static string JaA() => "ja";
+    static string JaB() => "jb";
+
+    [Test]
+    public void HxFirst_ThenNativeDetour_BothRun()
+    {
+        PatchHx("HandoffA");
+        UmmBridge.DetourNative(M("HandoffA"), Ja("JaA"));
+        Assert.That(UmmTargets.HandoffA(), Is.EqualTo("ja+hx"));
+    }
+
+    [Test]
+    public void HandedOff_SecondDetour_SwapsSlotOnly()
+    {
+        PatchHx("HandoffSwapped");
+        UmmBridge.DetourNative(M("HandoffSwapped"), Ja("JaA"));
+        UmmBridge.DetourNative(M("HandoffSwapped"), Ja("JaB"));
+        Assert.That(UmmTargets.HandoffSwapped(), Is.EqualTo("jb+hx"));
+        Assert.That(Harmony.GetPatchInfo(M("HandoffSwapped"))!.Transpilers.Count(p => p.owner == JALibBody.Owner), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void HandedOff_RoutedUmmPrefix_NotMirrored()
+    {
+        Call("Prefix", Umm, M("HandoffB"));
+        PatchHx("HandoffB");
+        UmmBridge.DetourNative(M("HandoffB"), Ja("JaA"));
+        Assert.That(Harmony.GetPatchInfo(M("HandoffB"))!.Prefixes.Where(p => p.owner == Umm), Is.Empty);
+        Call("Remove", Umm);
+        Call("Prefix", Umm, M("HandoffB")); // 0Harmony_UMM rebuilds into the slot
+        Assert.That(UmmTargets.HandoffB(), Is.EqualTo("umm+hx"));
+        Assert.That(Harmony.GetPatchInfo(M("HandoffB"))!.Prefixes.Where(p => p.owner == Umm), Is.Empty, "still not mirrored");
+    }
+
+    [Test]
+    public void HandedOff_UmmRemoved_HxStillRuns()
+    {
+        Call("Prefix", Umm, M("HandoffUmmGone"));
+        PatchHx("HandoffUmmGone");
+        UmmBridge.DetourNative(M("HandoffUmmGone"), Ja("JaA"));
+        Call("Remove", Umm);
+        Assert.That(UmmTargets.HandoffUmmGone(), Is.EqualTo("base+hx"));
+    }
+
+    static int _hxThrows;
+
+    static System.Collections.Generic.IEnumerable<CodeInstruction> HxThrowOnce(System.Collections.Generic.IEnumerable<CodeInstruction> code)
+    {
+        if (_hxThrows > 0) { _hxThrows--; throw new InvalidOperationException("hx transpiler failed"); }
+        return code;
+    }
+
+    // HarmonyX can't rebuild with the body: the detour is refused as before, nothing half-applied.
+    [Test]
+    public void HandOffFails_RefusedAndNothingLeftBehind()
+    {
+        PatchHx("HandoffApplyFails");
+        new Harmony(Hx).Patch(M("HandoffApplyFails"), transpiler: new HarmonyMethod(typeof(UmmHarmonyTests), nameof(HxThrowOnce)));
+        _hxThrows = 1;
+        UmmBridge.DetourNative(M("HandoffApplyFails"), Ja("JaA"));
+        Assert.That(_hxThrows, Is.Zero, "the handoff's rebuild reached the throwing transpiler");
+        Assert.That(UmmBridge.IsHandedOff(M("HandoffApplyFails")), Is.False);
+        Assert.That(JALibBody.IsApplied(M("HandoffApplyFails")), Is.False, "body transpiler left in HarmonyX's record");
+        Assert.That(UmmTargets.HandoffApplyFails(), Is.EqualTo("base+hx"));
+    }
 
     // An assembly named JALib with one method marked [JALib.Core.Patch.JAPatch(typeof(target), method)].
     internal static void WriteJALibStandIn(string path, Type target, string method)

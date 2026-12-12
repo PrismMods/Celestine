@@ -31,6 +31,9 @@ public static class UmmTargets
     // JALibBody / handoff cases.
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffA() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffB() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffSwapped() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffUmmGone() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffApplyFails() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffNative() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffClaimed() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffRollback() => "base";
