@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using System.Threading;
 using HarmonyLib;
+using MonoMod.RuntimeDetour;
 
 namespace Celestine;
 
@@ -66,6 +67,44 @@ internal static class JALibBody
                 }
             }
             Volatile.Write(ref Slots[i], body);
+        }
+    }
+
+    /// <summary>The replacement in <paramref name="original"/>'s slot; null when it has none.</summary>
+    internal static MethodInfo? ReplacementOf(MethodBase original)
+    {
+        lock (Gate) return Index.TryGetValue(original, out var i) ? Replacements[i] : null;
+    }
+
+    static readonly MethodInfo AddTranspilers = AccessTools.Method(typeof(PatchInfo), "AddTranspilers"); // internal in HarmonyX 2.10.2
+
+    internal static bool IsIn(PatchInfo info) => info.transpilers.Any(p => p.owner == Owner);
+
+    /// <summary>Puts the body transpiler in a HarmonyX patch record about to be applied.</summary>
+    internal static void AddTo(PatchInfo info) => AddTranspilers.Invoke(info, new object[] { Owner, new[] { Transpiler } });
+
+    static readonly Lazy<Hook?> UpdateWrapperHook = new(HookUpdateWrapper);
+
+    /// <summary>
+    /// Idempotent: hooks HarmonyX's wrapper update (<c>PatchFunctions.UpdateWrapper</c>, every Patch and Unpatch goes
+    /// through it) with <see cref="UmmBridge.OnHarmonyXUpdate"/>. A MonoMod hook, not a Harmony patch on HarmonyX itself.
+    /// </summary>
+    internal static void Install() => _ = UpdateWrapperHook.Value;
+
+    static Hook? HookUpdateWrapper()
+    {
+        try
+        {
+            // HarmonyX's own type: 0Harmony_UMM declares one of the same name.
+            var updateWrapper = typeof(Harmony).Assembly.GetType("HarmonyLib.PatchFunctions", true)!
+                .GetMethod("UpdateWrapper", BindingFlags.Static | BindingFlags.NonPublic, null, new[] { typeof(MethodBase), typeof(PatchInfo) }, null)
+                ?? throw new MissingMethodException("HarmonyLib.PatchFunctions", "UpdateWrapper");
+            return new Hook(updateWrapper, typeof(UmmBridge).GetMethod(nameof(UmmBridge.OnHarmonyXUpdate), BindingFlags.Static | BindingFlags.NonPublic)!);
+        }
+        catch (Exception e)
+        {
+            UmmBridge.Warn($"handoff: can't hook HarmonyX's wrapper update ({e.GetType().Name}: {e.Message}); a HarmonyX patch on a JALib method natively detoured will overwrite it");
+            return null;
         }
     }
 

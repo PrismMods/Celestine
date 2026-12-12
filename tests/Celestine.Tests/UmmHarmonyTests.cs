@@ -20,6 +20,7 @@ public class UmmHarmonyTests
 {
     const string Umm = "celestine.tests.umm", Hx = "celestine.tests.hx";
     static Type _patches = null!;
+    static readonly ListLog Log = new();
     string _root = "";
 
     [OneTimeSetUp]
@@ -30,7 +31,7 @@ public class UmmHarmonyTests
         Directory.CreateDirectory(mod);
         var dll = Path.Combine(mod, "Fixtures.UmmMod.dll");
         File.Copy(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "Fixtures.UmmMod.dll"), dll);
-        ModAssemblies.Init(Path.Combine(_root, "Cache"), new ListLog());
+        ModAssemblies.Init(Path.Combine(_root, "Cache"), Log);
         _patches = ModAssemblies.Load(dll).GetType("Fixtures.UmmMod.Patches", true)!;
     }
 
@@ -229,6 +230,103 @@ public class UmmHarmonyTests
         Assert.That(UmmBridge.IsHandedOff(M("HandoffApplyFails")), Is.False);
         Assert.That(JALibBody.IsApplied(M("HandoffApplyFails")), Is.False, "body transpiler left in HarmonyX's record");
         Assert.That(UmmTargets.HandoffApplyFails(), Is.EqualTo("base+hx"));
+    }
+
+    // ── Gap 2 and after handoff: HarmonyX's wrapper update (hooked) hands a natively detoured method over ──
+
+    /// <summary>The "other mod" in conflict reports: Diagnosis maps it to its own id, apart from the JALib side.</summary>
+    static class HxMod
+    {
+        internal static System.Collections.Generic.IEnumerable<CodeInstruction> Noop(System.Collections.Generic.IEnumerable<CodeInstruction> code) => code;
+        internal static System.Collections.Generic.IEnumerable<CodeInstruction> Throw(System.Collections.Generic.IEnumerable<CodeInstruction> code) => throw new InvalidOperationException("hx transpiler failed");
+    }
+
+    static HarmonyMethod HxModPatch(string name) => new(typeof(HxMod), name);
+
+    /// <summary>A Diagnosis that names HxMod's patches "hx" and this class's (JaA, the JALib side) "ja".</summary>
+    static Diagnosis ConflictTarget()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "umm-diag " + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        return new Diagnosis(new GamePaths(dir), new ListLog(),
+            n => n == typeof(HxMod).FullName ? "hx" : n == typeof(UmmHarmonyTests).FullName ? "ja" : null,
+            (_, _) => Array.Empty<string>(), () => null);
+    }
+
+    static ModProblem[] Conflicts(Diagnosis d, string mod) => d.ProblemsOf(mod).Where(p => p.Kind == ProblemKind.Conflict).ToArray();
+
+    [Test]
+    public void NativeFirst_HxPrefix_BothRun()
+    {
+        UmmBridge.ClaimNative(M("HandoffNative"));
+        UmmBridge.DetourNative(M("HandoffNative"), Ja("JaA"));
+        PatchHx("HandoffNative");
+        Assert.That(UmmTargets.HandoffNative(), Is.EqualTo("ja+hx"));
+        Assert.That(Harmony.GetPatchInfo(M("HandoffNative"))!.Transpilers.Count(p => p.owner == JALibBody.Owner), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void ClaimedNotDetoured_HxThenNative_NoRecursion()
+    {
+        UmmBridge.ClaimNative(M("HandoffClaimed"));
+        PatchHx("HandoffClaimed");
+        UmmBridge.DetourNative(M("HandoffClaimed"), Ja("JaA"));
+        Assert.That(UmmTargets.HandoffClaimed(), Is.EqualTo("ja+hx"));
+    }
+
+    [Test]
+    public void FailingHxPatch_DuringHandoff_RollsBack()
+    {
+        var d = ConflictTarget();
+        var before = ModErrors.Target;
+        ModErrors.Target = d;
+        try
+        {
+            UmmBridge.ClaimNative(M("HandoffRollback"));
+            UmmBridge.DetourNative(M("HandoffRollback"), Ja("JaA"));
+            Assert.That(() => new Harmony(Hx).Patch(M("HandoffRollback"), transpiler: HxModPatch(nameof(HxMod.Throw))), Throws.Exception);
+            Assert.That(UmmTargets.HandoffRollback(), Is.EqualTo("ja"));
+            Assert.That(UmmBridge.IsHandedOff(M("HandoffRollback")), Is.False);
+            Assert.That(JALibBody.IsApplied(M("HandoffRollback")), Is.False, "body transpiler left in HarmonyX's record");
+            d.Pump();
+            Assert.That(Conflicts(d, "ja"), Has.Length.EqualTo(1));
+            Assert.That(Conflicts(d, "hx"), Has.Length.EqualTo(1));
+        }
+        finally { ModErrors.Target = before; }
+    }
+
+    // Unpatch(original, All, "*") rather than UnpatchAll(): UnpatchAll with no id would strip every other test's and
+    // fixture's patches in this process; both rebuild the method through the same hooked wrapper update.
+    [Test]
+    public void UnpatchAll_OnHandedOff_BodyComesBack()
+    {
+        PatchHx("HandoffUnpatchAll");
+        UmmBridge.DetourNative(M("HandoffUnpatchAll"), Ja("JaA"));
+        new Harmony("x").Unpatch(M("HandoffUnpatchAll"), HarmonyPatchType.All, "*");
+        Assert.That(UmmTargets.HandoffUnpatchAll(), Is.EqualTo("ja"));
+    }
+
+    [Test]
+    public void HxTranspiler_OnHandedOff_ReportedOnce()
+    {
+        var d = ConflictTarget();
+        var before = ModErrors.Target;
+        ModErrors.Target = d;
+        try
+        {
+            UmmBridge.ClaimNative(M("HandoffTranspiled"));
+            UmmBridge.DetourNative(M("HandoffTranspiled"), Ja("JaA"));
+            var hx = new Harmony(Hx);
+            hx.Patch(M("HandoffTranspiled"), transpiler: HxModPatch(nameof(HxMod.Noop)));
+            hx.Unpatch(M("HandoffTranspiled"), AccessTools.Method(typeof(HxMod), nameof(HxMod.Noop)));
+            hx.Patch(M("HandoffTranspiled"), transpiler: HxModPatch(nameof(HxMod.Noop)));
+            Assert.That(UmmTargets.HandoffTranspiled(), Is.EqualTo("ja"));
+            d.Pump();
+            Assert.That(Conflicts(d, "ja").Select(p => p.Count), Is.EqualTo(new[] { 1 }));
+            Assert.That(Conflicts(d, "hx").Select(p => p.Count), Is.EqualTo(new[] { 1 }));
+            Assert.That(Log.Lines.Count(l => l.Contains("is not active") && l.Contains("HandoffTranspiled")), Is.EqualTo(1));
+        }
+        finally { ModErrors.Target = before; }
     }
 
     // An assembly named JALib with one method marked [JALib.Core.Patch.JAPatch(typeof(target), method)].
