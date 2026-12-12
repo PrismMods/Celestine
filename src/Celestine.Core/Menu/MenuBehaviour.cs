@@ -169,7 +169,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         ReloadOutcome outcome;
         try { outcome = _session!.Reload(id); }
         catch (Exception e) { _log.Error($"menu: reloading {id} failed", e); return; }
-        _updates = null; _problemViews.Clear(); _failKind.Clear(); // FINAL may have rewritten updates.json since
+        _updates = null; _problemViews.Clear(); _failKind.Clear(); // Celestine Client may have rewritten updates.json since
         Changed(new HashSet<string>(outcome.Mods.Select(m => m.Id), StringComparer.OrdinalIgnoreCase));
     }
 
@@ -689,7 +689,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         int gui = _errors.Count(row.Id), problems = ProblemCount(row);
         var hint = Hint(row.Id);
         var dot = MenuModel.DotOf(row.State, row.Off, row.Error, gui + problems, hint?.Update is { } u && u != row.Version);
-        return (dot, row.Off ? MenuText.T("Off") : dot == MenuDot.Update ? MenuText.T("Update {0} available in FINAL", hint!.Update!)
+        return (dot, row.Off ? MenuText.T("Off") : dot == MenuDot.Update ? MenuText.T("Update {0} available in Celestine Client", hint!.Update!)
             : dot == MenuDot.Attention && gui > 0 ? MenuText.T("Its settings had an error; see celestine/Logs/latest.log")
             : dot == MenuDot.Attention && problems > 0 && row.Error == null && row.State == ModState.Loaded ? MenuText.T("Problems")
             : FirstLine(row.Error) ?? MenuText.T(StateNames[(int)row.State]));
@@ -697,9 +697,9 @@ public sealed class MenuBehaviour : MonoBehaviour
 
     int ProblemCount(MenuRow row) => _diagnosis?.ProblemCount(row.Id) ?? 0;
 
-    // FINAL's updates.json: read on first use (the menu's first draw) and again after a reload, never per frame.
+    // Celestine Client's updates.json: read on first use (the menu's first draw) and again after a reload, never per frame.
     IReadOnlyDictionary<string, UpdateHint>? _updates;
-    string? _gameBuild; // FINAL's label for the running game, "3.4.0 r150"; "" when unknown
+    string? _gameBuild; // Celestine Client's label for the running game, "3.4.0 r150"; "" when unknown
 
     UpdateHint? Hint(string id)
     {
