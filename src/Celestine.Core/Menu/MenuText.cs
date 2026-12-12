@@ -131,6 +131,7 @@ public static class MenuText
         ["{0} unsupported"] = ("{0}개 지원 안 됨", "{0} 个不支持"),
         // Loading screen
         ["Loading {0} · {1} of {2} mods"] = ("{0} 로드 중 · {2}개 중 {1}번째", "正在加载 {0} · 第 {1}/{2} 个模组"),
+        ["Loading mods"] = ("모드 로드 중", "正在加载模组"),
         ["Preparing menu"] = ("메뉴 준비 중", "正在准备菜单"),
         ["{0} mods loaded"] = ("모드 {0}개 로드됨", "已加载 {0} 个模组"),
         ["{0} of {1} mods loaded"] = ("모드 {1}개 중 {0}개 로드됨", "已加载 {0}/{1} 个模组"),

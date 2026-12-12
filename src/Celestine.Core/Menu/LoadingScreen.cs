@@ -62,6 +62,8 @@ internal sealed class LoadingScreen : MonoBehaviour
     {
         // StartCoroutine runs to the first yield inside scnSplash.Start: draw the screen before the first mod loads.
         yield return null;
+        // Splits the wait since "loading starts": up to here the game's own frame, from here the mods' and their layers.
+        _log.Info("loading screen drawn" + Startup.SinceStart());
 
         // Loading: mods start until the frame has taken 50 ms, so quick ones don't each wait for the screen's next
         // refresh. A throw ends loading; what loaded stays loaded.
@@ -276,9 +278,11 @@ internal sealed class LoadingScreen : MonoBehaviour
         GUI.color = keep;
     }
 
-    /// <summary>The line under the bar: how many mods are done, or with the details open the mod loading and what follows.</summary>
+    /// <summary>The line under the bar: the step loading is on, with how many mods are done; with the details open, also the mod loading and the result.</summary>
     internal static (string Before, string Lit, string After) Line(LoadingProgress p, bool details)
-        => details || p.Planned.Count == 0 ? p.LineParts : ("", $"{p.Outcomes.Count}/{p.Planned.Count}", "");
+        => details || p.Planned.Count == 0 || p.Phase == LoadPhase.Preparing ? p.LineParts
+            : p.Phase == LoadPhase.Loading ? (MenuText.T("Loading mods") + " ", $"{p.Outcomes.Count}/{p.Planned.Count}", "")
+            : ("", p.LineParts.Lit, "");
 
     void DrawLine(float y, float W, float h)
     {

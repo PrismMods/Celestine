@@ -136,14 +136,18 @@ public class LoadingProgressTests
     }
 
     [Test]
-    public void TheLine_CountsMods_AndNamesThemOnlyWithTheDetails()
+    public void TheLine_NamesTheStep_AndModsOnlyWithTheDetails()
     {
         var p = Make(3);
-        Assert.That(LoadingScreen.Line(p, details: false), Is.EqualTo(("", "0/3", "")));
+        Assert.That(LoadingScreen.Line(p, details: false), Is.EqualTo(("Loading mods ", "0/3", "")));
         p.Done(O(Names[0], ModState.Loaded));
-        Assert.That(LoadingScreen.Line(p, details: false), Is.EqualTo(("", "1/3", "")));
+        Assert.That(LoadingScreen.Line(p, details: false), Is.EqualTo(("Loading mods ", "1/3", "")));
         Assert.That(LoadingScreen.Line(p, details: true), Is.EqualTo(p.LineParts));
         Assert.That(LoadingScreen.Line(Make(0), details: false), Is.EqualTo(Make(0).LineParts), "no mods: not 0/0");
+        p.Phase = LoadPhase.Preparing;
+        Assert.That(LoadingScreen.Line(p, details: false), Is.EqualTo(("Preparing menu", "", "")));
+        p.Phase = LoadPhase.Opening; p.Target = Scene.LevelSelect;
+        Assert.That(LoadingScreen.Line(p, details: false), Is.EqualTo(("", "Opening level select", "")));
     }
 
     [Test]
