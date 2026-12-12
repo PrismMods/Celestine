@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 
 namespace Fixtures;
@@ -26,6 +27,26 @@ public static class UmmTargets
     [MethodImpl(MethodImplOptions.NoInlining)] public static string LoadedFrom() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HostClaimed() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string Shared() => "base";
+
+    // JALibBody / handoff cases.
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffA() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffB() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffNative() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffClaimed() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffRollback() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffUnpatchAll() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffTranspiled() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffThrows() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffDynamic() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static void HandoffVoid(List<string> log) => log.Add("base");
+    [MethodImpl(MethodImplOptions.NoInlining)] public static T HandoffGeneric<T>(T x) => x;
+}
+
+/// <summary>An instance handoff target: <c>this</c>, a by-ref parameter and a return value.</summary>
+public class UmmInstanceTarget
+{
+    public int Bias = 10;
+    [MethodImpl(MethodImplOptions.NoInlining)] public int Add(int a, ref int b) { b = a; return a + Bias; }
 }
 
 /// <summary>A [JAPatch(".ctor")] target for the host's up-front JALib claim.</summary>
