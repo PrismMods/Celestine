@@ -135,7 +135,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         _lang = lang;
         MenuText.Current = lang;
         _close = _fieldOn = _fieldOff = _gameLang = null;
-        _problemViews.Clear(); _failKind.Clear(); _updateC = _checkC = _turnOffC = _detailsC = _notifyC = _problemsC = null;
+        _problemViews.Clear(); _failKind.Clear(); _updateC = _turnOffC = _detailsC = _notifyC = _problemsC = null;
         _reload.Clear();
         _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} · ADOFAI {_gameVersion ?? MenuText.T("unknown")}";
         _hint = MenuText.T("{0} to toggle", MenuKeys.Name(_cfg.menuKey, _cfg.menuMods));
@@ -823,18 +823,20 @@ public sealed class MenuBehaviour : MonoBehaviour
     sealed class ProblemView
     {
         public int Stamp;
-        public int[] Counts = null!;
+        public int[] Line = null!;  // per problem: its line (same words merged)
+        public int[] Counts = null!; // per line: the count its label says
+        public int[] Sums = null!;   // per line: this frame's count (reused, no allocation)
         public GUIContent[] Kind = null!, Advice = null!, Count = null!;
         public GUIContent Details = null!;
     }
 
     readonly Dictionary<string, ProblemView> _problemViews = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> _detailsOpen = new(StringComparer.OrdinalIgnoreCase);
-    GUIContent? _updateC, _checkC, _turnOffC, _detailsC, _notifyC, _problemsC;
+    GUIContent? _updateC, _turnOffC, _detailsC, _notifyC, _problemsC;
 
-    // The pane's Problems section: per problem its kind, advice and count; then Update (or where to look), Turn off, Details.
-    // Its text changes only when the problems do, which happens in Pump between frames, so a frame's passes match.
-    // A new problem or language rebuilds it; a count that rose only re-labels that count.
+    // The pane's Problems section: per kind of problem (same words merged) its line, count and advice; then Update (when
+    // the mod names a page), Turn off, Details. Its text changes only when the problems do, which happens in Pump between
+    // frames, so a frame's passes match. A new problem or language rebuilds it; a count that rose only re-labels that count.
     void DrawProblems(MenuStyles s, MenuRow row)
     {
         var ps = _diagnosis?.ProblemsOf(row.Id);
@@ -853,24 +855,28 @@ public sealed class MenuBehaviour : MonoBehaviour
         }
         var stamp = (int)MenuText.Current;
         foreach (var p in ps) stamp = unchecked(stamp * 31 + (int)p.Kind + (p.Detail?.GetHashCode() ?? 0));
-        if (!_problemViews.TryGetValue(row.Id, out var v) || v.Stamp != stamp || v.Counts.Length != ps.Count) _problemViews[row.Id] = v = BuildProblems(ps, stamp);
-        for (var i = 0; i < ps.Count; i++)
-            if (v.Counts[i] != ps[i].Count) v.Count[i].text = MenuText.T("{0} errors", v.Counts[i] = ps[i].Count);
+        if (!_problemViews.TryGetValue(row.Id, out var v) || v.Stamp != stamp || v.Line.Length != ps.Count) _problemViews[row.Id] = v = BuildProblems(ps, stamp);
+        Array.Clear(v.Sums, 0, v.Sums.Length);
+        for (var i = 0; i < ps.Count; i++) v.Sums[v.Line[i]] += ps[i].Count;
+        for (var j = 0; j < v.Sums.Length; j++)
+            if (v.Counts[j] != v.Sums[j]) v.Count[j].text = NoticeText.Errors(v.Counts[j] = v.Sums[j]);
         _problemsC ??= new GUIContent(MenuText.T("Problems"));
-        _updateC ??= new GUIContent(MenuText.T("Update")); _checkC ??= new GUIContent(MenuText.T("Check for a newer version"));
+        _updateC ??= new GUIContent(MenuText.T("Update"));
         _turnOffC ??= new GUIContent(MenuText.T("Turn off")); _detailsC ??= new GUIContent(MenuText.T("Details"));
         _notifyC ??= new GUIContent(MenuText.T("Notify me about this mod"));
 
         GUILayout.Space(s.Px(14));
         GUILayout.Label(_problemsC, s.Section);
-        for (var i = 0; i < v.Kind.Length; i++)
+        for (var j = 0; j < v.Kind.Length; j++)
         {
-            GUILayout.Label(v.Kind[i], s.Error);
-            GUILayout.Label(v.Advice[i], s.Note);
-            GUILayout.Label(v.Count[i], s.Note);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(v.Kind[j], s.Problem, GUILayout.ExpandWidth(false));
+            GUILayout.Label(v.Count[j], s.Small);
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.Label(v.Advice[j], s.Note);
         }
         var url = LinkOf(row.Foreign?.UpdateUrl);
-        if (url == null) GUILayout.Label(_checkC, s.Note);
         var open = _detailsOpen.Contains(row.Id);
         var muted = _diagnosis!.IsMuted(row.Id);
         GUILayout.BeginHorizontal();
@@ -890,13 +896,17 @@ public sealed class MenuBehaviour : MonoBehaviour
 
     static ProblemView BuildProblems(IReadOnlyList<ModProblem> ps, int stamp)
     {
+        var lines = NoticeText.Lines(ps);
+        var words = lines.Select(l => l.Kind).ToList();
         var v = new ProblemView
         {
             Stamp = stamp,
-            Kind = ps.Select(p => new GUIContent(NoticeText.KindLine(p.Kind, p.Detail))).ToArray(),
-            Advice = ps.Select(p => new GUIContent(NoticeText.Advice(p.Kind))).ToArray(),
-            Count = ps.Select(p => new GUIContent(MenuText.T("{0} errors", p.Count))).ToArray(),
-            Counts = ps.Select(p => p.Count).ToArray(),
+            Line = ps.Select(p => words.IndexOf(NoticeText.KindLine(p.Kind, p.Detail))).ToArray(),
+            Kind = lines.Select(l => new GUIContent(l.Kind)).ToArray(),
+            Advice = lines.Select(l => new GUIContent(l.Advice)).ToArray(),
+            Count = lines.Select(l => new GUIContent(NoticeText.Errors(l.Count))).ToArray(),
+            Counts = lines.Select(l => l.Count).ToArray(),
+            Sums = new int[lines.Count],
         };
         var sb = new System.Text.StringBuilder();
         foreach (var p in ps)

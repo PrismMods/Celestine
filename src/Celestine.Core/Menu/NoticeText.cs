@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Celestine;
@@ -21,6 +22,12 @@ internal static class NoticeText
         ProblemKind.Missing => MenuText.T("Missing something it needs: {0}", detail),
         _ => MenuText.T("Error in the mod"),
     };
+
+    /// <summary>One line per kind of problem as the player reads it (same words merged), its advice and total count, first seen first.</summary>
+    public static IReadOnlyList<(string Kind, string Advice, int Count)> Lines(IReadOnlyList<ModProblem> ps) =>
+        ps.GroupBy(p => KindLine(p.Kind, p.Detail)).Select(g => (g.Key, Advice(g.First().Kind), g.Sum(p => p.Count))).ToList();
+
+    public static string Errors(int n) => n == 1 ? MenuText.T("1 error") : MenuText.T("{0} errors", n);
 
     public static string Advice(ProblemKind kind) => kind == ProblemKind.ModError
         ? MenuText.T("Turn it off and tell its author")

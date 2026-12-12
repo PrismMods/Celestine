@@ -117,7 +117,7 @@ session showed the gap: a patch on `scrHitErrorMeter.UpdateLayout` read a field 
 - **What a "mod" is:** a frame in a mod's own assemblies (any loaded copy). Frames in shared libraries (0Harmony,
   MonoMod, game assemblies, Celestine) blame nobody; an error with only those is unattributed (recorded, no notice).
 - **Update link:** `Application.OpenURL` — UMM `HomePage` (its `Repository` is the update-check JSON, not a page); Melon `DownloadLink`; none → the action
-  is only Turn off, with the text "Check for a newer version".
+  is only Turn off; the advice line already says to update if a newer version exists.
 
 ## Constraints
 

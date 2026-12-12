@@ -27,7 +27,7 @@ internal sealed class MenuStyles
 
     public readonly float Scale;
     public readonly GUIStyle Window, Bar, Title, Summary, Side, Section, List, Row, RowSel, Name, Pane, PaneTitle, Version,
-        Label, Small, Value, Error, Note, Reason, ReasonDim, Button, Primary, Switch, SwitchHead, Field, Slider, Thumb, Swatch, Foot, Hint,
+        Label, Small, Value, Error, Problem, Note, Reason, ReasonDim, Button, Primary, Switch, SwitchHead, Field, Slider, Thumb, Swatch, Foot, Hint,
         SectionRow, SectionRowHover, SectionPlain, SectionHead, Chevron, Fold, ListButton, PathDim, PathLast, PathBack, Logo, Card, NoticeCard, NoticeTitle, TitleVersion;
     public readonly float ControlH, Grip;
     public readonly Texture2D GripTex, Divider;
@@ -85,6 +85,8 @@ internal sealed class MenuStyles
         Value = new GUIStyle(Small) { fixedHeight = ControlH, margin = Offsets(Px(8), 0, 0, 0) };
         Error = TextStyle(12, Bad); Error.wordWrap = true; Error.margin = Offsets(0, 0, Px(10), 0);
         Note = TextStyle(12, Dim); Note.wordWrap = true; Note.margin = Offsets(0, 0, Px(10), 0);
+        // A problem's kind line: the dot's yellow, not the failed red; its count sits beside it in Small.
+        Problem = TextStyle(13, Warn); Problem.alignment = TextAnchor.MiddleLeft; Problem.margin = Offsets(0, Px(8), Px(4), 0);
         Reason = TextStyle(12, Bad); Reason.alignment = TextAnchor.MiddleLeft; Reason.clipping = TextClipping.Clip;
         Reason.padding = Offsets(Px(10), 0, 0, 0);
         ReasonDim = new GUIStyle(Reason); SetText(ReasonDim, Dim);

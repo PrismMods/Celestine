@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using NUnit.Framework;
 using UnityModManagerNet;
 
@@ -26,6 +27,21 @@ public class NoticeTextTests
         Assert.That(NoticeText.KindLine(ProblemKind.ModError, "boom"), Is.EqualTo("Error in the mod"));
         Assert.That(NoticeText.Advice(ProblemKind.ModError), Is.EqualTo("Turn it off and tell its author"));
     }
+
+    static ModProblem P(ProblemKind k, string detail, int n) => new(k, detail, "text", "", n, new[] { "q" });
+
+    // KeyLimiter's one failed save is two log lines ("can't save …" and its exception): the player sees one problem.
+    [Test]
+    public void Lines_SameWords_MergedWithTotal()
+    {
+        var lines = NoticeText.Lines(new[] { P(ProblemKind.ModError, "can't save", 1), P(ProblemKind.GameVersion, "A.b", 2), P(ProblemKind.ModError, "InvalidOperationException", 1) });
+        Assert.That(lines.Select(l => (l.Kind, l.Count)), Is.EqualTo(new[] { ("Error in the mod", 2), ("Made for a different game version", 2) }));
+        Assert.That(lines[0].Advice, Is.EqualTo("Turn it off and tell its author"));
+    }
+
+    [Test]
+    public void Errors_One_Singular() =>
+        Assert.That((NoticeText.Errors(1), NoticeText.Errors(3)), Is.EqualTo(("1 error", "3 errors")));
 
     [Test]
     public void NoticeText_TwoMods_ListsBoth()
