@@ -27,7 +27,7 @@ internal sealed class MenuStyles
 
     public readonly float Scale;
     public readonly GUIStyle Window, Bar, Title, Summary, Side, Section, List, Row, RowSel, Name, Pane, PaneTitle, Version,
-        Label, Small, Value, Error, Problem, Note, Reason, ReasonDim, Button, Primary, Switch, SwitchHead, Field, Slider, Thumb, Swatch, Foot, Hint,
+        Label, Small, Value, Error, Problem, ProblemCount, ProblemAdvice, Note, Reason, ReasonDim, Button, Primary, Switch, SwitchHead, Field, Slider, Thumb, Swatch, Foot, Hint,
         SectionRow, SectionRowHover, SectionPlain, SectionHead, Chevron, Fold, ListButton, PathDim, PathLast, PathBack, Logo, Card, NoticeCard, NoticeTitle, TitleVersion;
     public readonly float ControlH, Grip;
     public readonly Texture2D GripTex, Divider;
@@ -86,7 +86,11 @@ internal sealed class MenuStyles
         Error = TextStyle(12, Bad); Error.wordWrap = true; Error.margin = Offsets(0, 0, Px(10), 0);
         Note = TextStyle(12, Dim); Note.wordWrap = true; Note.margin = Offsets(0, 0, Px(10), 0);
         // A problem's kind line: the dot's yellow, not the failed red; its count sits beside it in Small.
-        Problem = TextStyle(13, Warn); Problem.alignment = TextAnchor.MiddleLeft; Problem.margin = Offsets(0, Px(8), Px(4), 0);
+        // One fixed line height for both, so the count centres on the kind line; the advice sits under it, the buttons a gap below.
+        Problem = TextStyle(13, Warn); Problem.alignment = TextAnchor.MiddleLeft; Problem.fixedHeight = Px(20);
+        Problem.margin = Offsets(0, Px(8), Px(6), 0);
+        ProblemCount = new GUIStyle(Problem) { fontSize = (int)Px(12) }; SetText(ProblemCount, Dim); ProblemCount.margin = Offsets(0, 0, Px(6), 0);
+        ProblemAdvice = new GUIStyle(Note) { margin = Offsets(0, 0, Px(2), Px(12)) };
         Reason = TextStyle(12, Bad); Reason.alignment = TextAnchor.MiddleLeft; Reason.clipping = TextClipping.Clip;
         Reason.padding = Offsets(Px(10), 0, 0, 0);
         ReasonDim = new GUIStyle(Reason); SetText(ReasonDim, Dim);

@@ -871,10 +871,10 @@ public sealed class MenuBehaviour : MonoBehaviour
         {
             GUILayout.BeginHorizontal();
             GUILayout.Label(v.Kind[j], s.Problem, GUILayout.ExpandWidth(false));
-            GUILayout.Label(v.Count[j], s.Small);
+            GUILayout.Label(v.Count[j], s.ProblemCount, GUILayout.ExpandWidth(false));
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
-            GUILayout.Label(v.Advice[j], s.Note);
+            GUILayout.Label(v.Advice[j], s.ProblemAdvice);
         }
         var url = LinkOf(row.Foreign?.UpdateUrl);
         var open = _detailsOpen.Contains(row.Id);
