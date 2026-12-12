@@ -246,7 +246,7 @@ internal sealed class LoadingScreen : MonoBehaviour
             GUI.color = new Color(1, 1, 1, _alpha * t);
             _scroll = GUI.BeginScrollView(view, _scroll, new Rect(0, 0, detW, content), false, false, GUIStyle.none, GUIStyle.none);
             try { DrawDetails(s, detW); }
-            finally { GUI.EndScrollView(); GUI.color = keepC; }
+            finally { GUI.EndScrollView(); if (Event.current.type == EventType.Repaint) SmoothScroll.DrawBar(s, view, content, _scroll.y, false); GUI.color = keepC; }
         }
 
         DrawHint(s, W, H);

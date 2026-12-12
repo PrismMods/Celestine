@@ -460,9 +460,10 @@ public sealed class MenuBehaviour : MonoBehaviour
     Edge EdgesAt(MenuStyles s, Vector2 m)
     {
         if (!_rect.Contains(m)) return Edge.None;
-        var b = s.Px(10); // the pane draws no scrollbar, so the band covers nothing to click
+        var b = s.Px(10);
         var e = Edge.None;
-        if (m.x < _rect.xMin + b) e |= Edge.Left; else if (m.x > _rect.xMax - b) e |= Edge.Right;
+        // Narrower on the right, where the pane's scrollbar is (SmoothScroll.Strip).
+        if (m.x < _rect.xMin + b) e |= Edge.Left; else if (m.x > _rect.xMax - s.Px(5)) e |= Edge.Right;
         if (m.y < _rect.yMin + b) e |= Edge.Top; else if (m.y > _rect.yMax - b) e |= Edge.Bottom;
         return e;
     }
@@ -516,7 +517,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                     GUILayout.BeginVertical(s.Side, GUILayout.Width(listW), GUILayout.ExpandHeight(true));
                     try
                     {
-                        _listScroll.Before();
+                        _listScroll.Before(s);
                         _listScroll.Got(GUILayout.BeginScrollView(_listScroll.Pos, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none));
                         float listH = 0;
                         try
@@ -532,7 +533,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                             _listScroll.Wheel(s.Px(24));
                         }
                         finally { GUILayout.EndScrollView(); }
-                        if (Event.current.type == EventType.Repaint) _listScroll.Measured(GUILayoutUtility.GetLastRect(), listH);
+                        if (Event.current.type == EventType.Repaint) _listScroll.Measured(s, GUILayoutUtility.GetLastRect(), listH);
                     }
                     finally { GUILayout.EndVertical(); }
                     if (Event.current.type == EventType.Repaint)
@@ -544,7 +545,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                     }
 
                     float contentH = 0;
-                    _paneScroll.Before();
+                    _paneScroll.Before(s);
                     _paneScroll.Got(GUILayout.BeginScrollView(_paneScroll.Pos, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none));
                     try
                     {
@@ -585,7 +586,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                         _paneFree = view.height - contentH;
                         // Where a mod's button strip wraps: the visible width, not the content's, which an overflowing row widens.
                         _paneRight = view.width - s.Pane.padding.right;
-                        _paneScroll.Measured(view, contentH);
+                        _paneScroll.Measured(s, view, contentH);
                     }
                 }
                 finally { GUILayout.EndHorizontal(); }

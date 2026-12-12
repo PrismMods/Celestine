@@ -441,6 +441,15 @@ public class MenuModelTests
     }
 
     [Test]
+    public void SmoothScroll_ThumbSpansTheViewAndHidesWhenAllFits()
+    {
+        Assert.That(SmoothScroll.Thumb(100, 100, 0, 24), Is.EqualTo((0f, 0f)), "everything fits");
+        Assert.That(SmoothScroll.Thumb(100, 200, 0, 24), Is.EqualTo((0f, 50f)));
+        Assert.That(SmoothScroll.Thumb(100, 200, 100, 24), Is.EqualTo((50f, 50f)), "at the end it touches the bottom");
+        Assert.That(SmoothScroll.Thumb(100, 10000, 0, 24).H, Is.EqualTo(24), "never too short to grab");
+    }
+
+    [Test]
     public void SmoothScroll_EasesThenSnaps()
     {
         var p = SmoothScroll.Ease(0, 100, 1 / 60f);
