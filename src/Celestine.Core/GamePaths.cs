@@ -12,6 +12,8 @@ public sealed class GamePaths
     public string LogsDir { get; }
     public string ReportPath { get; }
     public string OffListPath { get; }
+    public string DiagnosisPath { get; }
+    public string StartingPath { get; }
 
     public GamePaths(string gameRoot)
     {
@@ -23,5 +25,7 @@ public sealed class GamePaths
         LogsDir = Path.Combine(LoaderDir, "Logs");
         ReportPath = Path.Combine(LoaderDir, "load-report.json");
         OffListPath = Path.Combine(LoaderDir, "mods-off.json");
+        DiagnosisPath = Path.Combine(LoaderDir, "diagnosis.json");
+        StartingPath = Path.Combine(LoaderDir, "starting.json");
     }
 }

@@ -1,0 +1,229 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace Celestine.Tests;
+
+public class DiagnosisTests
+{
+    string _root = "";
+    GamePaths _paths = null!;
+    ListLog _log = null!;
+    DateTime _t;
+    string? _starting;
+    Dictionary<string, string> _types = null!;
+    Dictionary<string, string[]> _owners = null!;
+    int _typeCalls;
+    Diagnosis _d = null!;
+
+    const string StackA = "at ModA.Thing.Run () [0x00000] in <abc>:0";
+
+    [SetUp]
+    public void SetUp()
+    {
+        _root = Path.Combine(Path.GetTempPath(), "cel-diag-" + Guid.NewGuid().ToString("N"));
+        _paths = new GamePaths(_root);
+        _log = new ListLog();
+        _t = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        _starting = null;
+        _typeCalls = 0;
+        _types = new() { ["ModA.Thing"] = "A", ["ModB.Thing"] = "B" };
+        _owners = new();
+        _d = Make();
+    }
+
+    [TearDown] public void TearDown() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+
+    Diagnosis Make(Func<string, string?>? typeLookup = null) => new(_paths, _log,
+        typeLookup ?? (t => { _typeCalls++; return _types.TryGetValue(t, out var m) ? m : null; }),
+        (t, m) => _owners.TryGetValue(t + "." + m, out var o) ? o : Array.Empty<string>(),
+        () => _starting, () => _t);
+
+    void Err(string cond = "boom", string stack = StackA, int n = 1, double stepSeconds = 0)
+    {
+        for (var i = 0; i < n; i++) { _d.OnLog(cond, stack, LogType.Exception); _t = _t.AddSeconds(stepSeconds); }
+        _d.Pump();
+    }
+
+    [Test]
+    public void Pump_TenInTenSeconds_Notice()
+    {
+        Err(n: 9);
+        Assert.That(_d.Pending, Is.Null);
+        Err();
+        Assert.That(_d.Pending!.Mods, Is.EqualTo(new[] { "A" }));
+        Assert.That(_d.Pending.Kind, Is.EqualTo(ProblemKind.ModError));
+        Assert.That(_d.Pending.Crash, Is.False);
+    }
+
+    [Test]
+    public void Pump_TenSpreadOverMoreThanTenSeconds_NoNotice()
+    {
+        Err(n: 10, stepSeconds: 2);
+        Assert.That(_d.Pending, Is.Null);
+    }
+
+    [Test]
+    public void Starting_OneError_Notice()
+    {
+        _starting = "A";
+        Err();
+        Assert.That(_d.Pending!.Mods, Is.EqualTo(new[] { "A" }));
+    }
+
+    [Test]
+    public void Notice_OncePerSession()
+    {
+        Err(n: 10);
+        _d.Dismiss();
+        Err(n: 50);
+        Assert.That(_d.Pending, Is.Null);
+    }
+
+    [Test]
+    public void Pending_IsFifoOfSeveralMods()
+    {
+        Err(n: 10);
+        Err(stack: "at ModB.Thing.Run () [0x00000] in <abc>:0", n: 10);
+        Assert.That(_d.Pending!.Mods, Is.EqualTo(new[] { "A" }));
+        _d.Dismiss();
+        Assert.That(_d.Pending!.Mods, Is.EqualTo(new[] { "B" }));
+        _d.Dismiss();
+        Assert.That(_d.Pending, Is.Null);
+    }
+
+    [Test]
+    public void Muted_NoNotice_AndPersists()
+    {
+        _d.Mute(new[] { "A" });
+        var d2 = Make();
+        Assert.That(d2.IsMuted("A"), Is.True);
+        _d = d2;
+        Err(n: 10);
+        Assert.That(_d.Pending, Is.Null);
+        _d.Unmute("A");
+        Assert.That(Make().IsMuted("A"), Is.False);
+    }
+
+    [Test]
+    public void Muted_CorruptFile_Empty()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_paths.DiagnosisPath)!);
+        File.WriteAllText(_paths.DiagnosisPath, "{not json");
+        var d = Make();
+        Assert.That(d.IsMuted("A"), Is.False);
+    }
+
+    [Test]
+    public void Ignore_UntilReset()
+    {
+        Err(n: 10);
+        var n = _d.Pending!;
+        _d.Dismiss();
+        _d.Ignore(n);
+        Err(n: 10);
+        Assert.That(_d.Pending, Is.Null);
+        _d.Reset("A");
+        Err(n: 10);
+        Assert.That(_d.Pending!.Mods, Is.EqualTo(new[] { "A" }));
+    }
+
+    [Test]
+    public void Reset_ClearsProblems()
+    {
+        Err(n: 3);
+        Assert.That(_d.ProblemsOf("A"), Is.Not.Empty);
+        _d.Reset("A");
+        Assert.That(_d.ProblemsOf("A"), Is.Empty);
+    }
+
+    [Test]
+    public void Unattributed_RecordedNoNotice()
+    {
+        Err(stack: "at Game.Thing.Run () [0x00000] in <abc>:0", n: 20);
+        Assert.That(_d.Pending, Is.Null);
+        Assert.That(_d.ProblemsOf("A"), Is.Empty);
+        Assert.That(_d.ProblemsOf("B"), Is.Empty);
+    }
+
+    [Test]
+    public void SeveralOwners_OneNotice_AllCandidates()
+    {
+        _owners["Game.Thing.Run"] = new[] { "B", "A" };
+        _starting = "A";
+        _d.OnLog("boom", "at Foo.DMD<Game.Thing::Run> () [0x0] in <a>:0", LogType.Error);
+        _d.Pump();
+        Assert.That(_d.Pending!.Mods, Is.EqualTo(new[] { "B", "A" }));
+        Assert.That(_d.ProblemsOf("A").Single().Candidates, Is.EqualTo(new[] { "B", "A" }));
+        Assert.That(_d.ProblemsOf("B"), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void ModError_AttributesDirectly()
+    {
+        var ex = new InvalidOperationException("can't save");
+        for (var i = 0; i < 10; i++) _d.ModError("A", "can't save", ex);
+        _d.Pump();
+        Assert.That(_d.Pending!.Mods, Is.EqualTo(new[] { "A" }));
+        Assert.That(_d.Pending.Kind, Is.EqualTo(ProblemKind.ModError));
+        _d.Reset("A");
+        _d.ModError("A", "x", new MissingFieldException("Field not found: Foo .Bar Due to: x"));
+        _d.Pump();
+        Assert.That(_d.ProblemsOf("A").Single().Kind, Is.EqualTo(ProblemKind.GameVersion));
+    }
+
+    [Test]
+    public void Pump_Flood_ParsesOnce()
+    {
+        for (var i = 0; i < 5000; i++) _d.OnLog("boom", StackA, LogType.Exception);
+        _d.Pump();
+        Assert.That(_d.ProblemsOf("A").Single().Count, Is.EqualTo(5000));
+        Assert.That(_typeCalls, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void LookupThrows_NoEscape_LogsOnce()
+    {
+        var d = Make(_ => throw new InvalidOperationException("nope"));
+        for (var i = 0; i < 100; i++) d.OnLog("boom " + i, StackA, LogType.Exception);
+        Assert.DoesNotThrow(d.Pump);
+        Assert.That(_log.Lines.Count(l => l.StartsWith("ERROR")), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void OnLog_InfoAndWarning_Ignored()
+    {
+        _starting = "A";
+        _d.OnLog("boom", StackA, LogType.Log);
+        _d.OnLog("boom", StackA, LogType.Warning);
+        _d.Pump();
+        Assert.That(_d.Pending, Is.Null);
+        Assert.That(_d.ProblemsOf("A"), Is.Empty);
+    }
+
+    [Test]
+    public void Crashed_SetsCrashNotice()
+    {
+        _d.Crashed("A");
+        Assert.That(_d.Pending, Is.EqualTo(new Notice(new[] { "A" }, ProblemKind.ModError, "", true)).Using<Notice>((a, b) => a.Crash == b.Crash && a.Mods.SequenceEqual(b.Mods)));
+    }
+
+    [Test]
+    public void ModErrors_Report_NoOpWithoutTarget_ElseForwards()
+    {
+        ModErrors.Target = null;
+        Assert.DoesNotThrow(() => ModErrors.Report("A", "x", null));
+        ModErrors.Target = _d;
+        try
+        {
+            _starting = "A";
+            ModErrors.Report("A", "x", null);
+            _d.Pump();
+            Assert.That(_d.Pending!.Mods, Is.EqualTo(new[] { "A" }));
+        }
+        finally { ModErrors.Target = null; }
+    }
+}
