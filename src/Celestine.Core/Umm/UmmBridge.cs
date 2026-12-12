@@ -520,6 +520,8 @@ public static class UmmBridge
         return new Caller(false, "?");
     }
 
+    internal static bool CalledByUmmMod() => GetCaller().IsMod;
+
     static readonly HarmonyPatchType[] RoutedKinds = { HarmonyPatchType.Prefix, HarmonyPatchType.Postfix, HarmonyPatchType.Transpiler, HarmonyPatchType.Finalizer };
     static readonly string[] RoutedLists = { "prefixes", "postfixes", "transpilers", "finalizers" };
 

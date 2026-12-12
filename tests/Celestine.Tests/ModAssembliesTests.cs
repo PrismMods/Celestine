@@ -281,6 +281,36 @@ public class ModAssembliesTests
         Assert.That(names, Does.Contain("0HarmonyX").And.Not.Contain("0Harmony"));
     }
 
+    // Quartz's Melon is a bootstrap that LoadFroms its real code out of UserData: that code is built against 0Harmony
+    // too, and must get HarmonyX like the bootstrap, not UMM's Harmony.
+    [Test]
+    public void LoadFrom_OutsideModFolders_GoesToHarmonyX()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(_root, "UserData", "Boot")).FullName;
+        var sib = ProbeDef("BootSib", 7);
+        var depDef = DepDef("BootReal", sib);
+        depDef.MainModule.AssemblyReferences.Add(new AssemblyNameReference("0Harmony", new Version(2, 3, 6, 0)));
+        Write(sib, Path.Combine(dir, "BootSib.dll"));
+        var real = Write(depDef, Path.Combine(dir, "BootReal.dll"));
+
+        var asm = Assembly.LoadFrom(real);
+        Assert.That(asm.GetReferencedAssemblies().Select(r => r.Name), Does.Contain("0HarmonyX").And.Not.Contain("0Harmony"));
+        Assert.That(asm.Location, Is.EqualTo(real));
+        Assert.That(ModAssemblies.IsMod(asm), Is.False, "UmmBridge routes UMM mods' patches only");
+        Assert.That(Assembly.LoadFrom(real), Is.SameAs(asm), "one identity");
+        Assert.That(Invoke(asm, "N.Dep", "Call"), Is.EqualTo(7), "its sibling is found, as for a runtime LoadFrom");
+    }
+
+    [Test]
+    public void LoadFrom_ByUmmMod_OutsideModFolders_IsUnmodified()
+    {
+        var boot = ModAssemblies.Load(CopyFixture()).GetType("Fixtures.UmmMod.Bootstrap")!.GetMethod("LoadSibling")!;
+        var dir = Directory.CreateDirectory(Path.Combine(_root, "Elsewhere")).FullName;
+        var p = Write(ProbeDef("UmmElsewhere", harmony: true), Path.Combine(dir, "UmmElsewhere.dll"));
+        var asm = (Assembly)boot.Invoke(null, new object[] { p })!;
+        Assert.That(asm.GetReferencedAssemblies().Select(r => r.Name), Does.Contain("0Harmony").And.Not.Contain("0HarmonyX"));
+    }
+
     [Test]
     public void LoadFresh_ReturnsNewCopy_ResolveReturnsNewest()
     {

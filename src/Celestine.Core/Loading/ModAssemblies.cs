@@ -21,6 +21,7 @@ public static class ModAssemblies
 {
     static readonly object Gate = new();
     static List<string> Dirs = new();      // mod folders (native, UMM): where a dependency is looked for
+    static List<string> SideDirs = new();  // folders a mod LoadFroms its code out of: searched last, not their subfolders
     static List<string> UmmDirs = new();   // the UMM ones, whose LoadFrom is intercepted
     static Dictionary<string, ModKind> Kinds = new(StringComparer.Ordinal); // registered folder or Melon dll -> kind
     static Dictionary<string, Assembly> ByPath = new(StringComparer.Ordinal);
@@ -42,13 +43,14 @@ public static class ModAssemblies
             _cacheDir = cacheDir;
             lock (Gate)
             {
-                Dirs = new(); UmmDirs = new(); Kinds = new(StringComparer.Ordinal); ByPath = new(StringComparer.Ordinal);
+                Dirs = new(); SideDirs = new(); UmmDirs = new(); Kinds = new(StringComparer.Ordinal); ByPath = new(StringComparer.Ordinal);
                 Current = new(StringComparer.OrdinalIgnoreCase); OriginalPath = new();
             }
         }
         if (_hooked) return;
         _hooked = true;
         HookLocation();
+        InterceptLoadFrom();
         AppDomain.CurrentDomain.AssemblyResolve += (_, e) => Resolve(new AssemblyName(e.Name).Name!);
     }
 
@@ -187,31 +189,31 @@ public static class ModAssemblies
         }
     }
 
-    static bool _loadFromHooked;
-
     /// <summary>
     /// Sends <c>Assembly.LoadFrom(string)</c> of a file in a registered UMM mod folder through <see cref="Load"/>, so
     /// it is loaded like the mod's own DLL. JALib's bootstraps load JALib.dll and every JA mod that way (all through
-    /// the one-argument overload). Celestine's own mods, outside those folders, load as before.
+    /// the one-argument overload). Code a native or Melon mod loads from elsewhere (Quartz's bootstrap, out of
+    /// UserData/) goes the same way when its 0Harmony reference has to become HarmonyX's; any other file loads as before.
+    /// ponytail: LoadFile and Load(byte[]) are not hooked, so such code built against Harmony gets UMM's; hook them when a mod does that.
     /// Ported from UMMBridge (MIT, (c) 2026 HitMargin), AssemblyInterceptor.Prefix_LoadFrom.
     /// </summary>
-    internal static void InterceptLoadFrom()
+    static void InterceptLoadFrom()
     {
-        if (_loadFromHooked) return;
         try
         {
-            new Harmony("celestine.umm.loadfrom").Patch(typeof(Assembly).GetMethod(nameof(Assembly.LoadFrom), new[] { typeof(string) }),
+            new Harmony("celestine.loadfrom").Patch(typeof(Assembly).GetMethod(nameof(Assembly.LoadFrom), new[] { typeof(string) }),
                 prefix: new HarmonyMethod(typeof(ModAssemblies), nameof(PrefixLoadFrom)));
-            _loadFromHooked = true;
         }
-        catch (Exception e) { _log.Error("hooking Assembly.LoadFrom: mods that LoadFrom their own DLLs (JALib) load them past Celestine", e); }
+        catch (Exception e) { _log.Error("hooking Assembly.LoadFrom: mods that LoadFrom their own DLLs (JALib, Quartz) load them past Celestine", e); }
     }
 
     static bool PrefixLoadFrom(string assemblyFile, ref Assembly __result)
     {
         try
         {
-            if (assemblyFile == null || !InModDir(Path.GetFullPath(assemblyFile))) return true;
+            if (assemblyFile == null) return true;
+            var full = Path.GetFullPath(assemblyFile);
+            if (!InModDir(full)) return !LoadForHarmonyX(full, ref __result);
             var name = AssemblyName.GetAssemblyName(assemblyFile).Name!;
             // A runtime or game assembly shipped beside a mod, or one some other loader already has, keeps one identity.
             if (IsCore(name)) return true;
@@ -227,6 +229,21 @@ public static class ModAssemblies
         }
     }
 
+    /// <summary>False, for the runtime to load it: nothing to rewrite, or a UMM mod is loading it (0Harmony is right there).</summary>
+    static bool LoadForHarmonyX(string full, ref Assembly result)
+    {
+        lock (Gate)
+            if (ByPath.TryGetValue(full, out result!)) return true;
+        if (!File.Exists(full) || IsCore(Path.GetFileNameWithoutExtension(full)) || UmmBridge.CalledByUmmMod()) return false;
+        if (Rewrite(full, ModKind.Melon) == null) return false;
+        Register(full, ModKind.Melon);
+        var dir = Path.GetDirectoryName(full)!;
+        lock (Gate)
+            if (!SideDirs.Contains(dir)) SideDirs.Add(dir); // the runtime's LoadFrom would look for its references there
+        result = Load(full);
+        return true;
+    }
+
     static bool InModDir(string full)
     {
         lock (Gate)
@@ -240,8 +257,8 @@ public static class ModAssemblies
             if (IsCore(name)) return Loaded(name);
             var loaded = Loaded(name); // a second copy would fork the type identities
             if (loaded != null) return loaded;
-            string[] dirs;
-            lock (Gate) dirs = Dirs.ToArray();
+            string[] dirs, sideDirs;
+            lock (Gate) { dirs = Dirs.ToArray(); sideDirs = SideDirs.ToArray(); }
             foreach (var d in dirs)
             {
                 if (!Directory.Exists(d)) continue;
@@ -252,6 +269,8 @@ public static class ModAssemblies
                 _log.Info($"resolve {name} -> {path}");
                 return Load(path);
             }
+            foreach (var d in sideDirs)
+                if (File.Exists(Path.Combine(d, name + ".dll"))) return Assembly.LoadFrom(Path.Combine(d, name + ".dll"));
         }
         catch (Exception e) { _log.Error("resolving " + name, e); }
         return null;
