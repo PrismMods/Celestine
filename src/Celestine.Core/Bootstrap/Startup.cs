@@ -159,7 +159,7 @@ internal static class Startup
         var r = new LoadRun { Store = new SettingsStore(_paths.SettingsDir, Log) };
         try { r.Mods = Discovery.Scan(_paths, Log); } catch (Exception e) { Fail("discovery", e); }
         try { r.Plan = LoadOrder.Plan(r.Mods); } catch (Exception e) { Fail("load order", e); }
-        try { r.Off = OffList.Read(_paths.OffListPath, Log); } catch (Exception e) { Fail("reading the off list", e); }
+        try { r.Off = OffList.AtLaunch(_paths, Path.GetDirectoryName(typeof(object).Assembly.Location)!, Log); } catch (Exception e) { Fail("reading the off list", e); }
         try { r.Crashed = ApplyCrashGuard(_paths, r.Off, r.Plan.Select(p => p.Mod.Id), Log); } catch (Exception e) { Fail("crash guard", e); }
         // Before any mod loads: its errors during OnLoad count. Mods load between Begin and Finish.
         try { StartDiagnosis(r); } catch (Exception e) { Fail("starting the diagnosis", e); }
