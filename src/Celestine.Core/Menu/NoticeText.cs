@@ -79,7 +79,7 @@ internal static class NoticeText
     {
         ProblemKind.GameVersion when hint?.Game != null => hint.Switch && hint.Branch is { } branch
             ? MenuText.T("Switch the game to the {0} branch", branch)
-            : MenuText.T("Wait for a mod update"),
+            : MenuText.T(hint.UpdateGame ? "Update the game in Steam" : "Wait for a mod update"),
         ProblemKind.ModError => MenuText.T("Turn it off and tell its author"),
         ProblemKind.Conflict => MenuText.T("These two mods change the same game code; turn one of them off."),
         _ => MenuText.T("Turn it off, or update it if a newer version exists"),

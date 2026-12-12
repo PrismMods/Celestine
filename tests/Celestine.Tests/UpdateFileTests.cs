@@ -52,6 +52,30 @@ public class UpdateFileTests
         Assert.That(UpdateFile.Read(_path)["XPerfect"].Update, Is.EqualTo("3.1.0"));
     }
 
+    [Test]
+    public void UpdateFile_UpdateGame_Read()
+    {
+        File.WriteAllText(_path, "{\"mods\": {\"A\": {\"game\": \"3.4.0 r150\", \"branch\": \"public\", \"switch\": false, \"updateGame\": true}}}");
+        Assert.That(UpdateFile.Read(_path)["A"], Is.EqualTo(new UpdateHint(null, "3.4.0 r150", "public", false, UpdateGame: true)));
+        Assert.That(UpdateFile.ForGame(UpdateFile.Read(_path)["A"], "3.4.0 r150").UpdateGame, Is.False);
+    }
+
+    [Test]
+    public void UpdateFile_Garbled_SaysSoOnce_MissingSaysNothing()
+    {
+        var log = new System.Collections.Generic.List<string>();
+        UpdateFile.Read(_path, log.Add);
+        Assert.That(log, Is.Empty);
+        foreach (var bad in new[] { "{\"mods\": {\"A\": {\"update\": \"1", "{\"mods\": [1, 2]}" })
+        {
+            log.Clear();
+            File.WriteAllText(_path, bad);
+            UpdateFile.Read(_path, log.Add);
+            Assert.That(log, Has.Count.EqualTo(1));
+            Assert.That(log[0], Does.Contain("updates.json"));
+        }
+    }
+
     [Test] // final review I5: a hint written for another game build tells a player on 3.3.2 r140 to switch to it
     public void UpdateFile_GameHintForTheRunningGame_Dropped()
     {
