@@ -134,4 +134,27 @@ public class LoadingProgressTests
         Assert.That(Make(1, game: g).ForceDetails, Is.True);
         Assert.That(Make(1).ForceDetails, Is.False);
     }
+
+    [Test]
+    public void TheLine_CountsMods_AndNamesThemOnlyWithTheDetails()
+    {
+        var p = Make(3);
+        Assert.That(LoadingScreen.Line(p, details: false), Is.EqualTo(("", "0/3", "")));
+        p.Done(O(Names[0], ModState.Loaded));
+        Assert.That(LoadingScreen.Line(p, details: false), Is.EqualTo(("", "1/3", "")));
+        Assert.That(LoadingScreen.Line(p, details: true), Is.EqualTo(p.LineParts));
+        Assert.That(LoadingScreen.Line(Make(0), details: false), Is.EqualTo(Make(0).LineParts), "no mods: not 0/0");
+    }
+
+    [Test]
+    public void AFrameHeldByAMod_DoesNotSkipTheDetailsOpening()
+    {
+        var t = LoadingScreen.Step(0f, true, 1.76f, 0.25f);
+        Assert.That(t, Is.InRange(0.01f, 0.2f));
+        var frames = 1;
+        while (t < 1f) { t = LoadingScreen.Step(t, true, 1 / 60f, 0.25f); frames++; }
+        Assert.That(frames, Is.InRange(14, 16));
+        Assert.That(LoadingScreen.Step(1f, false, 1 / 60f, 0.25f), Is.LessThan(1f), "closes too");
+        Assert.That(LoadingScreen.Step(0f, true, 1 / 60f, 0f), Is.EqualTo(1f), "animation off: at once");
+    }
 }

@@ -59,7 +59,7 @@ internal sealed class ModPage
     readonly List<Mark> _marks = new();
     readonly List<Row> _rows = new();
     readonly List<Pick> _picks = new();
-    /// <summary>How long motion takes (the menu's Animation setting), in seconds; 0: none.</summary>
+    /// <summary>How long motion takes (Celestine Client's animation speed), in seconds; 0: none.</summary>
     public float MotionSeconds { get; set; }
     // A foldout just toggled: what the page draws after its row fades in (ModPage.Motion), from when it was forced.
     int _foldArrow = -1;

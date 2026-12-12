@@ -16,9 +16,10 @@ internal sealed class LoadingScreen : MonoBehaviour
 {
     internal static bool Up { get; private set; }
 
-    const float ProblemWait = 3f, Fade = 0.4f, SceneWaitMax = 20f;
+    const float ProblemWait = 3f, Fade = 0.4f, SceneWaitMax = 20f, Open = 0.25f;
 
     LoadingProgress _p = null!;
+    ClientSettings _client = new();
     ILog _log = null!;
     float _alpha = 1f, _waitLeft;
     bool _anyKey, _sceneLoaded, _drawFailed;
@@ -32,6 +33,9 @@ internal sealed class LoadingScreen : MonoBehaviour
     {
         _log = log;
         _run = run;
+        try { _client = ClientSettings.Read(log); }
+        catch (Exception e) { Startup.Fail("reading the client's settings", e); }
+        if (_client.detailedLoading) { _details = true; _t = _shownT = 1f; } // open from the first frame, not opening
         useGUILayout = false; // drawn with GUI only: no Layout pass
         Application.quitting += () => _quitting = true;
         Up = true;
@@ -59,8 +63,10 @@ internal sealed class LoadingScreen : MonoBehaviour
         yield return null;
 
         // Loading: one mod per frame. A throw ends loading; what loaded stays loaded.
+        // The next mod waits while the details open or close: a mod can hold its frame for over a second, which
+        // would be the whole motion. A press costs that one motion.
         _each = Startup.Each(run);
-        while (LoadNext()) yield return null;
+        while (LoadNext()) do yield return null; while (_t != (DetailsOpen ? 1f : 0f));
 
         _p.Phase = LoadPhase.Preparing;
         yield return null; // draw "Preparing menu" before the menu's build
@@ -132,13 +138,22 @@ internal sealed class LoadingScreen : MonoBehaviour
     static readonly Color Track = new(0x2c / 255f, 0x2c / 255f, 0x2c / 255f), Faint = new(0x6a / 255f, 0x6a / 255f, 0x6a / 255f),
         Faint2 = new(0x66 / 255f, 0x66 / 255f, 0x66 / 255f), SecC = new(0x77 / 255f, 0x77 / 255f, 0x77 / 255f), KbdLine = new(0x44 / 255f, 0x44 / 255f, 0x44 / 255f);
 
+    bool DetailsOpen => _details || _p.ForceDetails;
+
+    /// <summary>
+    /// The details' opening (0..1) a frame later. A frame a mod's load held counts as one short one: counted whole, it
+    /// would end the motion before any of it was drawn. 0 <paramref name="seconds"/>: at once.
+    /// </summary>
+    internal static float Step(float t, bool open, float dt, float seconds)
+        => seconds <= 0 ? open ? 1f : 0f : Mathf.MoveTowards(t, open ? 1f : 0f, Mathf.Min(dt, 1 / 30f) / seconds);
+
     void Update()
     {
         if (_p == null) return;
         var dt = Time.unscaledDeltaTime;
         _bar += (_p.Fraction - _bar) * (1f - Mathf.Exp(-12f * dt));
-        var open = _details || _p.ForceDetails;
-        _t = Mathf.MoveTowards(_t, open ? 1f : 0f, dt / 0.25f);
+        var open = DetailsOpen;
+        _t = Step(_t, open, dt, _client.Time(Open));
         _shownT = open ? 1f - Mathf.Pow(1f - _t, 3f) : Mathf.Pow(_t, 3f); // ease-out both ways
         if (!_gameOpenSet && GameStartupLog.Current.HadError) { _gameOpen = _gameOpenSet = true; }
     }
@@ -235,13 +250,13 @@ internal sealed class LoadingScreen : MonoBehaviour
             Fill(fill, tone, barH / 2);
         }
         y += barH + gap2;
-        DrawLine(y, W, lineH);
+        DrawLine(Mathf.Round(y), W, lineH);
         y += lineH;
 
         if (t > 0.001f)
         {
             y += gap3 * t;
-            var view = new Rect(Mathf.Round(cx - detW / 2), y, detW, detH);
+            var view = new Rect(Mathf.Round(cx - detW / 2), Mathf.Round(y), detW, Mathf.Round(detH)); // whole pixels: text between two shimmers as it moves
             var keepC = GUI.color;
             GUI.color = new Color(1, 1, 1, _alpha * t);
             _scroll = GUI.BeginScrollView(view, _scroll, new Rect(0, 0, detW, content), false, false, GUIStyle.none, GUIStyle.none);
@@ -253,9 +268,13 @@ internal sealed class LoadingScreen : MonoBehaviour
         GUI.color = keep;
     }
 
+    /// <summary>The line under the bar: how many mods are done, or with the details open the mod loading and what follows.</summary>
+    internal static (string Before, string Lit, string After) Line(LoadingProgress p, bool details)
+        => details || p.Planned.Count == 0 ? p.LineParts : ("", $"{p.Outcomes.Count}/{p.Planned.Count}", "");
+
     void DrawLine(float y, float W, float h)
     {
-        var (before, lit, after) = _p.LineParts;
+        var (before, lit, after) = Line(_p, DetailsOpen);
         GUIContent b = new(before), l = new(lit), a = new(after);
         float bw = _line.CalcSize(b).x, lw = lit.Length > 0 ? _lineLit.CalcSize(l).x : 0, aw = after.Length > 0 ? _line.CalcSize(a).x : 0;
         var x = Mathf.Round((W - bw - lw - aw) / 2);

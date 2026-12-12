@@ -32,6 +32,25 @@ public class SettingsTests
     public void TheLoadingScreen_IsOnByDefault() => Assert.That(new CelestineSettings().loadingScreen, Is.True);
 
     [Test]
+    public void TheClientsSettings_AreReadAndNeverWritten()
+    {
+        var dir = TempDir();
+        try
+        {
+            var c = ClientSettings.Read(new ListLog(), dir);
+            Assert.That((c.animationMs, c.detailedLoading, c.openOnStart), Is.EqualTo((150, false, true)), "the client never wrote any");
+            Assert.That(File.Exists(Path.Combine(dir, "client.json")), Is.False);
+            Directory.CreateDirectory(dir);
+            // As Celestine Client writes it (LoaderSettings in its core/).
+            File.WriteAllText(Path.Combine(dir, "client.json"), "{\"animationMs\":75,\"detailedLoading\":true,\"openOnStart\":false}");
+            c = ClientSettings.Read(new ListLog(), dir);
+            Assert.That((c.animationMs, c.detailedLoading, c.openOnStart), Is.EqualTo((75, true, false)));
+            Assert.That(c.Time(0.25f), Is.EqualTo(0.125f).Within(1e-6f));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Test]
     public void Model_lists_fields_in_declaration_order_with_kinds()
     {
         var f = SettingsModel.Of(typeof(Sample));

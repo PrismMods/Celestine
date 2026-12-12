@@ -29,12 +29,8 @@ internal sealed class CelestineSettings
     [Slider("Menu size", 0.6f, 1.6f, 0.05f)] public float uiSize = 1f;
     // 0 the game's language, 1 English, 2 Korean, 3 Simplified Chinese (MenuText.Resolve).
     [Slider("Language", 0, 3, 1)] public int language;
-    // Opens the menu once the warm-up has drawn it, at the splash; off in the overview.
-    [Toggle("Open on startup")] public bool openOnStart = true;
     // Covers ADOFAI's startup while mods load one per frame (LoadingScreen); off loads them in one block, as before.
     [Toggle("Loading screen")] public bool loadingScreen = true;
-    // How long a mod's sub-page takes to slide in, in milliseconds; 0 turns the menu's motion off (the window's too).
-    [Slider("Animation", 0, 400, 50)] public int animationMs = 150;
 }
 
 /// <summary>
@@ -64,6 +60,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     string _versions = "", _counts = "";
     int _countsOff = -1; // the off count _counts was built for
     CelestineSettings _cfg = new();
+    ClientSettings _client = new(); // read again at each open: Celestine Client may have changed it meanwhile
     bool _visible, _warmup, _openLogged, _pageHooks, _openLater;
 
     internal static MenuBehaviour? Current { get; private set; }
@@ -117,9 +114,16 @@ public sealed class MenuBehaviour : MonoBehaviour
         _gameVersion = gameVersion;
         try { _cfg = store.LoadOrCreate<CelestineSettings>("celestine"); }
         catch (Exception e) { log.Error("menu: could not load celestine settings", e); }
+        ReadClient();
         Relang();
         _warmup = true;
         useGUILayout = true; // one Layout+Repaint for the warm-up, then only while open
+    }
+
+    void ReadClient()
+    {
+        try { _client = ClientSettings.Read(_log, _paths?.SettingsDir); }
+        catch (Exception e) { _log.Error("menu: could not read the client's settings", e); }
     }
 
     static readonly string Version = "v" + LoaderInfo.Version.ToString(3);
@@ -238,7 +242,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             if (e.type == EventType.Used) return;
         }
         DrawGui();
-        if (repaint) { DrawNotice(e); if (_s != null) Dropdown.Paint(_s, _cfg.animationMs / 1000f); }
+        if (repaint) { DrawNotice(e); if (_s != null) Dropdown.Paint(_s, _client.animationMs / 1000f); }
     }
 
     void DrawGui()
@@ -312,7 +316,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             // Patching IMGUI for mod pages takes a moment: during the splash, not on the first mod page opened.
             if (!_pageHooks) InstallPageHooks();
             // Deferred past the loading screen: the open waits for a Layout event, which Unity sends only with useGUILayout on.
-            if (_cfg.openOnStart) { if (LoadingScreen.Up) { _openLater = true; useGUILayout = true; } else Toggle(); }
+            if (_client.openOnStart) { if (LoadingScreen.Up) { _openLater = true; useGUILayout = true; } else Toggle(); }
         }
         _drawTime.Reset();
     }
@@ -328,6 +332,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         _capturing = null; _drag = Drag.None;
         InputBlock.On = _visible;
         if (!_visible) { FlushDirty(); _hidePending = true; return; } // mods' pages still draw while it slides out: hidden after
+        ReadClient();
         _relang = true; // the game's language may have changed while it was closed
         _also = null;
         if (_hidePending) _hidePending = false; // reopened mid-slide: never hidden, so not shown again
@@ -371,7 +376,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (_switchPending != null && !useGUILayout) RunSwitch();
         if (_slide > 0 || _visible)
         {
-            _slide = _cfg.animationMs <= 0 ? (_visible ? 1f : 0f) : Mathf.MoveTowards(_slide, _visible ? 1f : 0f, Time.unscaledDeltaTime / (_visible ? SlideIn : SlideOut));
+            _slide = _client.animationMs <= 0 ? (_visible ? 1f : 0f) : Mathf.MoveTowards(_slide, _visible ? 1f : 0f, Time.unscaledDeltaTime / _client.Time(_visible ? SlideIn : SlideOut));
             if (_slide <= 0 && !_visible) { useGUILayout = _warmup; if (_hidePending) NotifyHidden(); }
         }
         // A mod's own menu opened from its page: shown, and this menu closed so it takes the input.
@@ -557,7 +562,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                             if (_shownSel != null) { _selAt = Time.unscaledTime; _selDir = Index(_selected) >= Index(_shownSel) ? 1 : -1; }
                             _shownSel = _selected;
                         }
-                        var (selAlpha, selDy) = ModPage.Motion(Time.unscaledTime - _selAt, _cfg.animationMs / 1000f, _selDir, s.Px(8));
+                        var (selAlpha, selDy) = ModPage.Motion(Time.unscaledTime - _selAt, _client.animationMs / 1000f, _selDir, s.Px(8));
                         var paneMatrix = GUI.matrix; var paneColor = GUI.color;
                         if (selAlpha < 1 && !offscreen)
                         {
@@ -800,7 +805,6 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
 
-        SwitchRow(s, MenuText.T("Open on startup"), _cfg.openOnStart, v => _cfg.openOnStart = v);
         SwitchRow(s, MenuText.T("Loading screen"), _cfg.loadingScreen, v => _cfg.loadingScreen = v);
 
         GUILayout.Space(s.Px(8));
@@ -827,20 +831,6 @@ public sealed class MenuBehaviour : MonoBehaviour
             _cfg.language = i; _relang = true;
             try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the language", e); }
         });
-        GUILayout.FlexibleSpace();
-        GUILayout.EndHorizontal();
-
-        // Steps of 50 ms; saved when the step changes, so a drag writes a handful of times at most.
-        GUILayout.Space(s.Px(8));
-        GUILayout.BeginHorizontal();
-        GUILayout.Label(MenuText.T("Animation"), s.Label, GUILayout.Width(s.Px(160)));
-        var ms = Mathf.RoundToInt(GUILayout.HorizontalSlider(_cfg.animationMs, 0, 400, s.Slider, s.Thumb, GUILayout.Width(s.Px(220))) / 50f) * 50;
-        GUILayout.Label(ms == 0 ? MenuText.T("Off") : MenuText.T("{0} ms", ms), s.Value);
-        if (ms != _cfg.animationMs)
-        {
-            _cfg.animationMs = ms;
-            try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the animation time", e); }
-        }
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
     }
@@ -1303,14 +1293,14 @@ public sealed class MenuBehaviour : MonoBehaviour
             var layout = Event.current.type == EventType.Layout;
             var page = Page(row);
             // A sub-page that just opened slides in and fades in (ModPage.Motion); the matrix moves input with it.
-            var (alpha, dx) = ModPage.Motion(Time.unscaledTime - _movedAt, _cfg.animationMs / 1000f, _moveDir, s.Px(12));
+            var (alpha, dx) = ModPage.Motion(Time.unscaledTime - _movedAt, _client.animationMs / 1000f, _moveDir, s.Px(12));
             var keepMatrix = GUI.matrix; var keepColor = GUI.color;
             if (alpha < 1)
             {
                 GUI.matrix = Matrix4x4.Translate(new Vector3(Mathf.Round(dx), 0, 0)) * keepMatrix;
                 GUI.color = new Color(keepColor.r, keepColor.g, keepColor.b, keepColor.a * alpha);
             }
-            page.Page.MotionSeconds = _cfg.animationMs / 1000f;
+            page.Page.MotionSeconds = _client.animationMs / 1000f;
             // ModPage ends the page session and closes its own groups before this finally.
             try { page.Page.Draw(s, page.Draw, _paneFree, _paneRight); _errors.Succeeded(row.Id); }
             catch (Exception ex) { Fail(row, row.Foreign != null ? "OnGUI" : "OnCustomGUI", ex); }
