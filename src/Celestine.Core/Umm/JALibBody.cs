@@ -107,6 +107,9 @@ internal static class JALibBody
     /// </summary>
     internal static void Install() => _ = UpdateWrapperHook.Value;
 
+    /// <summary>True while the wrapper-update hook is in place (false when it failed to install).</summary>
+    internal static bool Hooked => UpdateWrapperHook.Value?.IsApplied == true;
+
     static Hook? HookUpdateWrapper()
     {
         try

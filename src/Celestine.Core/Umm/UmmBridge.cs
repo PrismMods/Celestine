@@ -179,10 +179,7 @@ public static class UmmBridge
             var refusal = replacement is MethodInfo ? JALibBody.RefusalOf(original) : "not a method";
             var whyNot = refusal ?? HandOff(original, (MethodInfo)replacement);
             if (whyNot == null) return false;
-            // A routed method's UMM patches are applied from 0Harmony_UMM's registry by SyncRouted, so JALib's
-            // Unpatch rebuilding it natively loses nothing. Only JALib's own patch types have no HarmonyX form.
-            if (refusal != null && IsRouted(original)) Trace($"native detour skipped: {Describe(original)} is routed to HarmonyX ({refusal}, caller [{GetCaller().Name}])");
-            else Warn($"native detour refused: HarmonyX owns \"{Describe(original)}\" and it can't be handed over ({whyNot}) (caller [{GetCaller().Name}]), that patch was NOT applied");
+            Warn($"native detour refused: HarmonyX owns \"{Describe(original)}\" and it can't be handed over ({whyNot}) (caller [{GetCaller().Name}]), that patch was NOT applied");
             return false;
         }
         SetOwnership(original, true);
@@ -234,6 +231,13 @@ public static class UmmBridge
                 return Why(ex);
             }
             ModAssemblies.Log.Info($"[umm-bridge] handed \"{Describe(original)}\" to HarmonyX: JALib's replacement runs as its body");
+            if (!JALibBody.Hooked)
+            {
+                // The hook reports clashes at each HarmonyX update; without it, the rewrites already there are reported here.
+                var info = Harmony.GetPatchInfo(original); // before NativeDetours: may take HarmonyX's lock, which comes first
+                if (info != null)
+                    lock (NativeDetours) ReportClashes(original, info.Transpilers.Concat(info.ILManipulators));
+            }
             if (Routed.TryGetValue(original, out var mirrors))
             {
                 // By method, as in SyncRouted: another mod's HarmonyX patch may share the owner id and kind. Until the
@@ -526,11 +530,6 @@ public static class UmmBridge
     static readonly Dictionary<MethodBase, Dictionary<(string Owner, HarmonyPatchType Kind), MethodInfo[]>> Routed = new();
     static readonly Dictionary<MethodBase, MethodInfo> RoutedReplacement = new();
     static readonly HashSet<string> ReportedRouteFailures = new();
-
-    static bool IsRouted(MethodBase original)
-    {
-        lock (Routed) return Routed.ContainsKey(original);
-    }
 
     /// <summary>
     /// Makes HarmonyX's patches on <paramref name="original"/> match 0Harmony_UMM's PatchInfo: each patch under its

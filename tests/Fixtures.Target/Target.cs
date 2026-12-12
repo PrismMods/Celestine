@@ -63,7 +63,10 @@ public static class UmmTargets
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffInProgress() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffNoAddNative() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffDeclared() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffNoHook() => "base";
     static int _byRef;
+    [MethodImpl(MethodImplOptions.NoInlining)] public static ref int HandoffByRefRouted() => ref _byRef;
+    [MethodImpl(MethodImplOptions.NoInlining)] public static ref int HandoffByRefLater() => ref _byRef;
     [MethodImpl(MethodImplOptions.NoInlining)] public static ref int HandoffByRef() => ref _byRef;
     [MethodImpl(MethodImplOptions.NoInlining)] public static void HandoffVoid(List<string> log) => log.Add("base");
     [MethodImpl(MethodImplOptions.NoInlining)] public static T HandoffGeneric<T>(T x) => x;

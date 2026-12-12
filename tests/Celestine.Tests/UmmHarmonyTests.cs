@@ -537,7 +537,62 @@ public class UmmHarmonyTests
         new Harmony(Hx).Unpatch(m, HarmonyPatchType.Prefix, Hx);
         new Harmony(Hx).Patch(m, prefix: new HarmonyMethod(typeof(UmmHarmonyTests), nameof(Nothing)));
         Assert.That(UmmBridge.IsHandedOff(m), Is.False);
-        Assert.That(Log.Lines.Count(l => l.Contains("HandoffByRef")), Is.EqualTo(1), string.Join("\n", Log.Lines.Where(l => l.Contains("HandoffByRef"))));
+        Assert.That(Warnings("HandoffByRef\""), Has.Length.EqualTo(1));
+    }
+
+    /// <summary>Warnings naming <paramref name="part"/> (traces too only with CELESTINE_UMM_VERBOSE=1, so they're left out).</summary>
+    static string[] Warnings(string part) => Log.Lines.Where(l => l.StartsWith("WARN ") && l.Contains(part)).ToArray();
+
+    // A JALib detour on a routed method that can't be handed off (by-ref return) is lost: that is warned, not traced.
+    [Test]
+    public void RoutedByRef_NativeDetour_RefusalWarned()
+    {
+        var m = M("HandoffByRefRouted");
+        Call("Transpile", Umm, m);
+        UmmBridge.DetourNative(m, Ja("JaByRef"));
+        Assert.That(Warnings("HandoffByRefRouted").Where(l => l.Contains("NOT applied")).ToArray(), Has.Length.EqualTo(1));
+    }
+
+    // Gap 2 refused (by-ref return), then JALib detours again: the entry is HarmonyX's now, so that is gap 1, refused
+    // the same way and warned; no native detour is written over HarmonyX's.
+    [Test]
+    public void NativeRefused_LaterDetour_RefusedAsGap1()
+    {
+        var m = M("HandoffByRefLater");
+        UmmBridge.ClaimNative(m);
+        UmmBridge.DetourNative(m, Ja("JaByRef"));
+        new Harmony(Hx).Patch(m, prefix: new HarmonyMethod(typeof(UmmHarmonyTests), nameof(Nothing)));
+        UmmBridge.DetourNative(m, Ja("JaByRef"));
+        Assert.That(Warnings("HandoffByRefLater").Select(l => l.Contains("can't hand over") ? "gap 2" : l.Contains("NOT applied") ? "gap 1" : l),
+            Is.EqualTo(new[] { "gap 2", "gap 1" }));
+        Assert.That(((System.Collections.IDictionary)BridgeField("NativeDetours")).Contains(m), Is.False);
+        Assert.That(UmmBridge.IsNativeOwned(m), Is.False);
+        Assert.That(UmmBridge.IsHandedOff(m), Is.False);
+    }
+
+    // Without the wrapper-update hook (it failed to install), gap 1 still hands off, and HandOff itself reports the
+    // HarmonyX rewrite already there.
+    [Test]
+    public void HookMissing_Gap1_StillReportsClash()
+    {
+        var d = ConflictTarget();
+        var before = ModErrors.Target;
+        ModErrors.Target = d;
+        var hook = (MonoMod.RuntimeDetour.Hook)((Lazy<MonoMod.RuntimeDetour.Hook?>)typeof(JALibBody).GetField("UpdateWrapperHook", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!).Value!;
+        hook.Undo();
+        try
+        {
+            new Harmony(Hx).Patch(M("HandoffNoHook"), transpiler: HxModPatch(nameof(HxMod.Noop)));
+            UmmBridge.DetourNative(M("HandoffNoHook"), Ja("JaA"));
+            Assert.That(UmmTargets.HandoffNoHook(), Is.EqualTo("ja"));
+            d.Pump();
+            Assert.That(Conflicts(d, "hx"), Has.Length.EqualTo(1));
+        }
+        finally
+        {
+            hook.Apply();
+            ModErrors.Target = before;
+        }
     }
 
     // Gap 2 with HarmonyX's AddTranspilers gone: refused, and the slot is left as it was (none).
@@ -632,7 +687,7 @@ public class UmmHarmonyTests
         Assert.That(_hxRuns, Is.EqualTo(2));
         Assert.That(UmmBridge.IsHandedOff(m), Is.True);
         Assert.That(JALibBody.IsApplied(m), Is.True);
-        Assert.That(typeof(UmmBridge).GetMethod("IsRouted", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, new object[] { m }), Is.EqualTo(false));
+        Assert.That(((System.Collections.IDictionary)BridgeField("Routed")).Contains(m), Is.False, "the mirror is no longer tracked");
         Assert.That(Log.Lines.Count(l => l.Contains("HandoffMirrorFails") && l.Contains("hx probe failed")), Is.EqualTo(1));
     }
 
