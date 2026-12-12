@@ -105,7 +105,7 @@ internal static class Startup
         if (Interlocked.Exchange(ref _hooked, 1) == 1) return;
         AppDomain.CurrentDomain.AssemblyLoad -= OnAssemblyLoad;
         try { Patching.Init(Log); } catch (Exception e) { Fail("Patching.Init", e); }
-        try { StartupPatches.Install(acs, Log); } catch (Exception e) { Fail("patching scnSplash.Start", e); }
+        try { StartupPatches.Install(acs, _paths.Root, Log); } catch (Exception e) { Fail("patching scnSplash.Start", e); }
     }
 
     /// <summary>One launch's load: what Begin found, filled by Each, closed by Finish.</summary>
@@ -292,7 +292,7 @@ internal static class StartupPatches
 {
     static int _splash, _awake;
 
-    internal static void Install(Assembly acs, ILog log)
+    internal static void Install(Assembly acs, string gameRoot, ILog log)
     {
         var harmony = new Harmony("celestine.loader");
         harmony.Patch(Method(acs, "scnSplash", "Start"), postfix: new HarmonyMethod(typeof(StartupPatches), nameof(SplashPostfix)));
@@ -317,6 +317,8 @@ internal static class StartupPatches
         // Now, before game code is compiled, so no caller holds an inlined copy of an Input method.
         try { InputBlock.Install(harmony, acs, log); }
         catch (Exception e) { log.Warn("input block: not installed; the game still gets input while the menu is open: " + e.Message); }
+        try { OfflineWorkshop.Install(acs.GetType("scnCLS", true), gameRoot, log); }
+        catch (Exception e) { log.Warn("startup: Workshop levels won't be listed without Steam: " + e.Message); }
     }
 
     static MethodInfo Method(Assembly asm, string type, string name) =>
