@@ -68,7 +68,7 @@ A change covers a group: the mod plus the mods it takes along (its dependents wh
   - otherwise: can't apply live.
 - **On**, per mod in the group:
   - loaded and disabled through its own toggle: enable through it;
-  - not loaded (off at launch, or unloaded earlier this session): load (Start, in load order, required mods first) if the mod's kind allows live loading: Celestine and MelonLoader mods always; a UMM mod when its DLL carries UMM's reload opt-in attribute and it is not JALib or a JALib mod, read from the DLL with Cecil since no loaded copy exists to ask (the UMM layer is started if it isn't yet);
+  - not loaded (off at launch, or unloaded earlier this session): load (Start, in load order, required mods first) if the mod's kind allows live loading: Celestine and MelonLoader mods always; a UMM mod that is not JALib or a JALib mod: its first load this session always (no older copy exists), a load after an unload only when its DLL carries UMM's reload opt-in attribute, read from the DLL with Cecil since no loaded copy exists to ask (the UMM layer is started if it isn't yet);
   - otherwise: can't apply live.
 - The required-mods set (what switching on takes along) is new: today only the dependents set exists.
 - Mods skipped for another reason (a requirement that was skipped, a game-version mismatch) don't start when that reason goes away live; they start at the next launch.

@@ -131,19 +131,24 @@ public class UmmRunnerTests
         Assert.That(calls, Is.EqualTo(1));
     }
 
-    string? WhyNotStartable(Action<string>? edit, bool reloadable = true, bool jalib = false)
+    string? WhyNotStartable(Action<string>? edit, bool reloadable = true, bool jalib = false, bool loadedBefore = false)
     {
         var mod = UmmFixture.Write(_root, "start", "Main.Load");
         UmmFixture.Edit(mod.Path, reloadable, jalib);
         edit?.Invoke(mod.Path);
-        return new CelestineHost(new GamePaths(_root), new ListLog()).WhyNotStartable(mod);
+        var host = new CelestineHost(new GamePaths(_root), new ListLog());
+        if (loadedBefore) host.Load(mod, null);
+        return host.WhyNotStartable(mod);
     }
 
     [Test] public void WhyNotStartable_Marked_Null() => Assert.That(WhyNotStartable(null), Is.Null);
 
+    // Off at launch: no copy of it ever ran, so a first load is a launch-time load, marked or not.
+    [Test] public void WhyNotStartable_UnmarkedNeverLoaded_Null() => Assert.That(WhyNotStartable(null, reloadable: false), Is.Null);
+
     [Test]
-    public void WhyNotStartable_Unmarked_NotMarked() =>
-        Assert.That(WhyNotStartable(null, reloadable: false), Is.EqualTo("Can't reload: UMM reloads only mods marked [EnableReloading]"));
+    public void WhyNotStartable_UnmarkedLoadedBefore_NotMarked() =>
+        Assert.That(WhyNotStartable(null, reloadable: false, loadedBefore: true), Is.EqualTo("Can't reload: UMM reloads only mods marked [EnableReloading]"));
 
     [Test]
     public void WhyNotStartable_ReferencesJALib_No() =>

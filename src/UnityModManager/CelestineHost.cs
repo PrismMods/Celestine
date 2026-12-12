@@ -19,6 +19,8 @@ public sealed class CelestineHost : IForeignHost
     readonly string? _broken; // set when the UMM layer cannot run: every UMM mod fails with this line
     // Ids UMM's rule let reload once. They stay reloadable, as UMM's CanReload does, so a reload whose DLL fails can be retried.
     readonly HashSet<string> _reloadable = new();
+    // Ids this process has loaded a copy of: only their next load is a reload.
+    readonly HashSet<string> _loaded = new(StringComparer.OrdinalIgnoreCase);
     // The player's on/off of a mod being reloaded, for its new copy (UMM reloads in the same ModEntry, which keeps it).
     readonly Dictionary<string, bool> _enabled = new();
     // Its old copy, for the new one's [SaveOnReload] statics.
@@ -58,6 +60,7 @@ public sealed class CelestineHost : IForeignHost
     /// <param name="gameVersion">Application.version; null skips the GameVersion check.</param>
     public (ModState State, string? Error, IForeignMod? Mod) Load(ModCandidate mod, string? gameVersion)
     {
+        _loaded.Add(mod.Id);
         if (_broken != null) return (ModState.Failed, _broken, null);
         ModEntry entry;
         try
@@ -99,7 +102,7 @@ public sealed class CelestineHost : IForeignHost
 
     const string JALibReason = "Can't reload: JALib and its mods reload through JALib";
 
-    /// <summary>The reload rule applied to the DLL with Cecil, nothing loaded. The attribute is nested in the game's UMM, top-level in Celestine's.</summary>
+    /// <summary>A first load needs nothing; a load after an unload needs the reload rule, read from the DLL with Cecil. The attribute is nested in the game's UMM, top-level in Celestine's.</summary>
     public string? WhyNotStartable(ModCandidate mod)
     {
         try
@@ -107,6 +110,8 @@ public sealed class CelestineHost : IForeignHost
             var dll = Path.Combine(mod.Path, UmmInfo.ReadEntry(mod.Path)!.AssemblyName);
             using var a = Mono.Cecil.AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(dll)));
             if (JALib.Contains(a.Name.Name) || a.MainModule.AssemblyReferences.Any(r => JALib.Contains(r.Name))) return JALibReason;
+            // Never loaded here: its first load is the load it would have had at launch.
+            if (!_loaded.Contains(mod.Id)) return null;
             return a.MainModule.GetTypes().Any(t => t.CustomAttributes.Any(c => c.AttributeType.FullName is "UnityModManagerNet.UnityModManager/EnableReloadingAttribute" or "UnityModManagerNet.EnableReloadingAttribute"))
                 ? null : NotMarked;
         }
