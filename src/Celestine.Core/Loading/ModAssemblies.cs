@@ -88,6 +88,9 @@ public static class ModAssemblies
         return ModKind.Umm;
     }
 
+    /// <summary>The file a mod assembly was loaded from (a reload copy has its own entry, same file); null for the game's and the runtime's.</summary>
+    internal static string? OriginOf(Assembly a) => OriginalPath.TryGetValue(a, out var o) ? o.Path : null;
+
     /// <summary>Target of rewritten <c>Assembly.get_Location</c> calls: the mod's file on disk, not "" for a byte load.</summary>
     public static string Location(Assembly a)
     {

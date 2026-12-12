@@ -451,6 +451,32 @@ public static class UmmBridge
         return n;
     }
 
+    /// <summary>
+    /// Every patch method (with its list: "Transpilers", "Prefixes", ...) 0Harmony_UMM holds on the originals named
+    /// <paramref name="type"/>.<paramref name="method"/>; empty when it never loaded. Diagnosis asks it for who patched a frame's method.
+    /// </summary>
+    internal static List<(string List, MethodInfo Method)> UmmPatchesOf(string type, string method)
+    {
+        var found = new List<(string, MethodInfo)>();
+        var harmony = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "0Harmony_UMM")?.GetType("HarmonyLib.Harmony");
+        if (harmony == null) return found;
+        var getInfo = harmony.GetMethod("GetPatchInfo", new[] { typeof(MethodBase) })!;
+        foreach (var original in ((IEnumerable<MethodBase>)harmony.GetMethod("GetAllPatchedMethods", Type.EmptyTypes)!.Invoke(null, null)!).ToArray())
+        {
+            if (original.Name != method || original.DeclaringType?.FullName != type) continue;
+            try
+            {
+                if (getInfo.Invoke(null, new object[] { original }) is not { } info) continue;
+                foreach (var list in PatchesLists)
+                    if (Member(info, list) is System.Collections.IEnumerable patches)
+                        foreach (var p in patches)
+                            if (Member(p, "PatchMethod") is MethodInfo m) found.Add((list, m));
+            }
+            catch (Exception e) { Warn($"can't read the patches of \"{Describe(original)}\": {e.InnerException?.Message ?? e.Message}"); }
+        }
+        return found;
+    }
+
     // A field or property, as 0Harmony_UMM's Patches and Patch have both.
     static object? Member(object o, string name)
     {
