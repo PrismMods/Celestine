@@ -38,6 +38,8 @@ public static class UmmTargets
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffTranspiled() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffThrows() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffDynamic() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffBadSlot() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffAfterBad() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static void HandoffVoid(List<string> log) => log.Add("base");
     [MethodImpl(MethodImplOptions.NoInlining)] public static T HandoffGeneric<T>(T x) => x;
 }

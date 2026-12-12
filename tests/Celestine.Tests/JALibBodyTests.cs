@@ -22,7 +22,9 @@ public class JALibBodyTests
     static readonly MethodBase Dynamic = AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffDynamic));
     static readonly MethodBase Void = AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffVoid));
     static readonly MethodBase Instance = AccessTools.Method(typeof(UmmInstanceTarget), nameof(UmmInstanceTarget.Add));
-    static readonly MethodBase[] Targets = { A, B, Throws, Dynamic, Void, Instance };
+    static readonly MethodBase BadSlot = AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffBadSlot));
+    static readonly MethodBase AfterBad = AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffAfterBad));
+    static readonly MethodBase[] Targets = { A, B, Throws, Dynamic, Void, Instance, BadSlot, AfterBad };
 
     static Exception? _finalized;
 
@@ -44,6 +46,7 @@ public class JALibBodyTests
     static int InstanceR(UmmInstanceTarget self, int a, ref int b) { b = a * 2; return self.Bias + 100; }
     static void VoidR(List<string> log) => log.Add("ja");
     static string ThrowR() => throw new InvalidOperationException("x");
+    string NotStatic() => "instance";
     static void RecordFinalizer(Exception __exception) => _finalized = __exception;
 
     [Test]
@@ -111,6 +114,19 @@ public class JALibBodyTests
         JALibBody.SetSlot(Dynamic, dm);
         JALibBody.Apply(Dynamic);
         Assert.That(UmmTargets.HandoffDynamic(), Is.EqualTo("dyn"));
+    }
+
+    /// <summary>An instance method can't bind to the slot's static delegate: SetSlot throws and allocates nothing.</summary>
+    [Test]
+    public void SetSlot_DelegateCreationThrows_LeavesNoSlot()
+    {
+        Assert.Catch(() => JALibBody.SetSlot(BadSlot, M(nameof(NotStatic))));
+        Assert.Catch(() => JALibBody.Apply(BadSlot), "no slot, so the body transpiler must refuse");
+        Assert.That(UmmTargets.HandoffBadSlot(), Is.EqualTo("base"));
+
+        JALibBody.SetSlot(AfterBad, M(nameof(Ja)));
+        JALibBody.Apply(AfterBad);
+        Assert.That(UmmTargets.HandoffAfterBad(), Is.EqualTo("ja"));
     }
 
     [Test]

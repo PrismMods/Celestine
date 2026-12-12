@@ -47,11 +47,16 @@ internal static class JALibBody
     {
         lock (Gate)
         {
-            if (!Index.TryGetValue(original, out var i))
+            // Both calls that can throw run before any state changes, on the first call and on a swap.
+            var known = Index.TryGetValue(original, out var i);
+            var type = known ? DelegateTypes[i] : DelegateTypeFactory.instance.CreateDelegateType(replacement);
+            var body = replacement.CreateDelegate(type);
+            if (known) Replacements[i] = replacement;
+            else
             {
                 i = Replacements.Count;
                 Replacements.Add(replacement);
-                DelegateTypes.Add(DelegateTypeFactory.instance.CreateDelegateType(replacement));
+                DelegateTypes.Add(type);
                 Index[original] = i;
                 if (i == Slots.Length)
                 {
@@ -60,8 +65,6 @@ internal static class JALibBody
                     Volatile.Write(ref Slots, grown);
                 }
             }
-            var body = replacement.CreateDelegate(DelegateTypes[i]); // throws before any state changes on a shape mismatch
-            Replacements[i] = replacement;
             Volatile.Write(ref Slots[i], body);
         }
     }
