@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using MelonLoader;
@@ -80,10 +81,25 @@ public sealed class MelonHost : IForeignHost
         return (ModState.Loaded, null, new MelonEntry(melon));
     }
 
-    /// <summary>Every Melon that loaded can be reloaded (reload spec).</summary>
-    public string? WhyNotReloadable(string id, IForeignMod? mod) => null;
+    /// <summary>A Melon that loaded can be reloaded (reload spec), unless it loads more of its own code itself.</summary>
+    public string? WhyNotReloadable(string id, IForeignMod? mod) => mod is MelonEntry e ? WhyNotFresh(e.Melon.MelonAssembly.Location) : null;
 
-    public string? WhyNotStartable(ModCandidate mod) => null;
+    public string? WhyNotStartable(ModCandidate mod) => WhyNotFresh(mod.Path);
+
+    // Mono gives a second LoadFrom/LoadFile of a path the assembly it already has, so a fresh copy of a mod that loads its
+    // real code that way (Quartz's bootstrap) gets the old, shut-down code back and never starts. Read with Cecil, nothing loaded.
+    static string? WhyNotFresh(string dll)
+    {
+        try
+        {
+            using var a = Mono.Cecil.AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(dll)));
+            return a.MainModule.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody).SelectMany(m => m.Body.Instructions)
+                .Any(i => i.Operand is Mono.Cecil.MethodReference r && r.DeclaringType.FullName == "System.Reflection.Assembly"
+                    && r.Name is "LoadFrom" or "LoadFile" or "UnsafeLoadFrom")
+                ? "Can't reload: it loads more of its own code with Assembly.LoadFrom, which only a restart starts fresh" : null;
+        }
+        catch (Exception e) { return "Can't start: " + e.Message; }
+    }
 
     /// <summary>
     /// A reload's teardown of one Melon: save, its own OnDeinitializeMelon (no OnApplicationQuit: that is the quit's,

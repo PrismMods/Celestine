@@ -157,4 +157,39 @@ public class MelonFacadeTests
         Assert.That(MelonPreferences.CreateCategory("FacadeTest"), Is.SameAs(cat));
         Assert.That(cat.CreateEntry("n", 0), Is.SameAs(e));
     }
+
+    // Adds a method that calls Assembly.LoadFrom, never run: what a bootstrap that loads its real code from another DLL has (Quartz).
+    static void AddLoadFrom(AssemblyDefinition asm)
+    {
+        var t = asm.MainModule.GetType("Fixtures.MelonMod.FixtureMelon");
+        var m = new MethodDefinition("LoadPayload", Mono.Cecil.MethodAttributes.Static | Mono.Cecil.MethodAttributes.Private, asm.MainModule.TypeSystem.Void);
+        var il = m.Body.GetILProcessor();
+        il.Emit(Mono.Cecil.Cil.OpCodes.Ldstr, "payload.dll");
+        il.Emit(Mono.Cecil.Cil.OpCodes.Call, asm.MainModule.ImportReference(typeof(System.Reflection.Assembly).GetMethod("LoadFrom", new[] { typeof(string) })));
+        il.Emit(Mono.Cecil.Cil.OpCodes.Pop);
+        il.Emit(Mono.Cecil.Cil.OpCodes.Ret);
+        t.Methods.Add(m);
+    }
+
+    const string LoadsOwnCode = "Can't reload: it loads more of its own code with Assembly.LoadFrom, which only a restart starts fresh";
+
+    [Test] public void WhyNotStartable_Plain_Null() => Assert.That(_host.WhyNotStartable(Melon()), Is.Null);
+
+    [Test] public void WhyNotStartable_LoadsFrom_NeedsRestart() => Assert.That(_host.WhyNotStartable(Melon(edit: AddLoadFrom)), Is.EqualTo(LoadsOwnCode));
+
+    [Test]
+    public void WhyNotReloadable_LoadedLoadsFrom_NeedsRestart()
+    {
+        var (state, error, mod) = Load(Melon(edit: AddLoadFrom));
+        Assert.That(state, Is.EqualTo(ModState.Loaded), error);
+        Assert.That(_host.WhyNotReloadable(mod!.Id, mod), Is.EqualTo(LoadsOwnCode));
+    }
+
+    [Test]
+    public void WhyNotReloadable_LoadedPlain_Null()
+    {
+        var (state, error, mod) = Load(Melon());
+        Assert.That(state, Is.EqualTo(ModState.Loaded), error);
+        Assert.That(_host.WhyNotReloadable(mod!.Id, mod), Is.Null);
+    }
 }
