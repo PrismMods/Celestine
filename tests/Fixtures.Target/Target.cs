@@ -54,6 +54,17 @@ public static class UmmTargets
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffDynamic() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffBadSlot() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffAfterBad() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffNoType() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffGrowEarly() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffGrowLate() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffRetry() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffRedetour() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffMirrorFails() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffInProgress() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffNoAddNative() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffDeclared() => "base";
+    static int _byRef;
+    [MethodImpl(MethodImplOptions.NoInlining)] public static ref int HandoffByRef() => ref _byRef;
     [MethodImpl(MethodImplOptions.NoInlining)] public static void HandoffVoid(List<string> log) => log.Add("base");
     [MethodImpl(MethodImplOptions.NoInlining)] public static T HandoffGeneric<T>(T x) => x;
 }
@@ -63,6 +74,14 @@ public class UmmInstanceTarget
 {
     public int Bias = 10;
     [MethodImpl(MethodImplOptions.NoInlining)] public int Add(int a, ref int b) { b = a; return a + Bias; }
+}
+
+/// <summary>A value-type handoff target: <c>this</c> arrives by reference.</summary>
+public struct UmmStructTarget
+{
+    public int X;
+    [MethodImpl(MethodImplOptions.NoInlining)] public int Get(int a) => X + a;
+    [MethodImpl(MethodImplOptions.NoInlining)] public int Mismatched(int a) => X + a;
 }
 
 /// <summary>A [JAPatch(".ctor")] target for the host's up-front JALib claim.</summary>

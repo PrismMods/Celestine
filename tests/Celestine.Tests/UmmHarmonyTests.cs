@@ -42,9 +42,34 @@ public class UmmHarmonyTests
     public void UnpatchBoth()
     {
         _hxThrows = 0;
+        _hxRuns = 0;
+        _throwOnRun = 0;
         Call("Remove", Umm);
+        ForgetHandoffs();
         new Harmony(Hx).UnpatchSelf();
         new Harmony(JALibBody.Owner).UnpatchSelf();
+        Assert.That(Harmony.GetAllPatchedMethods().Where(JALibBody.IsApplied).Select(UmmBridge.Describe), Is.Empty, "a JALib body outlived its test");
+    }
+
+    static object BridgeField(string name) => typeof(UmmBridge).GetField(name, BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+
+    /// <summary>
+    /// Test-only: drops this class's targets from the handed-off set and their native detours, so unpatching
+    /// <see cref="JALibBody.Owner"/> sticks (the hook puts a handed-off method's body back).
+    /// </summary>
+    static void ForgetHandoffs()
+    {
+        var detours = (System.Collections.IDictionary)BridgeField("NativeDetours");
+        var handed = (System.Collections.Generic.HashSet<MethodBase>)BridgeField("HandedOff");
+        lock (detours)
+        {
+            handed.RemoveWhere(m => m.DeclaringType == typeof(UmmTargets));
+            foreach (var m in detours.Keys.Cast<MethodBase>().Where(m => m.DeclaringType == typeof(UmmTargets)).ToArray())
+            {
+                ((ValueTuple<MonoMod.RuntimeDetour.NativeDetour, MethodBase>)detours[m]!).Item1.Dispose();
+                detours.Remove(m);
+            }
+        }
     }
 
     static object? Call(string name, params object[] args)
@@ -168,6 +193,9 @@ public class UmmHarmonyTests
     static MethodInfo Ja(string name) => typeof(UmmHarmonyTests).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!;
     static string JaA() => "ja";
     static string JaB() => "jb";
+    static int _jaInt;
+    static ref int JaByRef() => ref _jaInt;
+    static void Nothing() { }
 
     [Test]
     public void HxFirst_ThenNativeDetour_BothRun()
@@ -175,6 +203,7 @@ public class UmmHarmonyTests
         PatchHx("HandoffHxFirst");
         UmmBridge.DetourNative(M("HandoffHxFirst"), Ja("JaA"));
         Assert.That(UmmTargets.HandoffHxFirst(), Is.EqualTo("ja+hx"));
+        Assert.That(Log.Lines.Count(l => l.Contains("handed") && l.Contains("HandoffHxFirst")), Is.EqualTo(1));
     }
 
     [Test]
@@ -243,9 +272,15 @@ public class UmmHarmonyTests
         internal static System.Collections.Generic.IEnumerable<CodeInstruction> Throw(System.Collections.Generic.IEnumerable<CodeInstruction> code) => throw new InvalidOperationException("hx transpiler failed");
     }
 
+    /// <summary>A second "other mod", named "hx2".</summary>
+    static class HxMod2
+    {
+        internal static System.Collections.Generic.IEnumerable<CodeInstruction> Noop(System.Collections.Generic.IEnumerable<CodeInstruction> code) => code;
+    }
+
     static HarmonyMethod HxModPatch(string name) => new(typeof(HxMod), name);
 
-    static string? ModOfType(string n) => n == typeof(HxMod).FullName ? "hx" : n == typeof(UmmHarmonyTests).FullName ? "ja" : null;
+    static string? ModOfType(string n) => n == typeof(HxMod).FullName ? "hx" : n == typeof(HxMod2).FullName ? "hx2" : n == typeof(UmmHarmonyTests).FullName ? "ja" : null;
 
     /// <summary>A Diagnosis that names HxMod's patches "hx" and this class's (JaA, the JALib side) "ja".</summary>
     static Diagnosis ConflictTarget(Func<string, string?>? modOfType = null)
@@ -265,6 +300,7 @@ public class UmmHarmonyTests
         PatchHx("HandoffNative");
         Assert.That(UmmTargets.HandoffNative(), Is.EqualTo("ja+hx"));
         Assert.That(Harmony.GetPatchInfo(M("HandoffNative"))!.Transpilers.Count(p => p.owner == JALibBody.Owner), Is.EqualTo(1));
+        Assert.That(Log.Lines.Count(l => l.Contains("handed") && l.Contains("HandoffNative")), Is.EqualTo(1));
     }
 
     [Test]
@@ -476,11 +512,156 @@ public class UmmHarmonyTests
             var waited = System.Diagnostics.Stopwatch.StartNew();
             while ((detour.ThreadState & System.Threading.ThreadState.WaitSleepJoin) == 0 && waited.ElapsedMilliseconds < 5000)
                 System.Threading.Thread.Yield();
+            Assert.That(detour.ThreadState & System.Threading.ThreadState.WaitSleepJoin, Is.Not.EqualTo((System.Threading.ThreadState)0), "the detour never waited on the lock");
+            Assert.That(UmmBridge.IsNativeOwned(M("HandoffRace")), Is.True, "still claimed while the detour waits");
             PatchHx("HandoffRace");
+            Assert.That(UmmBridge.IsNativeOwned(M("HandoffRace")), Is.False, "the hook released the claim");
+            Assert.That(UmmBridge.IsHandedOff(M("HandoffRace")), Is.False, "nothing to hand off yet: no native detour");
         }
         Assert.That(detour.Join(5000), Is.True);
         Assert.That(failed, Is.Null);
+        Assert.That(((System.Collections.IDictionary)BridgeField("NativeDetours")).Contains(M("HandoffRace")), Is.False, "no native detour was written over HarmonyX");
+        Assert.That(UmmBridge.IsHandedOff(M("HandoffRace")), Is.True, "the waiting detour re-decided and handed off (gap 1)");
         Assert.That(UmmTargets.HandoffRace(), Is.EqualTo("ja+hx"));
+    }
+
+    // A handoff refused at a HarmonyX update (by-ref return) is one warning, not one per update; HarmonyX's patch then
+    // owns the entry.
+    [Test]
+    public void NativeByRef_HxUpdates_RefusalWarnedOnce()
+    {
+        var m = M("HandoffByRef");
+        UmmBridge.ClaimNative(m);
+        UmmBridge.DetourNative(m, Ja("JaByRef"));
+        new Harmony(Hx).Patch(m, prefix: new HarmonyMethod(typeof(UmmHarmonyTests), nameof(Nothing)));
+        new Harmony(Hx).Unpatch(m, HarmonyPatchType.Prefix, Hx);
+        new Harmony(Hx).Patch(m, prefix: new HarmonyMethod(typeof(UmmHarmonyTests), nameof(Nothing)));
+        Assert.That(UmmBridge.IsHandedOff(m), Is.False);
+        Assert.That(Log.Lines.Count(l => l.Contains("HandoffByRef")), Is.EqualTo(1), string.Join("\n", Log.Lines.Where(l => l.Contains("HandoffByRef"))));
+    }
+
+    // Gap 2 with HarmonyX's AddTranspilers gone: refused, and the slot is left as it was (none).
+    [Test]
+    public void NativeHandOff_AddToFails_LeavesNoSlot()
+    {
+        var m = M("HandoffNoAddNative");
+        UmmBridge.ClaimNative(m);
+        UmmBridge.DetourNative(m, Ja("JaA"));
+        var field = typeof(JALibBody).GetField("AddTranspilers", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var saved = field.GetValue(null);
+        field.SetValue(null, null);
+        try { PatchHx("HandoffNoAddNative"); }
+        finally { field.SetValue(null, saved); }
+        Assert.That(JALibBody.ReplacementOf(m), Is.Null);
+        Assert.That(UmmTargets.HandoffNoAddNative(), Is.EqualTo("base+hx"));
+    }
+
+    // After a rollback HarmonyX keeps the failing patch in its record, so every later update fails the same way: each
+    // is retried (JALib's detour stays), but only a patch new since the last rollback is reported, and it is the one blamed.
+    [Test]
+    public void Rollback_LaterUpdates_ReportOnlyTheNewPatch()
+    {
+        var d = ConflictTarget();
+        var before = ModErrors.Target;
+        ModErrors.Target = d;
+        try
+        {
+            var m = M("HandoffRetry");
+            UmmBridge.ClaimNative(m);
+            UmmBridge.DetourNative(m, Ja("JaA"));
+            var hx = new Harmony(Hx);
+            Assert.That(() => hx.Patch(m, transpiler: HxModPatch(nameof(HxMod.Throw))), Throws.Exception);
+            Assert.That(() => hx.Unpatch(m, AccessTools.Method(typeof(HxMod), nameof(HxMod.Noop))), Throws.Exception, "HxMod.Throw is still in the record");
+            Assert.That(() => hx.Patch(m, transpiler: new HarmonyMethod(typeof(HxMod2), nameof(HxMod2.Noop))), Throws.Exception);
+            Assert.That(UmmTargets.HandoffRetry(), Is.EqualTo("ja"));
+            Assert.That(UmmBridge.IsHandedOff(m), Is.False);
+            d.Pump();
+            Assert.That(Conflicts(d, "hx").Select(p => p.Count), Is.EqualTo(new[] { 1 }));
+            Assert.That(Conflicts(d, "hx2"), Has.Length.EqualTo(1), "the newest patch is blamed");
+            Assert.That(Log.Lines.Count(l => l.Contains("NOT applied") && l.Contains("HandoffRetry")), Is.EqualTo(2));
+        }
+        finally { ModErrors.Target = before; }
+    }
+
+    // The rollback's re-detour throws: HarmonyX's error is what the patcher sees, both are logged, and the method is
+    // left neither handed off nor carrying the body.
+    [Test]
+    public void Rollback_RedetourThrows_KeepsBothErrors()
+    {
+        var m = M("HandoffRedetour");
+        UmmBridge.ClaimNative(m);
+        UmmBridge.DetourNative(m, Ja("JaA"));
+        // A replacement that binds to the slot (compiled at first call) but can't be compiled: the native detour onto it throws.
+        var type = System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("JaBad"), System.Reflection.Emit.AssemblyBuilderAccess.Run)
+            .DefineDynamicModule("JaBad").DefineType("JaBad", System.Reflection.TypeAttributes.Public | System.Reflection.TypeAttributes.Abstract | System.Reflection.TypeAttributes.Sealed);
+        type.DefineMethod("Bad", System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Static, typeof(string), Type.EmptyTypes).GetILGenerator().Emit(System.Reflection.Emit.OpCodes.Ret);
+        var bad = type.CreateTypeInfo()!.GetMethod("Bad")!;
+        var detours = (System.Collections.IDictionary)BridgeField("NativeDetours");
+        lock (detours) detours[m] = (((ValueTuple<MonoMod.RuntimeDetour.NativeDetour, MethodBase>)detours[m]!).Item1, (MethodBase)bad);
+
+        var e = Assert.Catch(() => new Harmony(Hx).Patch(m, transpiler: HxModPatch(nameof(HxMod.Throw))));
+        Assert.That(e!.ToString(), Does.Contain("hx transpiler failed"), "the patcher sees HarmonyX's error");
+        Assert.That(UmmBridge.IsHandedOff(m), Is.False);
+        Assert.That(JALibBody.IsApplied(m), Is.False);
+        Assert.That(Log.Lines.Any(l => l.Contains("HandoffRedetour") && l.Contains("hx transpiler failed") && l.Contains("could not be restored")), Is.True,
+            string.Join("\n", Log.Lines.Where(l => l.Contains("HandoffRedetour"))));
+    }
+
+    static int _hxRuns, _throwOnRun;
+    static readonly System.Collections.Generic.List<bool> HandedOffAtRun = new();
+
+    /// <summary>Records whether its method counts as handed off at each rebuild; throws on run <see cref="_throwOnRun"/>.</summary>
+    static System.Collections.Generic.IEnumerable<CodeInstruction> HxProbe(System.Collections.Generic.IEnumerable<CodeInstruction> code, MethodBase original)
+    {
+        HandedOffAtRun.Add(UmmBridge.IsHandedOff(original));
+        if (++_hxRuns == _throwOnRun) throw new InvalidOperationException("hx probe failed");
+        return code;
+    }
+
+    // Gap 1 with a routed UMM prefix: the mirror's unpatch fails. The body is on, so the method is handed off, the
+    // mirror is no longer tracked, and the failure is a warning, not an exception out of JALib's detour.
+    [Test]
+    public void HandOff_MirrorUnpatchThrows_HandedOffAndWarned()
+    {
+        var m = M("HandoffMirrorFails");
+        Call("Prefix", Umm, m);
+        new Harmony(Hx).Patch(m, transpiler: new HarmonyMethod(typeof(UmmHarmonyTests), nameof(HxProbe)));
+        _hxRuns = 0;
+        _throwOnRun = 2; // 1: the body's rebuild, 2: the mirror's unpatch
+        Assert.That(() => UmmBridge.DetourNative(m, Ja("JaA")), Throws.Nothing);
+        Assert.That(_hxRuns, Is.EqualTo(2));
+        Assert.That(UmmBridge.IsHandedOff(m), Is.True);
+        Assert.That(JALibBody.IsApplied(m), Is.True);
+        Assert.That(typeof(UmmBridge).GetMethod("IsRouted", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, new object[] { m }), Is.EqualTo(false));
+        Assert.That(Log.Lines.Count(l => l.Contains("HandoffMirrorFails") && l.Contains("hx probe failed")), Is.EqualTo(1));
+    }
+
+    // Gap 1: from the body's rebuild on, HarmonyX updates of the method see it handed off (the hook puts the body back
+    // and reports clashes), the mirror's unpatch included.
+    [Test]
+    public void HandOff_InProgress_HookSeesHandedOff()
+    {
+        var m = M("HandoffInProgress");
+        Call("Prefix", Umm, m);
+        new Harmony(Hx).Patch(m, transpiler: new HarmonyMethod(typeof(UmmHarmonyTests), nameof(HxProbe)));
+        HandedOffAtRun.Clear();
+        UmmBridge.DetourNative(m, Ja("JaA"));
+        Assert.That(HandedOffAtRun, Is.EqualTo(new[] { true, true }), "body's rebuild, mirror's unpatch");
+    }
+
+    // Reload teardown on a handed-off method: 0Harmony_UMM's rebuild without the mod's patch lands in the slot.
+    [Test]
+    public void UnpatchDeclaredIn_OnHandedOff_RebuildsSlot()
+    {
+        var m = M("HandoffDeclared");
+        PatchHx("HandoffDeclared");
+        UmmBridge.DetourNative(m, Ja("JaA"));
+        Call("Prefix", Umm, m);
+        Assert.That(UmmTargets.HandoffDeclared(), Is.EqualTo("umm+hx"));
+        Assert.That(UmmBridge.UnpatchDeclaredIn(_patches.Assembly), Is.GreaterThan(0));
+        Assert.That(UmmTargets.HandoffDeclared(), Is.EqualTo("base+hx"));
+        Assert.That(UmmBridge.IsHandedOff(m), Is.True);
+        Assert.That(JALibBody.IsApplied(m), Is.True);
     }
 
     // An assembly named JALib with one method marked [JALib.Core.Patch.JAPatch(typeof(target), method)].

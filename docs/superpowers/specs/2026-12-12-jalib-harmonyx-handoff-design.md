@@ -70,7 +70,10 @@ but either does with another mod set or load order. Goal: both sides' patches al
   `Unpatch(original, All, "*")`), the wrapper-update hook sees a handed-off method without it and puts it back, so
   JALib's patches never vanish silently.
 - If HarmonyX's wrapper update throws during a gap 2 handoff, the handoff rolls back: the native detour is restored
-  with the same replacement, the method stays native, and the failure is reported as a conflict (below).
+  with the same replacement, the method stays native, and the failure is reported as a conflict (below). HarmonyX
+  keeps the failing patch in its record, so later updates of the method fail and roll back too; only a patch new since
+  the last rollback (the one that update brought) is warned about and blamed. A handoff refused outright (generic,
+  by-ref return, no `AddTranspilers`) is one warning once HarmonyX's patch lands; the entry is HarmonyX's from then on.
 
 ### After handoff
 

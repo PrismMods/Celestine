@@ -25,33 +25,33 @@ internal static class JALibBody
     static readonly Dictionary<MethodBase, int> Index = new();
     static readonly List<MethodInfo> Replacements = new(); // keeps each DynamicMethod alive while its slot is in use
     static readonly List<Type> DelegateTypes = new(); // one per slot: a replacement's shape never changes for its original
-    static readonly HashSet<MethodBase> Warned = new();
 
     /// <summary>Read by the body's IL on every call. Grows by doubling: copied, then the new array published.</summary>
     internal static Delegate[] Slots = new Delegate[16];
 
     internal static readonly HarmonyMethod Transpiler = new(typeof(JALibBody).GetMethod(nameof(Body), BindingFlags.Static | BindingFlags.NonPublic)) { priority = Priority.Last };
 
-    /// <summary>False for generic methods and by-ref returns (warned once per method).</summary>
-    internal static bool CanHandOff(MethodBase original)
-    {
-        string? reason = original.IsGenericMethod || original.ContainsGenericParameters ? "generic"
+    /// <summary>Why <paramref name="original"/> can't be handed off ("generic", "by-ref return"); null when it can.</summary>
+    internal static string? RefusalOf(MethodBase original)
+        => original.IsGenericMethod || original.ContainsGenericParameters ? "generic"
             : original is MethodInfo { ReturnType.IsByRef: true } ? "by-ref return" : null;
-        if (reason == null) return true;
-        lock (Gate)
-            if (Warned.Add(original)) UmmBridge.Warn($"handoff: \"{UmmBridge.Describe(original)}\" can't be handed to HarmonyX ({reason})");
-        return false;
-    }
 
-    /// <summary>Points <paramref name="original"/>'s slot at <paramref name="replacement"/>, allocating it on first call.</summary>
+    /// <summary>
+    /// Points <paramref name="original"/>'s slot at <paramref name="replacement"/>, allocating it on first call. Throws,
+    /// changing nothing, when the replacement doesn't have the shape 0Harmony_UMM gives one (<see cref="Fits"/>).
+    /// </summary>
     internal static void SetSlot(MethodBase original, MethodInfo replacement)
     {
+        if (!Fits(original, replacement))
+            throw new ArgumentException($"\"{UmmBridge.Describe(replacement)}\" doesn't fit \"{UmmBridge.Describe(original)}\" (a JALib replacement is static, " +
+                                        "takes `this` first, by reference for a struct, then the original's parameters, and returns its return type)", nameof(replacement));
         lock (Gate)
         {
             // Both calls that can throw run before any state changes, on the first call and on a swap.
             var known = Index.TryGetValue(original, out var i);
             var type = known ? DelegateTypes[i] : DelegateTypeFactory.instance.CreateDelegateType(replacement);
             var body = replacement.CreateDelegate(type);
+            // A swapped-out replacement may still be running: the delegate its callers read from Slots keeps it alive.
             if (known) Replacements[i] = replacement;
             else
             {
@@ -68,6 +68,19 @@ internal static class JALibBody
             }
             Volatile.Write(ref Slots[i], body);
         }
+    }
+
+    /// <summary>
+    /// The body passes the original's arguments as they are (<c>this</c> first: by reference for a struct), so the
+    /// replacement takes exactly those, a reference type also as a base type, and returns exactly the original's type.
+    /// </summary>
+    static bool Fits(MethodBase original, MethodInfo replacement)
+    {
+        var want = original.GetParameters().Select(p => p.ParameterType).ToList();
+        if (!original.IsStatic) want.Insert(0, original.DeclaringType!.IsValueType ? original.DeclaringType.MakeByRefType() : original.DeclaringType);
+        var have = replacement.GetParameters().Select(p => p.ParameterType).ToList();
+        return replacement.IsStatic && replacement.ReturnType == ((original as MethodInfo)?.ReturnType ?? typeof(void)) && have.Count == want.Count
+            && have.Zip(want, (h, w) => h == w || !w.IsValueType && !w.IsByRef && !h.IsByRef && h.IsAssignableFrom(w)).All(ok => ok);
     }
 
     /// <summary>The replacement in <paramref name="original"/>'s slot; null when it has none.</summary>

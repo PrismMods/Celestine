@@ -24,7 +24,12 @@ public class JALibBodyTests
     static readonly MethodBase Instance = AccessTools.Method(typeof(UmmInstanceTarget), nameof(UmmInstanceTarget.Add));
     static readonly MethodBase BadSlot = AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffBadSlot));
     static readonly MethodBase AfterBad = AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffAfterBad));
-    static readonly MethodBase[] Targets = { A, B, Throws, Dynamic, Void, Instance, BadSlot, AfterBad };
+    static readonly MethodBase NoType = AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffNoType));
+    static readonly MethodBase GrowEarly = AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffGrowEarly));
+    static readonly MethodBase GrowLate = AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffGrowLate));
+    static readonly MethodBase Struct = AccessTools.Method(typeof(UmmStructTarget), nameof(UmmStructTarget.Get));
+    static readonly MethodBase StructMismatched = AccessTools.Method(typeof(UmmStructTarget), nameof(UmmStructTarget.Mismatched));
+    static readonly MethodBase[] Targets = { A, B, Throws, Dynamic, Void, Instance, BadSlot, AfterBad, NoType, GrowEarly, GrowLate, Struct, StructMismatched };
 
     static Exception? _finalized;
 
@@ -43,6 +48,11 @@ public class JALibBodyTests
 
     static string Ja() => "ja";
     static string Ja2() => "ja2";
+    static string Ja3() => "ja3";
+    static int StructR(ref UmmStructTarget self, int a) { self.X++; return self.X * 100 + a; }
+    static int StructByValue(UmmStructTarget self, int a) => 0;
+    static int StructNoArg(ref UmmStructTarget self) => 0;
+    static string WrongReturn(ref UmmStructTarget self, int a) => "";
     static int InstanceR(UmmInstanceTarget self, int a, ref int b) { b = a * 2; return self.Bias + 100; }
     static void VoidR(List<string> log) => log.Add("ja");
     static string ThrowR() => throw new InvalidOperationException("x");
@@ -116,6 +126,68 @@ public class JALibBodyTests
         Assert.That(UmmTargets.HandoffDynamic(), Is.EqualTo("dyn"));
     }
 
+    /// <summary>
+    /// The slot takes JALib's replacement as 0Harmony_UMM builds it (static, <c>this</c> by reference for a struct, the
+    /// original's parameters and return): any other shape would build a body that breaks at call time, so SetSlot refuses it.
+    /// </summary>
+    [Test]
+    public void SetSlot_MismatchedShape_Refused()
+    {
+        foreach (var name in new[] { nameof(StructByValue), nameof(StructNoArg), nameof(WrongReturn) })
+            Assert.Catch<ArgumentException>(() => JALibBody.SetSlot(StructMismatched, M(name)), name);
+        Assert.That(JALibBody.ReplacementOf(StructMismatched), Is.Null);
+    }
+
+    [Test]
+    public void Slot_ValueTypeThis_ByRef()
+    {
+        JALibBody.SetSlot(Struct, M(nameof(StructR)));
+        JALibBody.Apply(Struct);
+        var s = new UmmStructTarget { X = 1 };
+        Assert.That(s.Get(3), Is.EqualTo(203));
+        Assert.That(s.X, Is.EqualTo(2), "the replacement got the caller's struct, not a copy");
+    }
+
+    /// <summary>The slot array starts at 16 and doubles: a slot allocated before the growth and one after both work.</summary>
+    [Test]
+    public void Slot_ArrayGrows_OldAndNewSlotsWork()
+    {
+        JALibBody.SetSlot(GrowEarly, M(nameof(Ja)));
+        JALibBody.Apply(GrowEarly);
+        var length = JALibBody.Slots.Length;
+        // Stand-in originals (any static string() method keys a slot) until the array has grown.
+        for (var n = 0; JALibBody.Slots.Length == length; n++)
+            JALibBody.SetSlot(new DynamicMethod("SlotFiller" + n, typeof(string), Type.EmptyTypes, typeof(JALibBodyTests).Module, true), M(nameof(Ja2)));
+        JALibBody.SetSlot(GrowLate, M(nameof(Ja2)));
+        JALibBody.Apply(GrowLate);
+        Assert.That(JALibBody.Slots.Length, Is.EqualTo(length * 2));
+        Assert.That(UmmTargets.HandoffGrowEarly(), Is.EqualTo("ja"));
+        Assert.That(UmmTargets.HandoffGrowLate(), Is.EqualTo("ja2"));
+    }
+
+    /// <summary>The first call for a method builds its delegate type; when that throws, no slot is allocated.</summary>
+    [Test]
+    public void SetSlot_DelegateTypeThrows_LeavesNoSlot()
+    {
+        // HarmonyX caches delegate types per method: a null cache entry makes CreateDelegateType throw for this replacement.
+        var cache = (System.Collections.IDictionary)typeof(DelegateTypeFactory).GetField("TypeCache", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var r = M(nameof(Ja3));
+        lock (cache) cache[r] = null;
+        try
+        {
+            Assert.Catch(() => JALibBody.SetSlot(NoType, r));
+            Assert.That(JALibBody.ReplacementOf(NoType), Is.Null);
+            Assert.Catch(() => JALibBody.Apply(NoType), "no slot, so the body transpiler must refuse");
+        }
+        finally
+        {
+            lock (cache) cache.Remove(r);
+        }
+        JALibBody.SetSlot(NoType, r);
+        JALibBody.Apply(NoType);
+        Assert.That(UmmTargets.HandoffNoType(), Is.EqualTo("ja3"));
+    }
+
     /// <summary>An instance method can't bind to the slot's static delegate: SetSlot throws and allocates nothing.</summary>
     [Test]
     public void SetSlot_DelegateCreationThrows_LeavesNoSlot()
@@ -130,10 +202,11 @@ public class JALibBodyTests
     }
 
     [Test]
-    public void Apply_GenericMethod_Refused()
+    public void GenericAndByRefReturn_Refused()
     {
-        Assert.That(JALibBody.CanHandOff(AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffGeneric)).MakeGenericMethod(typeof(int))), Is.False);
-        Assert.That(JALibBody.CanHandOff(AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffGeneric))), Is.False);
-        Assert.That(JALibBody.CanHandOff(A), Is.True);
+        Assert.That(JALibBody.RefusalOf(AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffGeneric)).MakeGenericMethod(typeof(int))), Is.EqualTo("generic"));
+        Assert.That(JALibBody.RefusalOf(AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffGeneric))), Is.EqualTo("generic"));
+        Assert.That(JALibBody.RefusalOf(AccessTools.Method(typeof(UmmTargets), nameof(UmmTargets.HandoffByRef))), Is.EqualTo("by-ref return"));
+        Assert.That(JALibBody.RefusalOf(A), Is.Null);
     }
 }
