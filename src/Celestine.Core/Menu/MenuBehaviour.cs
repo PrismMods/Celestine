@@ -1387,7 +1387,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         var deep = crumbs is { Count: > 1 };
         var noExpand = GUILayout.ExpandWidth(false);
         // A sub-page's back button. On the root a zero-width button instead, so every pass has the same controls.
-        var back = deep ? GUILayout.Button("‹", s.PathBack, noExpand, h) : GUILayout.Button(GUIContent.none, GUIStyle.none, GUILayout.Width(0), h);
+        var back = deep ? GUILayout.Button(GUIContent.none, s.PathBack) : GUILayout.Button(GUIContent.none, GUIStyle.none, GUILayout.Width(0), h);
         // ‹ goes up one level, the mod's name to the root.
         if (deep && back) { page!.Open(page.Path?.Parent); _paneScroll.Reset(); }
         if (GUILayout.Button(row.Name, deep ? s.PathDim : s.PathLast, noExpand, h) && deep) { page!.Open(null); _paneScroll.Reset(); }

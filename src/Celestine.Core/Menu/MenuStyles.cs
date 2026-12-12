@@ -149,10 +149,14 @@ internal sealed class MenuStyles
         SetText(ListButton, Text);
         PathLast = new GUIStyle(PaneTitle);
         PathDim = new GUIStyle(PaneTitle); SetText(PathDim, Dim); PathDim.hover.textColor = Text;
-        // The path bar's back button: the glyph alone, at its own width from the pane's left edge (as the text below it),
-        // dim until hovered as the crumbs are.
-        PathBack = new GUIStyle(PathDim) { fontSize = (int)Px(18), fontStyle = FontStyle.Normal, padding = new RectOffset(), margin = Offsets(0, Px(12), 0, 0) };
-        PathBack.active.textColor = Text;
+        // IMGUI uses a state's text colour only when the state has a background: a clear one, so the crumbs brighten.
+        var clear = Paint(1, 1, (_, _) => Clear);
+        PathDim.hover.background = PathDim.active.background = clear;
+        // The path bar's back button: an arrow (not the crumbs' ›), dim until hovered, from the pane's left edge.
+        float arrow = Px(20);
+        PathBack = new GUIStyle { fixedWidth = arrow, fixedHeight = arrow, margin = Offsets(0, Px(14), (ControlH - arrow) / 2, 0) };
+        PathBack.normal.background = Arrow((int)arrow, Dim);
+        PathBack.hover.background = PathBack.active.background = Arrow((int)arrow, Text);
 
         Field = Soft(Inset, Inset, _rs); Field.fontSize = (int)Px(13); Field.wordWrap = false; Field.clipping = TextClipping.Clip;
         Field.padding = Offsets(Px(8), Px(8), 0, 0); Field.margin = Offsets(0, Px(6), 0, 0); Field.fixedHeight = ControlH;
@@ -699,6 +703,23 @@ internal sealed class MenuStyles
     {
         int lo = (h - bar) / 2;
         return Paint(1, h, (_, y) => y >= lo && y < lo + bar ? Line : Clear);
+    }
+
+    // A left arrow (←) of round-capped strokes, anti-aliased, in a square of side n.
+    Texture2D Arrow(int n, Color c)
+    {
+        float k = n / 20f, half = 0.9f * k, y0 = n / 2f;
+        var segs = new[] { (3f * k, y0, 17f * k, y0), (3f * k, y0, 9f * k, y0 + 6f * k), (3f * k, y0, 9f * k, y0 - 6f * k) };
+        return Paint(n, n, (x, y) =>
+        {
+            float px = x + 0.5f, py = y + 0.5f, d = float.MaxValue;
+            foreach (var (ax, ay, bx, by) in segs)
+            {
+                float dx = bx - ax, dy = by - ay, t = Mathf.Clamp01(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy));
+                d = Mathf.Min(d, Mathf.Sqrt((px - ax - t * dx) * (px - ax - t * dx) + (py - ay - t * dy) * (py - ay - t * dy)));
+            }
+            return new Color(c.r, c.g, c.b, c.a * Mathf.Clamp01(half + 0.5f - d));
+        });
     }
 
     Texture2D Paint(int w, int h, System.Func<int, int, Color> color)
