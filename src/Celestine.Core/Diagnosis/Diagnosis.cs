@@ -26,6 +26,7 @@ sealed class Diagnosis
         public Exception? Error;
         public Problem? Fixed; // set: skip triage; Culprits are then the mods to blame
         public string[]? Culprits;
+        public (string? Type, string Fallback)[]? Sides; // a conflict's two sides, named after their mods in Pump
         public int Count;
         public readonly List<DateTime> Times = new(); // the last Burst occurrences: all a window needs
     }
@@ -71,14 +72,17 @@ sealed class Diagnosis
     public void ModError(string modId, string text, Exception? e) => Enqueue(modId, text, e?.StackTrace ?? "", e);
 
     /// <summary>Two mods whose changes to one game method can't both work: both are culprits of one problem, never a notice.</summary>
-    public void Conflict(string modA, string modB, string method) =>
-        Enqueue("conflict\0" + modA + "\0" + modB, $"{modA} and {modB} change {method}", "", null, // Mod only keys the dedupe; Text is what the player reads
-             new Problem(ProblemKind.Conflict, method), new[] { modA, modB });
+    public void Conflict(string modA, string modB, string method) => Conflict((null, modA), (null, modB), method);
 
-    /// <summary>The mod owning a type, by the same lookup the stack triage uses.</summary>
-    public string? ModOf(Type t) => t.FullName is { } n ? _modOfType(n) : null;
+    /// <summary>
+    /// <see cref="Conflict(string, string, string)"/> with each side a type's full name, named after its mod in
+    /// <see cref="Pump"/> (the lookup walks every mod assembly and isn't thread-safe), else after its fallback.
+    /// </summary>
+    public void Conflict((string? Type, string Fallback) a, (string? Type, string Fallback) b, string method) =>
+        Enqueue($"conflict\0{a.Type}\0{a.Fallback}\0{b.Type}\0{b.Fallback}", method, "", null, // Mod only keys the dedupe; Handle writes the player's Text
+            new Problem(ProblemKind.Conflict, method), sides: new[] { a, b });
 
-    void Enqueue(string? mod, string text, string? stack, Exception? e, Problem? fix = null, string[]? culprits = null)
+    void Enqueue(string? mod, string text, string? stack, Exception? e, Problem? fix = null, (string?, string)[]? sides = null)
     {
         try
         {
@@ -93,7 +97,7 @@ sealed class Diagnosis
                 if (!_queue.TryGetValue(key, out var en))
                 {
                     if (_queue.Count >= MaxPendingKeys) return; // a flood of distinct messages: the first ones say enough
-                    _queue[key] = en = new Entry { Text = text, Stack = stack, Mod = mod, Error = e, Fixed = fix, Culprits = culprits };
+                    _queue[key] = en = new Entry { Text = text, Stack = stack, Mod = mod, Error = e, Fixed = fix, Sides = sides };
                 }
                 en.Starting ??= starting;
                 en.Count++;
@@ -126,6 +130,12 @@ sealed class Diagnosis
 
     void Handle((string, string) key, Entry en)
     {
+        if (en.Sides is { } sides)
+        {
+            var mods = sides.Select(s => (s.Type is { } t ? _modOfType(t) : null) ?? s.Fallback).ToArray();
+            en.Culprits = mods.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            en.Text = $"{mods[0]} and {mods[1]} change {en.Fixed!.Detail}";
+        }
         if (!_parsed.TryGetValue(key, out var p))
         {
             var problem = en.Fixed ?? (en.Error != null ? Triage.Classify(en.Error) : Triage.Classify(en.Text));

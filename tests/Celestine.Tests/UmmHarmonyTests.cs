@@ -172,9 +172,9 @@ public class UmmHarmonyTests
     [Test]
     public void HxFirst_ThenNativeDetour_BothRun()
     {
-        PatchHx("HandoffA");
-        UmmBridge.DetourNative(M("HandoffA"), Ja("JaA"));
-        Assert.That(UmmTargets.HandoffA(), Is.EqualTo("ja+hx"));
+        PatchHx("HandoffHxFirst");
+        UmmBridge.DetourNative(M("HandoffHxFirst"), Ja("JaA"));
+        Assert.That(UmmTargets.HandoffHxFirst(), Is.EqualTo("ja+hx"));
     }
 
     [Test]
@@ -190,14 +190,14 @@ public class UmmHarmonyTests
     [Test]
     public void HandedOff_RoutedUmmPrefix_NotMirrored()
     {
-        Call("Prefix", Umm, M("HandoffB"));
-        PatchHx("HandoffB");
-        UmmBridge.DetourNative(M("HandoffB"), Ja("JaA"));
-        Assert.That(Harmony.GetPatchInfo(M("HandoffB"))!.Prefixes.Where(p => p.owner == Umm), Is.Empty);
+        Call("Prefix", Umm, M("HandoffRoutedPrefix"));
+        PatchHx("HandoffRoutedPrefix");
+        UmmBridge.DetourNative(M("HandoffRoutedPrefix"), Ja("JaA"));
+        Assert.That(Harmony.GetPatchInfo(M("HandoffRoutedPrefix"))!.Prefixes.Where(p => p.owner == Umm), Is.Empty);
         Call("Remove", Umm);
-        Call("Prefix", Umm, M("HandoffB")); // 0Harmony_UMM rebuilds into the slot
-        Assert.That(UmmTargets.HandoffB(), Is.EqualTo("umm+hx"));
-        Assert.That(Harmony.GetPatchInfo(M("HandoffB"))!.Prefixes.Where(p => p.owner == Umm), Is.Empty, "still not mirrored");
+        Call("Prefix", Umm, M("HandoffRoutedPrefix")); // 0Harmony_UMM rebuilds into the slot
+        Assert.That(UmmTargets.HandoffRoutedPrefix(), Is.EqualTo("umm+hx"));
+        Assert.That(Harmony.GetPatchInfo(M("HandoffRoutedPrefix"))!.Prefixes.Where(p => p.owner == Umm), Is.Empty, "still not mirrored");
     }
 
     [Test]
@@ -206,6 +206,8 @@ public class UmmHarmonyTests
         Call("Prefix", Umm, M("HandoffUmmGone"));
         PatchHx("HandoffUmmGone");
         UmmBridge.DetourNative(M("HandoffUmmGone"), Ja("JaA"));
+        Assert.That(UmmBridge.IsHandedOff(M("HandoffUmmGone")), Is.True, "a refused handoff would also give base+hx");
+        Assert.That(UmmTargets.HandoffUmmGone(), Is.EqualTo("ja+hx"));
         Call("Remove", Umm);
         Assert.That(UmmTargets.HandoffUmmGone(), Is.EqualTo("base+hx"));
     }
@@ -243,14 +245,14 @@ public class UmmHarmonyTests
 
     static HarmonyMethod HxModPatch(string name) => new(typeof(HxMod), name);
 
+    static string? ModOfType(string n) => n == typeof(HxMod).FullName ? "hx" : n == typeof(UmmHarmonyTests).FullName ? "ja" : null;
+
     /// <summary>A Diagnosis that names HxMod's patches "hx" and this class's (JaA, the JALib side) "ja".</summary>
-    static Diagnosis ConflictTarget()
+    static Diagnosis ConflictTarget(Func<string, string?>? modOfType = null)
     {
         var dir = Path.Combine(Path.GetTempPath(), "umm-diag " + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
-        return new Diagnosis(new GamePaths(dir), new ListLog(),
-            n => n == typeof(HxMod).FullName ? "hx" : n == typeof(UmmHarmonyTests).FullName ? "ja" : null,
-            (_, _) => Array.Empty<string>(), () => null);
+        return new Diagnosis(new GamePaths(dir), new ListLog(), modOfType ?? ModOfType, (_, _) => Array.Empty<string>(), () => null);
     }
 
     static ModProblem[] Conflicts(Diagnosis d, string mod) => d.ProblemsOf(mod).Where(p => p.Kind == ProblemKind.Conflict).ToArray();
@@ -351,6 +353,88 @@ public class UmmHarmonyTests
             Assert.That(Log.Lines.Count(l => l.Contains("is not active") && l.Contains("HandoffMixed")), Is.EqualTo(1));
         }
         finally { ModErrors.Target = before; }
+    }
+
+    // Methods only one side touches behave as today: a HarmonyX patch elsewhere hands nothing off.
+    [Test]
+    public void Claimed_Detoured_HxPatchesOtherMethod_NoHandoff()
+    {
+        UmmBridge.ClaimNative(M("HandoffOnlyJa"));
+        UmmBridge.DetourNative(M("HandoffOnlyJa"), Ja("JaA"));
+        PatchHx("HandoffOnlyHx");
+        Assert.That(UmmBridge.IsHandedOff(M("HandoffOnlyJa")), Is.False);
+        Assert.That(UmmTargets.HandoffOnlyJa(), Is.EqualTo("ja"));
+        Assert.That(UmmTargets.HandoffOnlyHx(), Is.EqualTo("base+hx"));
+        Assert.That(Log.Lines.Any(l => l.Contains("handed") && l.Contains("HandoffOnly")), Is.False);
+    }
+
+    // 0Harmony_UMM's replacements are DynamicMethods (no declaring type) and this one has no [JAPatch] claim: the
+    // clash still names a mod on both sides.
+    [Test]
+    public void Clash_JALibSideUnresolved_ConflictNamesJALib()
+    {
+        var d = ConflictTarget();
+        var before = ModErrors.Target;
+        ModErrors.Target = d;
+        try
+        {
+            var dm = new System.Reflection.Emit.DynamicMethod("JaDyn", typeof(string), Type.EmptyTypes, typeof(UmmHarmonyTests).Module, true);
+            var il = dm.GetILGenerator();
+            il.Emit(System.Reflection.Emit.OpCodes.Ldstr, "dyn");
+            il.Emit(System.Reflection.Emit.OpCodes.Ret);
+            new Harmony(Hx).Patch(M("HandoffUnresolved"), transpiler: HxModPatch(nameof(HxMod.Noop)));
+            UmmBridge.DetourNative(M("HandoffUnresolved"), dm);
+            Assert.That(UmmBridge.IsHandedOff(M("HandoffUnresolved")), Is.True);
+            Assert.That(UmmTargets.HandoffUnresolved(), Is.EqualTo("dyn"));
+            d.Pump();
+            Assert.That(Conflicts(d, "JALib").Select(p => p.Count), Is.EqualTo(new[] { 1 }));
+            Assert.That(Conflicts(d, "hx").Select(p => p.Count), Is.EqualTo(new[] { 1 }));
+        }
+        finally { ModErrors.Target = before; }
+    }
+
+    // The clash is reported inside HarmonyX's lock; naming the mods walks every mod assembly and fills an unlocked
+    // cache, so that waits for Pump on the main thread.
+    [Test]
+    public void Clash_ModIdsResolvedOnlyInPump()
+    {
+        var pumping = false;
+        int outside = 0, inside = 0;
+        var d = ConflictTarget(n => { if (pumping) inside++; else outside++; return ModOfType(n); });
+        var before = ModErrors.Target;
+        ModErrors.Target = d;
+        try
+        {
+            new Harmony(Hx).Patch(M("HandoffResolvedInPump"), transpiler: HxModPatch(nameof(HxMod.Noop)));
+            UmmBridge.DetourNative(M("HandoffResolvedInPump"), Ja("JaA"));
+            Assert.That(outside, Is.Zero, "mod lookup ran on the patching thread");
+            pumping = true;
+            d.Pump();
+            pumping = false;
+            Assert.That(inside, Is.GreaterThan(0));
+            Assert.That(Conflicts(d, "ja"), Has.Length.EqualTo(1));
+            Assert.That(Conflicts(d, "hx"), Has.Length.EqualTo(1));
+        }
+        finally { ModErrors.Target = before; }
+    }
+
+    // Without HarmonyX's internal PatchInfo.AddTranspilers (a HarmonyX update), only the handoff is lost: an unpatch
+    // of a handed-off method still goes through.
+    [Test]
+    public void AddTranspilersMissing_UnpatchOnHandedOff_StillUnpatches()
+    {
+        PatchHx("HandoffNoAddTranspilers");
+        UmmBridge.DetourNative(M("HandoffNoAddTranspilers"), Ja("JaA"));
+        Assert.That(UmmBridge.IsHandedOff(M("HandoffNoAddTranspilers")), Is.True);
+        var field = typeof(JALibBody).GetField("AddTranspilers", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var saved = field.GetValue(null);
+        field.SetValue(null, null);
+        try
+        {
+            Assert.That(() => new Harmony("x").Unpatch(M("HandoffNoAddTranspilers"), HarmonyPatchType.All, "*"), Throws.Nothing);
+            Assert.That(Log.Lines.Any(l => l.Contains("could not put JALib's body back") && l.Contains("HandoffNoAddTranspilers")), Is.True);
+        }
+        finally { field.SetValue(null, saved); }
     }
 
     // The hook releases a claim under the NativeDetours lock: a DetourNative already past AllowNativeDetour must see

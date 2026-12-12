@@ -14,15 +14,15 @@ public static class ModErrors
         try { Target?.ModError(modId, text, e); } catch { }
     }
 
-    /// <summary>Two mods patch one game method in ways that can't both work. No-op until diagnosis is running; never throws.</summary>
-    public static void Conflict(Type jalibSide, Type otherSide, MethodBase method)
+    /// <summary>
+    /// Two mods patch one game method in ways that can't both work. Each side is a type's full name (null: unknown),
+    /// named after its mod later, in Diagnosis.Pump on the main thread, or after <paramref name="jalibFallback"/> /
+    /// <paramref name="otherFallback"/> when no mod declares it: cheap, so it can run inside HarmonyX's lock.
+    /// No-op until diagnosis is running; never throws.
+    /// </summary>
+    public static void Conflict(string? jalibType, string jalibFallback, string? otherType, string otherFallback, MethodBase method)
     {
-        try
-        {
-            if (Target is not { } d) return;
-            string Id(Type t) => d.ModOf(t) ?? t.Assembly.GetName().Name ?? t.Name;
-            d.Conflict(Id(jalibSide), Id(otherSide), $"{method.DeclaringType?.Name}.{method.Name}");
-        }
+        try { Target?.Conflict((jalibType, jalibFallback), (otherType, otherFallback), $"{method.DeclaringType?.Name}.{method.Name}"); }
         catch { }
     }
 }

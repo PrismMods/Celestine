@@ -28,9 +28,17 @@ public static class UmmTargets
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HostClaimed() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string Shared() => "base";
 
-    // JALibBody / handoff cases.
+    // JALibBody / handoff cases: no target is shared between test classes
+    // (handed-off state lives for the test process, and the hook puts a removed body back).
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffA() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffB() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffHxFirst() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffRoutedPrefix() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffOnlyJa() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffOnlyHx() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffUnresolved() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffResolvedInPump() => "base";
+    [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffNoAddTranspilers() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffSwapped() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffUmmGone() => "base";
     [MethodImpl(MethodImplOptions.NoInlining)] public static string HandoffApplyFails() => "base";

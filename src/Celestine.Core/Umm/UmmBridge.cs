@@ -261,8 +261,15 @@ public static class UmmBridge
             {
                 if (!JALibBody.IsIn(patchInfo))
                 {
-                    JALibBody.AddTo(patchInfo);
-                    ModAssemblies.Log.Info($"[umm-bridge] put JALib's body back on \"{Describe(original)}\" (another patcher removed it)");
+                    try
+                    {
+                        JALibBody.AddTo(patchInfo);
+                        ModAssemblies.Log.Info($"[umm-bridge] put JALib's body back on \"{Describe(original)}\" (another patcher removed it)");
+                    }
+                    catch (Exception ex)
+                    {
+                        Warn($"could not put JALib's body back on \"{Describe(original)}\" ({ex.GetType().Name}: {ex.Message}): JALib's patch there is not active");
+                    }
                 }
             }
             else if (NativeDetours.TryGetValue(original, out native)) handing = HandOffNative(original, patchInfo, native);
@@ -279,13 +286,13 @@ public static class UmmBridge
             catch (Exception ex) when (handing)
             {
                 var other = patchInfo.prefixes.Concat(patchInfo.postfixes).Concat(patchInfo.transpilers).Concat(patchInfo.finalizers)
-                    .Concat(patchInfo.ilmanipulators).FirstOrDefault(p => p.owner != JALibBody.Owner)?.PatchMethod.DeclaringType;
+                    .Concat(patchInfo.ilmanipulators).FirstOrDefault(p => p.owner != JALibBody.Owner);
                 patchInfo.RemoveTranspiler(JALibBody.Owner);
                 var replacement = native.Replacement!; // set: handing
                 NativeDetours[original] = (new NativeDetour(original, replacement), replacement);
                 HandedOff.Remove(original);
                 Warn($"handoff of \"{Describe(original)}\" to HarmonyX failed ({ex.GetType().Name}: {ex.Message}); JALib's native detour is back, that HarmonyX patch is NOT applied");
-                if (JALibSide(original, replacement) is { } ja && other != null) ModErrors.Conflict(ja, other, original);
+                if (other != null) ReportConflict(original, JALibSide(original, replacement), other);
                 throw;
             }
             if (handing) ModAssemblies.Log.Info($"[umm-bridge] handed \"{Describe(original)}\" to HarmonyX: JALib's replacement runs as its body");
@@ -331,18 +338,28 @@ public static class UmmBridge
         {
             if (p.owner == JALibBody.Owner || !ReportedClashes.Add((original, p.PatchMethod))) continue;
             var ja = JALibSide(original, JALibBody.ReplacementOf(original));
-            var other = p.PatchMethod.DeclaringType;
-            Warn($"{other?.FullName ?? p.owner} rewrites \"{Describe(original)}\", which {ja?.FullName ?? "JALib"} also replaces; its rewrite is not active");
-            if (ja != null && other != null) ModErrors.Conflict(ja, other, original);
+            Warn($"{p.PatchMethod.DeclaringType?.FullName ?? p.owner} rewrites \"{Describe(original)}\", which {ja ?? "JALib"} also replaces; its rewrite is not active");
+            ReportConflict(original, ja, p);
         }
+    }
+
+    /// <summary>
+    /// Every clash becomes a conflict. Only names cross here: this runs inside HarmonyX's lock, and the mod lookup
+    /// (every mod assembly, an unlocked cache) waits for Diagnosis.Pump. A JALib side no mod declares is "JALib";
+    /// the other side falls back to its assembly, else its Harmony id.
+    /// </summary>
+    static void ReportConflict(MethodBase original, string? ja, Patch other)
+    {
+        var type = other.PatchMethod.DeclaringType;
+        ModErrors.Conflict(ja, "JALib", type?.FullName, type?.Assembly.GetName().Name ?? other.owner, original);
     }
 
     /// <summary>[JAPatch] declaring type name per claimed method (<see cref="ClaimJALibPatchTargets"/>): the mod's assembly isn't loaded at claim time.</summary>
     static readonly ConcurrentDictionary<MethodBase, string> ClaimedBy = new();
 
-    /// <summary>The JALib mod's type that patches <paramref name="original"/>: its [JAPatch] class, else the replacement's (a DynamicMethod has none).</summary>
-    static Type? JALibSide(MethodBase original, MethodBase? replacement)
-        => (ClaimedBy.TryGetValue(original, out var name) ? AccessTools.TypeByName(name) : null) ?? replacement?.DeclaringType;
+    /// <summary>Full name of the JALib mod's type that patches <paramref name="original"/>: its [JAPatch] class, else the replacement's (a DynamicMethod has none).</summary>
+    static string? JALibSide(MethodBase original, MethodBase? replacement)
+        => ClaimedBy.TryGetValue(original, out var name) ? name : replacement?.DeclaringType?.FullName;
 
     // ── Routing (0Harmony_UMM's PatchFunctions.UpdateWrapper / HarmonySharedState.UpdatePatchInfo) ──
 

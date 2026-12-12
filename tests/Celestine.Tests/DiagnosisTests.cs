@@ -58,6 +58,17 @@ public class DiagnosisTests
         Assert.That((p.Count, p.Detail), Is.EqualTo((2, "X.Y")));
     }
 
+    [Test]
+    public void Conflict_ByType_ResolvedInPump_FallbackWhenUnknown()
+    {
+        _d.Conflict(("Unknown.Type", "JALib"), ("ModB.Thing", "ModB"), "X.Y");
+        Assert.That(_typeCalls, Is.Zero, "the caller may hold HarmonyX's lock: no lookup until Pump");
+        _d.Pump();
+        Assert.That(_typeCalls, Is.EqualTo(2));
+        Assert.That(_d.ProblemsOf("JALib").Single().Candidates, Is.EqualTo(new[] { "JALib", "B" }));
+        Assert.That(_d.ProblemsOf("B").Single().Text, Is.EqualTo("JALib and B change X.Y"));
+    }
+
     Diagnosis Make(Func<string, string?>? typeLookup = null) => new(_paths, _log,
         typeLookup ?? (t => { _typeCalls++; return _types.TryGetValue(t, out var m) ? m : null; }),
         (t, m) => _owners.TryGetValue(t + "." + m, out var o) ? o : Array.Empty<string>(),
