@@ -25,18 +25,18 @@ for p in Celestine.Core UnityModManager MelonLoader; do
     [ -z "$stale" ] || { echo "$stale is newer than $p.dll; run ./build.sh first" >&2; exit 1; }
 done
 # Not older, rather than newer: bash 3.2 (macOS) compares whole seconds, and the build writes both in the same one.
-[ -f dist/0Harmony_UMM.dll ] && ! [ dist/0Harmony_UMM.dll -ot src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll ] || { echo "dist/0Harmony_UMM.dll is missing or older than Celestine.Core.dll; run ./build.sh first" >&2; exit 1; }
+[ -f dist/0Harmony.dll ] && ! [ dist/0Harmony.dll -ot src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll ] || { echo "dist/0Harmony.dll is missing or older than Celestine.Core.dll; run ./build.sh first" >&2; exit 1; }
 
 # The net45/net452/net40 builds the spike proved in game. Never Newtonsoft.Json: the game ships its own.
 cp src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll \
     src/UnityModManager/bin/Debug/netstandard2.1/UnityModManager.dll \
     src/MelonLoader/bin/Debug/netstandard2.1/MelonLoader.dll \
     "$nuget/samboy063.tomlet/6.2.0/lib/netstandard2.0/Tomlet.dll" \
-    "$nuget/harmonyx/2.10.2/lib/net45/0Harmony.dll" \
+    dist/harmonyx/net45/0HarmonyX.dll \
     "$nuget/monomod.runtimedetour/22.7.31.1/lib/net452/MonoMod.RuntimeDetour.dll" \
     "$nuget/monomod.utils/22.7.31.1/lib/net452/MonoMod.Utils.dll" \
     "$nuget/mono.cecil/0.11.4/lib/net40/"Mono.Cecil{,.Mdb,.Pdb,.Rocks}.dll \
-    dist/0Harmony_UMM.dll THIRD_PARTY_NOTICES.md "$vendor/DOORSTOP-LICENSE" \
+    dist/0Harmony.dll THIRD_PARTY_NOTICES.md "$vendor/DOORSTOP-LICENSE" \
     "$stage/celestine/"
 if [ "$os" = macos ]; then cp native/bin/libcelestine_jit.dylib "$stage/celestine/"; fi
 # The menu font: SUIT (OFL-1.1), Regular and Bold, with its licence.

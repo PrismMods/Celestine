@@ -9,7 +9,8 @@
     <InternalsVisibleTo Include="Celestine.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Core brings HarmonyX's 0Harmony, which ML mods are built against. -->
+    <!-- HarmonyX, which ML mods are built against (as 0Harmony: ModAssemblies points them here). -->
+    <Reference Include="0HarmonyX" HintPath="$(HarmonyXDir)netstandard2.0/0HarmonyX.dll" Private="false" />
     <PackageReference Include="Samboy063.Tomlet" Version="6.2.0" />
     <ProjectReference Include="../Celestine.Core/Celestine.Core.csproj" Private="false" />
     <!-- The game supplies it at runtime. -->

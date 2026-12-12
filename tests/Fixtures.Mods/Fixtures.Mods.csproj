@@ -3,6 +3,7 @@
     <TargetFramework>netstandard2.1</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="0HarmonyX" HintPath="$(HarmonyXDir)netstandard2.0/0HarmonyX.dll" Private="false" />
     <ProjectReference Include="../../src/Celestine.Core/Celestine.Core.csproj" />
     <ProjectReference Include="../Fixtures.Target/Fixtures.Target.csproj" />
   </ItemGroup>

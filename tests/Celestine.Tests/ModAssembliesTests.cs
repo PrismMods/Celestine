@@ -59,45 +59,75 @@ public class ModAssembliesTests
         Assert.That(RewriteCache.Key(new byte[] { 1, 2 }, new Version(1, 0, 1, 0)), Is.Not.EqualTo(a));
     }
 
+    // A mod that compares its loaded code with its file (AWC Submission Helper) must find them equal, and Cecil
+    // renumbers tokens in every method it writes back, so a first load never goes through it.
     [Test]
-    public void Rewrite_RenamesHarmonyReference()
+    public void Umm_LoadsItsFileUnmodified()
     {
-        using var a = Read(ModAssemblies.Rewrite(CopyFixture())!);
-        var names = a.MainModule.AssemblyReferences.Select(r => r.Name).ToList();
-        Assert.That(names, Does.Contain("0Harmony_UMM"));
-        Assert.That(names, Does.Not.Contain("0Harmony"));
+        var p = CopyFixture();
+        var runs = ModAssemblies.PatchRuns;
+        var asm = ModAssemblies.Load(p);
+        Assert.That(ModAssemblies.Rewrite(p), Is.Null);
+        Assert.That(ModAssemblies.PatchRuns, Is.EqualTo(runs), "not even read with Cecil");
+        Assert.That(asm.GetReferencedAssemblies().Select(r => r.Name), Does.Contain("0Harmony").And.Not.Contain("0HarmonyX").And.Not.Contain("Celestine.Core"));
+
+        using var file = AssemblyDefinition.ReadAssembly(p);
+        Assert.That(asm.ManifestModule.ModuleVersionId, Is.EqualTo(file.MainModule.Mvid));
+        var raw = File.ReadAllBytes(p);
+        var compared = 0;
+        foreach (var m in file.MainModule.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody))
+        {
+            var il = asm.ManifestModule.ResolveMethod(m.MetadataToken.ToInt32())!.GetMethodBody()!.GetILAsByteArray()!;
+            Assert.That(il, Is.EqualTo(RawIl(raw, m.RVA)), m.FullName);
+            compared++;
+        }
+        Assert.That(compared, Is.GreaterThan(20));
+    }
+
+    // The IL bytes at an RVA, straight from the file (ECMA-335 II.25.4: tiny or fat method header).
+    static byte[] RawIl(byte[] pe, int rva)
+    {
+        int nt = BitConverter.ToInt32(pe, 0x3c), sections = nt + 24 + BitConverter.ToUInt16(pe, nt + 20);
+        for (int i = 0; i < BitConverter.ToUInt16(pe, nt + 6); i++)
+        {
+            int s = sections + i * 40, va = BitConverter.ToInt32(pe, s + 12);
+            if (rva < va || rva >= va + BitConverter.ToInt32(pe, s + 16)) continue;
+            int at = rva - va + BitConverter.ToInt32(pe, s + 20);
+            bool tiny = (pe[at] & 3) == 2;
+            return pe.Skip(tiny ? at + 1 : at + 12).Take(tiny ? pe[at] >> 2 : BitConverter.ToInt32(pe, at + 4)).ToArray();
+        }
+        throw new ArgumentException("no section holds RVA " + rva);
     }
 
     [Test]
-    public void Rewrite_RedirectsPatchCalls()
+    public void Umm_BindsToCelestinesUmmHarmony()
     {
-        using var a = Read(ModAssemblies.Rewrite(CopyFixture())!);
-        var calls = a.MainModule.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody)
-            .SelectMany(m => m.Body.Instructions).Select(i => i.Operand).OfType<MethodReference>().ToList();
-        Assert.That(calls.Any(c => c.DeclaringType.FullName == "HarmonyLib.Harmony" && c.Name == "Patch"), Is.False);
-        Assert.That(calls.Any(c => c.DeclaringType.FullName == "Celestine.UmmBridge" && c.Name == "ProxyPatch"), Is.True);
-        Assert.That(calls.Any(c => c.DeclaringType.FullName == "System.Reflection.Assembly" && c.Name == "get_Location"), Is.False);
+        var asm = ModAssemblies.Load(CopyFixture());
+        var field = asm.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance))
+            .SelectMany(m => m.GetMethodBody()?.LocalVariables.Select(v => v.LocalType) ?? Type.EmptyTypes).First(t => t.Namespace == "HarmonyLib");
+        Assert.That(field.Assembly.GetReferencedAssemblies().Select(r => r.Name), Does.Contain("Celestine.Core"), "the build tools/HarmonyUmm makes, not HarmonyX");
     }
 
     [Test]
     public void Rewrite_UntouchedAssemblyKeepsOriginalLocationAndIsNotCached()
     {
         var p = Plain("Untouched");
-        Assert.That(ModAssemblies.Rewrite(p), Is.Null);
+        ModAssemblies.Register(_mod, ModKind.Native);
+        Assert.That(ModAssemblies.Rewrite(p, ModKind.Native), Is.Null);
         var asm = ModAssemblies.Load(p);
-        Assert.That(ModAssemblies.Location(asm), Is.EqualTo(Path.GetFullPath(p)));
+        Assert.That(asm.Location, Is.EqualTo(Path.GetFullPath(p)));
         Assert.That(Directory.GetFiles(_cache).Select(Path.GetFileName), Has.All.EndsWith(".none"), "only the marker, never the assembly");
     }
 
     [Test]
-    public void Location_ReturnsModFolderForCachedAssembly()
+    public void Location_IsTheModFile()
     {
         var p = CopyFixture();
         var asm = ModAssemblies.Load(p);
-        Assert.That(asm.Location, Is.Empty, "loaded from bytes");
+        Assert.That(asm.Location, Is.EqualTo(p), "loaded from bytes, but not seen as such");
         var where = (string)asm.GetType("Fixtures.UmmMod.Entry")!.GetMethod("WhereAmI")!.Invoke(null, null)!;
         Assert.That(Path.GetDirectoryName(where), Is.EqualTo(_mod));
-        Assert.That(ModAssemblies.Location(asm), Is.EqualTo(p));
+        Assert.That(typeof(string).Assembly.Location, Does.EndWith("mscorlib.dll"), "the runtime's own are untouched");
     }
 
     [Test]
@@ -113,7 +143,7 @@ public class ModAssembliesTests
     }
 
     [Test]
-    public void UntouchedMain_SiblingReferencingHarmony_IsRewritten()
+    public void SiblingReferencingHarmony_IsUnmodifiedToo()
     {
         var sibPath = Path.Combine(_mod, "Sib.dll");
         using var sib = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("Sib", new Version(1, 0)), "Sib", ModuleKind.Dll);
@@ -140,8 +170,7 @@ public class ModAssembliesTests
         var mainAsm = ModAssemblies.Load(mainPath);
         var type = (Type)mainAsm.GetType("N.M")!.GetMethod("Get")!.Invoke(null, null)!;
         var refs = type.Assembly.GetReferencedAssemblies().Select(r => r.Name).ToList();
-        Assert.That(refs, Does.Contain("0Harmony_UMM"));
-        Assert.That(refs, Does.Not.Contain("0Harmony"));
+        Assert.That(refs, Does.Contain("0Harmony").And.Not.Contain("0HarmonyX"));
         Assert.That(ModAssemblies.Resolve("Sib"), Is.SameAs(type.Assembly));
     }
 
@@ -150,24 +179,24 @@ public class ModAssembliesTests
     {
         var p = Plain("Quiet");
         var runs = ModAssemblies.PatchRuns;
-        Assert.That(ModAssemblies.Rewrite(p), Is.Null);
+        Assert.That(ModAssemblies.Rewrite(p, ModKind.Melon), Is.Null);
         Assert.That(ModAssemblies.PatchRuns, Is.EqualTo(runs + 1));
         Assert.That(Directory.GetFiles(_cache).Single(), Does.EndWith(".none"));
-        Assert.That(ModAssemblies.Rewrite(p), Is.Null);
+        Assert.That(ModAssemblies.Rewrite(p, ModKind.Melon), Is.Null);
         Assert.That(ModAssemblies.PatchRuns, Is.EqualTo(runs + 1));
     }
 
     [Test]
     public void CacheHit_DoesNotRewriteAgain()
     {
-        var p = CopyFixture();
+        var p = Write(ProbeDef("Cached", harmony: true), Path.Combine(_mod, "Cached.dll"));
         var runs = ModAssemblies.PatchRuns;
-        Assert.That(ModAssemblies.Rewrite(p), Is.Not.Null);
+        Assert.That(ModAssemblies.Rewrite(p, ModKind.Melon), Is.Not.Null);
         Assert.That(ModAssemblies.PatchRuns, Is.EqualTo(runs + 1));
         var cached = Directory.GetFiles(_cache).Single();
         File.SetLastWriteTimeUtc(cached, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         var before = File.GetLastWriteTimeUtc(cached);
-        Assert.That(ModAssemblies.Rewrite(p), Is.Not.Null);
+        Assert.That(ModAssemblies.Rewrite(p, ModKind.Melon), Is.Not.Null);
         Assert.That(ModAssemblies.PatchRuns, Is.EqualTo(runs + 1), "second load must not rewrite");
         Assert.That(File.GetLastWriteTimeUtc(cached), Is.EqualTo(before));
         Assert.That(Directory.GetFiles(_cache), Has.Length.EqualTo(1));
@@ -227,9 +256,7 @@ public class ModAssembliesTests
         var p = Write(ProbeDef("NatLoc"), Path.Combine(_mod, "NatLoc.dll"));
         ModAssemblies.Register(_mod, ModKind.Native);
         var asm = ModAssemblies.Load(p);
-        Assert.That(asm.Location, Is.Empty, "loaded from bytes");
         Assert.That(Invoke(asm, "N.T", "Where"), Is.EqualTo(p));
-        Assert.That(ModAssemblies.Location(asm), Is.EqualTo(p));
         Assert.That(ModAssemblies.IsMod(asm), Is.False, "UmmBridge routes UMM mods' patches only");
     }
 
@@ -240,18 +267,18 @@ public class ModAssembliesTests
         ModAssemblies.Register(p, ModKind.Melon);
         var asm = ModAssemblies.Load(p);
         Assert.That(Invoke(asm, "N.T", "Where"), Is.EqualTo(p));
-        Assert.That(ModAssemblies.Location(asm), Is.EqualTo(p));
     }
 
-    [Test]
-    public void Melon_HarmonyReference_NotRenamed()
+    // Melon and native mods are built against HarmonyX under its own name, which UMM's Harmony has here.
+    [TestCase(ModKind.Melon)]
+    [TestCase(ModKind.Native)]
+    public void MelonAndNative_HarmonyReference_GoesToHarmonyX(ModKind kind)
     {
-        var p = Write(ProbeDef("MelHx", harmony: true), Path.Combine(_root, "Mods", "MelHx.dll"));
-        ModAssemblies.Register(p, ModKind.Melon);
-        using var a = Read(ModAssemblies.Rewrite(p, ModKind.Melon)!);
+        var p = Write(ProbeDef("Hx" + kind, harmony: true), Path.Combine(_root, "Mods", "Hx" + kind + ".dll"));
+        ModAssemblies.Register(p, kind);
+        using var a = Read(ModAssemblies.Rewrite(p, kind)!);
         var names = a.MainModule.AssemblyReferences.Select(r => r.Name).ToList();
-        Assert.That(names, Does.Contain("0Harmony"));
-        Assert.That(names, Does.Not.Contain("0Harmony_UMM"));
+        Assert.That(names, Does.Contain("0HarmonyX").And.Not.Contain("0Harmony"));
     }
 
     [Test]
@@ -264,9 +291,9 @@ public class ModAssembliesTests
         var second = ModAssemblies.LoadFresh(p, new Dictionary<string, string> { ["Fresh"] = "Fresh.r2" });
         Assert.That(second, Is.Not.SameAs(first));
         Assert.That(second.GetName().Name, Is.EqualTo("Fresh.r2"));
-        Assert.That(second.ManifestModule.ModuleVersionId, Is.Not.EqualTo(first.ManifestModule.ModuleVersionId), "0Harmony_UMM tells copies apart by MVID");
+        Assert.That(second.ManifestModule.ModuleVersionId, Is.Not.EqualTo(first.ManifestModule.ModuleVersionId), "UMM's Harmony tells copies apart by MVID");
         Assert.That(ModAssemblies.Resolve("Fresh"), Is.SameAs(second));
-        Assert.That(ModAssemblies.Location(second), Is.EqualTo(p));
+        Assert.That(second.Location, Is.EqualTo(p));
         Assert.That(Invoke(second, "N.T", "Where"), Is.EqualTo(p));
     }
 

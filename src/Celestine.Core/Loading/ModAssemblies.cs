@@ -6,15 +6,15 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using Mono.Cecil;
-using Mono.Cecil.Cil;
 
 namespace Celestine;
 
 /// <summary>
-/// Loads mod assemblies of every kind (native, UMM, Melon). Each one is rewritten with Cecil when it needs it (always
-/// Assembly.Location through <see cref="Location"/>; for UMM also its Harmony 2 reference renamed to 0Harmony_UMM and
-/// Harmony.Patch routed through UmmBridge; on a reload its own name and references renamed), cached by content, and
-/// loaded from bytes so its dependencies come back through our AssemblyResolve handler.
+/// Loads mod assemblies of every kind (native, UMM, Melon) from bytes, so their dependencies come back through our
+/// AssemblyResolve handler. A UMM mod's first load is its file as it is: Celestine's Harmony for UMM mods has the name
+/// they reference, 0Harmony, and <see cref="HookLocation"/> answers Assembly.Location. Rewritten with Cecil, and cached
+/// by content, are only a native or Melon mod's 0Harmony reference (to 0HarmonyX, HarmonyX's name here) and, on a
+/// reload, the copy's own name and its references to other reloaded mods.
 /// Ported from UMMBridge (MIT, (c) 2026 HitMargin), AssemblyInterceptor.
 /// </summary>
 public static class ModAssemblies
@@ -48,6 +48,7 @@ public static class ModAssemblies
         }
         if (_hooked) return;
         _hooked = true;
+        HookLocation();
         AppDomain.CurrentDomain.AssemblyResolve += (_, e) => Resolve(new AssemblyName(e.Name).Name!);
     }
 
@@ -91,8 +92,31 @@ public static class ModAssemblies
     /// <summary>The file a mod assembly was loaded from (a reload copy has its own entry, same file); null for the game's and the runtime's.</summary>
     internal static string? OriginOf(Assembly a) => OriginalPath.TryGetValue(a, out var o) ? o.Path : null;
 
-    /// <summary>Target of rewritten <c>Assembly.get_Location</c> calls: the mod's file on disk, not "" for a byte load.</summary>
-    public static string Location(Assembly a)
+    /// <summary>
+    /// Mods find their assets beside <c>Assembly.Location</c>, which is "" for a byte load. One hook on the runtime's
+    /// getter instead of rewriting each caller, so mod code stays as it is in its file.
+    /// </summary>
+    static void HookLocation()
+    {
+        try
+        {
+            // The override that runs: RuntimeAssembly's (or MonoAssembly's), not Assembly's virtual one.
+            var getter = typeof(ModAssemblies).Assembly.GetType().GetProperty(nameof(Assembly.Location))!.GetGetMethod();
+            getter = getter.DeclaringType!.GetMethod(getter.Name, Type.EmptyTypes)!;
+            new Harmony("celestine.location").Patch(getter, prefix: new HarmonyMethod(typeof(ModAssemblies), nameof(PrefixLocation)));
+        }
+        catch (Exception e) { _log.Error("hooking Assembly.Location: mods that look for files beside their DLL won't find them", e); }
+    }
+
+    static bool PrefixLocation(Assembly __instance, ref string __result)
+    {
+        if (FileOf(__instance) is not { } path) return true;
+        __result = path;
+        return false;
+    }
+
+    /// <summary>The file a mod assembly came from, also while it is still loading; null for any other.</summary>
+    static string? FileOf(Assembly a)
     {
         if (OriginalPath.TryGetValue(a, out var o)) return o.Path;
         var l = _loading;
@@ -102,7 +126,7 @@ public static class ModAssemblies
             var n = a.GetName().Name!;
             if (n == stem || n.StartsWith(stem + ".r", StringComparison.Ordinal)) return l;
         }
-        return a.Location;
+        return null;
     }
 
     internal static Assembly Load(string path)
@@ -145,7 +169,7 @@ public static class ModAssemblies
             if (renames == null && ByPath.TryGetValue(full, out var done)) return done;
             var kind = KindOf(full);
             var bytes = Rewrite(full, kind, renames);
-            // Always from bytes, even untouched: LoadFrom lets the runtime probe sibling DLLs from disk, unrewritten.
+            // Always from bytes, even untouched: LoadFrom lets the runtime probe sibling DLLs from disk, past our resolver.
             var outer = _loading;
             _loading = full;
             Assembly asm;
@@ -167,7 +191,7 @@ public static class ModAssemblies
 
     /// <summary>
     /// Sends <c>Assembly.LoadFrom(string)</c> of a file in a registered UMM mod folder through <see cref="Load"/>, so
-    /// it is rewritten like the mod's own DLL. JALib's bootstraps load JALib.dll and every JA mod that way (all through
+    /// it is loaded like the mod's own DLL. JALib's bootstraps load JALib.dll and every JA mod that way (all through
     /// the one-argument overload). Celestine's own mods, outside those folders, load as before.
     /// Ported from UMMBridge (MIT, (c) 2026 HitMargin), AssemblyInterceptor.Prefix_LoadFrom.
     /// </summary>
@@ -180,7 +204,7 @@ public static class ModAssemblies
                 prefix: new HarmonyMethod(typeof(ModAssemblies), nameof(PrefixLoadFrom)));
             _loadFromHooked = true;
         }
-        catch (Exception e) { _log.Error("hooking Assembly.LoadFrom: mods that LoadFrom their own DLLs (JALib) load them unrewritten", e); }
+        catch (Exception e) { _log.Error("hooking Assembly.LoadFrom: mods that LoadFrom their own DLLs (JALib) load them past Celestine", e); }
     }
 
     static bool PrefixLoadFrom(string assemblyFile, ref Assembly __result)
@@ -241,7 +265,7 @@ public static class ModAssemblies
 
     // The loader's and the game's own assemblies: a copy in a mod folder must never become a second identity.
     static bool IsCore(string n)
-        => n is "0Harmony" or "0Harmony_UMM" or "UnityModManager" or "MelonLoader" or "Tomlet" or "mscorlib" or "netstandard" or "Celestine.Core"
+        => n is "0Harmony" or "0HarmonyX" or "UnityModManager" or "MelonLoader" or "Tomlet" or "mscorlib" or "netstandard" or "Celestine.Core"
            || n.StartsWith("System", StringComparison.Ordinal) || n.StartsWith("UnityEngine", StringComparison.Ordinal)
            || n.StartsWith("Unity.", StringComparison.Ordinal) || n.StartsWith("Assembly-CSharp", StringComparison.Ordinal)
            || n.StartsWith("Mono.", StringComparison.Ordinal) || n.StartsWith("Microsoft.", StringComparison.Ordinal)
@@ -250,6 +274,7 @@ public static class ModAssemblies
     /// <summary>The rewritten bytes (from the cache when present), or null when the assembly needs no rewrite or isn't .NET.</summary>
     internal static byte[]? Rewrite(string path, ModKind kind = ModKind.Umm, IReadOnlyDictionary<string, string>? renames = null)
     {
+        if (kind == ModKind.Umm && renames == null) return null;
         byte[] input;
         try { input = File.ReadAllBytes(path); }
         catch (Exception e) { _log.Warn($"cannot read {path}: {e.Message}"); return null; }
@@ -292,7 +317,7 @@ public static class ModAssemblies
                 {
                     asm.Name.Name = self;
                     module.Name = self + ".dll";
-                    // Its own MVID too: Harmony 2 (0Harmony_UMM) finds a patch method by MVID and would find the older copy.
+                    // Its own MVID too: Harmony 2 finds a patch method by MVID and would find the older copy.
                     module.Mvid = Guid.NewGuid();
                     changed = true;
                 }
@@ -305,62 +330,17 @@ public static class ModAssemblies
                     }
             }
 
-            foreach (var r in module.AssemblyReferences.Where(r => kind == ModKind.Umm && r.Name == "0Harmony" && r.Version.Major == 2))
+            foreach (var r in module.AssemblyReferences.Where(r => kind != ModKind.Umm && r.Name == "0Harmony" && r.Version.Major == 2))
             {
-                r.Name = "0Harmony_UMM";
-                r.PublicKeyToken = Array.Empty<byte>(); // the renamed copy is unsigned
+                r.Name = "0HarmonyX";
                 changed = true;
             }
-
-            MethodReference? proxy = null, location = null;
-            foreach (var m in module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody))
-                foreach (var i in m.Body.Instructions)
-                {
-                    if (i.OpCode != OpCodes.Call && i.OpCode != OpCodes.Callvirt || i.Operand is not MethodReference mr) continue;
-                    if (kind == ModKind.Umm && mr.Name == "Patch" && mr.DeclaringType.FullName == "HarmonyLib.Harmony" && mr.Parameters.Count == 5
-                        && mr.DeclaringType.Scope is AssemblyNameReference { Name: "0Harmony_UMM" })
-                    {
-                        proxy ??= ProxyPatchRef(module, mr);
-                        i.OpCode = OpCodes.Call; i.Operand = proxy; changed = true;
-                    }
-                    else if (mr.Name == "get_Location" && mr.DeclaringType.FullName == "System.Reflection.Assembly" && !mr.HasParameters)
-                    {
-                        location ??= LocationRef(module, mr);
-                        i.OpCode = OpCodes.Call; i.Operand = location; changed = true;
-                    }
-                }
 
             if (!changed) return null;
             using var ms = new MemoryStream();
             asm.Write(ms);
             return ms.ToArray();
         }
-    }
-
-    // Built by hand from the types the mod already references, so no netstandard reference sneaks into a net4 mod.
-    static MethodReference ProxyPatchRef(ModuleDefinition module, MethodReference patch)
-    {
-        var obj = module.TypeSystem.Object;
-        var m = new MethodReference("ProxyPatch", patch.ReturnType, BridgeType(module, typeof(UmmBridge)));
-        m.Parameters.Add(new ParameterDefinition(obj));
-        m.Parameters.Add(new ParameterDefinition(patch.Parameters[0].ParameterType));
-        for (int i = 0; i < 4; i++) m.Parameters.Add(new ParameterDefinition(obj));
-        return m;
-    }
-
-    static MethodReference LocationRef(ModuleDefinition module, MethodReference getLocation)
-    {
-        var m = new MethodReference("Location", getLocation.ReturnType, BridgeType(module, typeof(ModAssemblies)));
-        m.Parameters.Add(new ParameterDefinition(getLocation.DeclaringType));
-        return m;
-    }
-
-    static TypeReference BridgeType(ModuleDefinition module, Type t)
-    {
-        var core = typeof(ModAssemblies).Assembly.GetName();
-        var scope = module.AssemblyReferences.FirstOrDefault(r => r.Name == core.Name);
-        if (scope == null) module.AssemblyReferences.Add(scope = new AssemblyNameReference(core.Name, core.Version));
-        return new TypeReference(t.Namespace, t.Name, module, scope);
     }
 
     /// <summary>A Cecil resolver for a mod-owned file: its folder, the mod folders, then copies the runtime already loaded.</summary>
@@ -389,8 +369,6 @@ public static class ModAssemblies
 
         public override AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters)
         {
-            // 0Harmony_UMM exists only as a rename of 0Harmony, so look for the original.
-            if (name.Name == "0Harmony_UMM") name = new AssemblyNameReference("0Harmony", name.Version);
             var p = new ReaderParameters { AssemblyResolver = this, ReadingMode = ReadingMode.Deferred };
             try { return base.Resolve(name, p); }
             catch (AssemblyResolutionException) { }

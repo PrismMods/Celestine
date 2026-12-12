@@ -13,7 +13,7 @@ using NUnit.Framework;
 namespace Celestine.Tests;
 
 /// <summary>
-/// Fixtures.UmmMod loaded rewritten through ModAssemblies, its Harmony 2.3.6 calls going through 0Harmony_UMM and
+/// Fixtures.UmmMod loaded through ModAssemblies, its Harmony 2.3.6 calls going through 0Harmony and
 /// UmmBridge, side by side with HarmonyX patches made here: one runtime per method entry.
 /// </summary>
 public class UmmHarmonyTests
@@ -149,7 +149,7 @@ public class UmmHarmonyTests
         Assert.That(UmmBridge.ClaimNative(M("ILManipulated")), Is.False);
     }
 
-    // A [JAPatch] target found by the JALib scan is claimed natively: UMM patches on it stay in 0Harmony_UMM's own
+    // A [JAPatch] target found by the JALib scan is claimed natively: UMM patches on it stay in 0Harmony's own
     // table, detoured through UmmBridge.DetourNative on Celestine's MonoMod.
     [Test]
     public void JALibClaimedMethod_UmmPatchDetoursNatively()
@@ -167,7 +167,7 @@ public class UmmHarmonyTests
         Assert.That(UmmTargets.Claimed(), Is.EqualTo("base"));
     }
 
-    // 0Harmony_UMM builds a claimed method's replacement itself, so a patch it refuses fails inside Patch: the mod sees
+    // 0Harmony builds a claimed method's replacement itself, so a patch it refuses fails inside Patch: the mod sees
     // Harmony's exception, and nothing is left behind on either side.
     [Test]
     public void FailingPatch_ThrowsOutOfPatch_AndLeavesNothingApplied()
@@ -176,7 +176,7 @@ public class UmmHarmonyTests
         Assert.That(() => Call("BadPrefix", Umm, M("BadPatched")), Throws.Exception.With.Message.Contains("\"nosuch\" not found"));
         Assert.That(UmmTargets.BadPatched(), Is.EqualTo("base"));
         Assert.That(Harmony.GetPatchInfo(M("BadPatched")), Is.Null, "nothing on HarmonyX");
-        Assert.That(Call("Owners", M("BadPatched")), Is.Empty, "nothing in 0Harmony_UMM's registry");
+        Assert.That(Call("Owners", M("BadPatched")), Is.Empty, "nothing in 0Harmony's registry");
     }
 
     [Test]
@@ -224,7 +224,7 @@ public class UmmHarmonyTests
         UmmBridge.DetourNative(M("HandoffRoutedPrefix"), Ja("JaA"));
         Assert.That(Harmony.GetPatchInfo(M("HandoffRoutedPrefix"))!.Prefixes.Where(p => p.owner == Umm), Is.Empty);
         Call("Remove", Umm);
-        Call("Prefix", Umm, M("HandoffRoutedPrefix")); // 0Harmony_UMM rebuilds into the slot
+        Call("Prefix", Umm, M("HandoffRoutedPrefix")); // 0Harmony rebuilds into the slot
         Assert.That(UmmTargets.HandoffRoutedPrefix(), Is.EqualTo("umm+hx"));
         Assert.That(Harmony.GetPatchInfo(M("HandoffRoutedPrefix"))!.Prefixes.Where(p => p.owner == Umm), Is.Empty, "still not mirrored");
     }
@@ -404,7 +404,7 @@ public class UmmHarmonyTests
         Assert.That(Log.Lines.Any(l => l.Contains("handed") && l.Contains("HandoffOnly")), Is.False);
     }
 
-    // 0Harmony_UMM's replacements are DynamicMethods (no declaring type) and this one has no [JAPatch] claim: the
+    // 0Harmony's replacements are DynamicMethods (no declaring type) and this one has no [JAPatch] claim: the
     // clash still names a mod on both sides.
     [Test]
     public void Clash_JALibSideUnresolved_ConflictNamesJALib()
@@ -704,7 +704,7 @@ public class UmmHarmonyTests
         Assert.That(HandedOffAtRun, Is.EqualTo(new[] { true, true }), "body's rebuild, mirror's unpatch");
     }
 
-    // Reload teardown on a handed-off method: 0Harmony_UMM's rebuild without the mod's patch lands in the slot.
+    // Reload teardown on a handed-off method: 0Harmony's rebuild without the mod's patch lands in the slot.
     [Test]
     public void UnpatchDeclaredIn_OnHandedOff_RebuildsSlot()
     {

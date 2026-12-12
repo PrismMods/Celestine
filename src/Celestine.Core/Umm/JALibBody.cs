@@ -11,11 +11,11 @@ namespace Celestine;
 
 /// <summary>
 /// A JALib method handed to HarmonyX: HarmonyX owns the entry, and JALib's whole replacement (static, <c>this</c>
-/// first, as 0Harmony_UMM builds it) runs as the method's body. The body is one transpiler under <see cref="Owner"/>
+/// first, as 0Harmony builds it) runs as the method's body. The body is one transpiler under <see cref="Owner"/>
 /// that calls through a per-method slot, so a JALib re-detour only rewrites the slot.
 /// The slot holds a delegate, not a function pointer: HarmonyX 2.10.2's ILManipulator.WriteTo throws
 /// NotSupportedException for any InlineSig operand (no calli from a transpiler), and MonoMod's GetLdftnPointer
-/// refuses DynamicMethods (0Harmony_UMM's replacements are DynamicMethods).
+/// refuses DynamicMethods (0Harmony's replacements are DynamicMethods).
 /// </summary>
 internal static class JALibBody
 {
@@ -38,7 +38,7 @@ internal static class JALibBody
 
     /// <summary>
     /// Points <paramref name="original"/>'s slot at <paramref name="replacement"/>, allocating it on first call. Throws,
-    /// changing nothing, when the replacement doesn't have the shape 0Harmony_UMM gives one (<see cref="Fits"/>).
+    /// changing nothing, when the replacement doesn't have the shape 0Harmony gives one (<see cref="Fits"/>).
     /// </summary>
     internal static void SetSlot(MethodBase original, MethodInfo replacement)
     {
@@ -114,7 +114,7 @@ internal static class JALibBody
     {
         try
         {
-            // HarmonyX's own type: 0Harmony_UMM declares one of the same name.
+            // HarmonyX's own type: 0Harmony declares one of the same name.
             var updateWrapper = typeof(Harmony).Assembly.GetType("HarmonyLib.PatchFunctions", true)!
                 .GetMethod("UpdateWrapper", BindingFlags.Static | BindingFlags.NonPublic, null, new[] { typeof(MethodBase), typeof(PatchInfo) }, null)
                 ?? throw new MissingMethodException("HarmonyLib.PatchFunctions", "UpdateWrapper");

@@ -38,9 +38,9 @@ public sealed class CelestineHost : IForeignHost
 
         // Mods bind to it by name; without it they would fail at JIT time with a FileNotFoundException each.
         var here = Path.GetDirectoryName(typeof(CelestineHost).Assembly.Location)!;
-        if (!File.Exists(Path.Combine(here, "0Harmony_UMM.dll")))
+        if (!File.Exists(Path.Combine(here, "0Harmony.dll")))
         {
-            _broken = $"0Harmony_UMM.dll is missing from {here}; reinstall Celestine";
+            _broken = $"0Harmony.dll is missing from {here}; reinstall Celestine";
             log.Error(_broken);
             return;
         }

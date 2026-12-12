@@ -144,7 +144,7 @@ public class ModLookupTests
         {
             d.Name.Name = "Ml" + Guid.NewGuid().ToString("N"); // else Mono hands back UmmHarmonyTests' copy (and its path)
             d.MainModule.Name = d.Name.Name + ".dll";
-            d.MainModule.Mvid = Guid.NewGuid(); // 0Harmony_UMM resolves a patch method by MVID
+            d.MainModule.Mvid = Guid.NewGuid(); // 0Harmony resolves a patch method by MVID
             d.Write(dll);
         }
         _mods.Add(new ModCandidate("t", "t", "1.0.0", null, ModKind.Umm, dir, new Dependency[0], new string[0], 0, null));

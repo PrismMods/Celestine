@@ -13,11 +13,11 @@ using MonoMod.RuntimeDetour;
 namespace Celestine;
 
 /// <summary>
-/// Where rewritten UMM mod assemblies and 0Harmony_UMM send their Harmony calls, so every method entry has exactly one
-/// detour runtime: Celestine's MonoMod/HarmonyX. 0Harmony_UMM's patch record stays the one registry for UMM-side
+/// Where 0Harmony, the build UMM mods bind to, sends its patch jobs, so every method entry has exactly one
+/// detour runtime: Celestine's MonoMod/HarmonyX. 0Harmony's patch record stays the one registry for UMM-side
 /// patches; for a method HarmonyX owns it is mirrored onto HarmonyX per (owner, kind), transpilers through
-/// <see cref="TranspilerBridge"/>. A method claimed natively (JALib's [JAPatch] targets) keeps 0Harmony_UMM's own
-/// table, detoured through <see cref="DetourNative"/> on the same MonoMod. Public: mods and 0Harmony_UMM bind to it
+/// <see cref="TranspilerBridge"/>. A method claimed natively (JALib's [JAPatch] targets) keeps 0Harmony's own
+/// table, detoured through <see cref="DetourNative"/> on the same MonoMod. Public: 0Harmony binds to it
 /// by name. Ported from UMMBridge (MIT, (c) 2026 HitMargin), Bridge and AssemblyInterceptor.ClaimJALibPatchTargets.
 /// </summary>
 public static class UmmBridge
@@ -25,7 +25,7 @@ public static class UmmBridge
     // ── Ownership ───────────────────────────────────────────────────────
 
     /// <summary>
-    /// Which runtime owns each patched method entry: true = 0Harmony_UMM wrote a native detour, false = HarmonyX.
+    /// Which runtime owns each patched method entry: true = 0Harmony wrote a native detour, false = HarmonyX.
     /// The only input to the routing decision.
     /// </summary>
     static readonly ConcurrentDictionary<MethodBase, bool> PatchedMethods = new();
@@ -59,7 +59,7 @@ public static class UmmBridge
 
     /// <summary>
     /// A JALib native detour onto an entry HarmonyX owned, handed to HarmonyX (<see cref="JALibBody"/>): the
-    /// replacement runs as the method's body. Also marked native, so 0Harmony_UMM builds and detours as for any
+    /// replacement runs as the method's body. Also marked native, so 0Harmony builds and detours as for any
     /// native method, and <see cref="DetourNative"/> writes the slot instead of the entry. Locked on
     /// <see cref="NativeDetours"/>, not <see cref="Routed"/>: <see cref="OnHarmonyXUpdate"/> reads it inside HarmonyX's
     /// lock, which <see cref="HandOff"/> takes while holding Routed.
@@ -91,7 +91,7 @@ public static class UmmBridge
 
     /// <summary>
     /// Marks a method native before anything patched it, so every UMM mod patch that arrives later joins
-    /// 0Harmony_UMM's table. Never takes an entry HarmonyX already owns.
+    /// 0Harmony's table. Never takes an entry HarmonyX already owns.
     /// </summary>
     internal static bool ClaimNative(MethodBase method)
     {
@@ -105,13 +105,13 @@ public static class UmmBridge
         return IsNativeOwned(method);
     }
 
-    // ── Native detours (0Harmony_UMM's PatchTools.DetourMethod / AccessTools.Identifiable) ──
+    // ── Native detours (0Harmony's PatchTools.DetourMethod / AccessTools.Identifiable) ──
 
     /// <summary>Each native detour with the replacement it jumps to, kept for a later handoff (<see cref="OnHarmonyXUpdate"/>).</summary>
     static readonly Dictionary<MethodBase, (NativeDetour Detour, MethodBase Replacement)> NativeDetours = new();
 
     /// <summary>
-    /// The whole body of 0Harmony_UMM's <c>PatchTools.DetourMethod(method, replacement)</c>, which every native detour
+    /// The whole body of 0Harmony's <c>PatchTools.DetourMethod(method, replacement)</c>, which every native detour
     /// goes through, including ones that bypass Harmony.Patch and UpdateWrapper (JALib). Drops the previous detour on
     /// the method and points its entry at the replacement, written by Celestine's MonoMod.RuntimeDetour (which
     /// <see cref="Patching.Init"/> set up, arm64 included).
@@ -153,7 +153,7 @@ public static class UmmBridge
     }
 
     /// <summary>
-    /// The whole body of 0Harmony_UMM's <c>AccessTools.Identifiable(method)</c>: the instance the detour engine pinned
+    /// The whole body of 0Harmony's <c>AccessTools.Identifiable(method)</c>: the instance the detour engine pinned
     /// for the method (now RuntimeDetour's), without its ReflectedType, so a method looked up through a derived type
     /// keys the same patch state. Also creates a DynamicMethod's runtime handle: UpdatePatchInfo reads
     /// <c>replacement.MethodHandle.GetFunctionPointer()</c> next, and on Mono a never-created DynamicMethod has a zero
@@ -189,7 +189,7 @@ public static class UmmBridge
     /// <summary>
     /// Gap 1: JALib's native detour onto an entry HarmonyX owns. The replacement goes in <see cref="JALibBody"/>'s
     /// slot and its transpiler becomes the method's body, under every HarmonyX patch; the UMM patches the bridge
-    /// mirrored onto HarmonyX leave it (0Harmony_UMM's replacement already contains them). Null: handed off. Otherwise
+    /// mirrored onto HarmonyX leave it (0Harmony's replacement already contains them). Null: handed off. Otherwise
     /// why not, nothing applied (the slot may be set, unused).
     /// </summary>
     static string? HandOff(MethodBase original, MethodInfo replacement)
@@ -391,7 +391,7 @@ public static class UmmBridge
     {
         foreach (var p in rewrites)
         {
-            // A bridged UMM transpiler is a mirror on its way out (HandOff): 0Harmony_UMM's replacement already runs it.
+            // A bridged UMM transpiler is a mirror on its way out (HandOff): 0Harmony's replacement already runs it.
             if (p.owner == JALibBody.Owner || TranspilerBridge.IsWrapper(p.PatchMethod) || !ReportedClashes.Add((original, p.PatchMethod))) continue;
             var ja = JALibSide(original, JALibBody.ReplacementOf(original));
             Warn($"{p.PatchMethod.DeclaringType?.FullName ?? p.owner} rewrites \"{Describe(original)}\", which {ja ?? "JALib"} also replaces; its rewrite is not active");
@@ -422,12 +422,12 @@ public static class UmmBridge
     static string? JALibSide(MethodBase original, MethodBase? replacement)
         => ClaimedBy.TryGetValue(original, out var name) ? name : replacement?.DeclaringType?.FullName;
 
-    // ── Routing (0Harmony_UMM's PatchFunctions.UpdateWrapper / HarmonySharedState.UpdatePatchInfo) ──
+    // ── Routing (0Harmony's PatchFunctions.UpdateWrapper / HarmonySharedState.UpdatePatchInfo) ──
 
     /// <summary>
-    /// Runs first in 0Harmony_UMM's <c>PatchFunctions.UpdateWrapper(original, patchInfo)</c> (patchInfo is a
+    /// Runs first in 0Harmony's <c>PatchFunctions.UpdateWrapper(original, patchInfo)</c> (patchInfo is a
     /// <c>HarmonyLib.PatchInfo</c>). Non-null: the method's entry belongs to HarmonyX, which now carries
-    /// 0Harmony_UMM's record (<see cref="SyncRouted"/>), and UpdateWrapper returns this as the replacement without
+    /// 0Harmony's record (<see cref="SyncRouted"/>), and UpdateWrapper returns this as the replacement without
     /// writing a detour. Null: UpdateWrapper carries on with its own body and detours natively.
     /// </summary>
     public static MethodInfo? RouteConflictUpdateWrapper(MethodBase original, object patchInfo)
@@ -438,7 +438,7 @@ public static class UmmBridge
     }
 
     /// <summary>
-    /// Runs first in 0Harmony_UMM's <c>HarmonySharedState.UpdatePatchInfo(original, replacement, patchInfo)</c>, where
+    /// Runs first in 0Harmony's <c>HarmonySharedState.UpdatePatchInfo(original, replacement, patchInfo)</c>, where
     /// every change to its registry lands, before its <c>VersionCount++</c> and before Harmony stores the record;
     /// patchInfo (a <c>HarmonyLib.PatchInfo</c>) is already the new record. That includes JALib's Unpatch, which uses
     /// its own copy of UpdateWrapper: JALib's (original, patchInfo) reverse-patch copy keeps this call; its
@@ -498,8 +498,8 @@ public static class UmmBridge
     }
 
     /// <summary>
-    /// The nearest stack frame outside Harmony, Celestine and corlib (reflection's Invoke frames: ProxyPatch reaches
-    /// 0Harmony_UMM's Patch through one): who is patching, and whether it's a UMM mod assembly.
+    /// The nearest stack frame outside Harmony, Celestine and corlib (a mod may reach
+    /// 0Harmony's Patch through reflection): who is patching, and whether it's a UMM mod assembly.
     /// </summary>
     static Caller GetCaller()
     {
@@ -512,7 +512,7 @@ public static class UmmBridge
                 var assembly = stack.GetFrame(i)?.GetMethod()?.DeclaringType?.Assembly;
                 if (assembly == null || assembly == corlib) continue;
                 var name = assembly.GetName().Name;
-                if (name is "0Harmony_UMM" or "0Harmony" or "Celestine.Core") continue;
+                if (name is "0Harmony" or "0HarmonyX" or "Celestine.Core") continue;
                 return new Caller(ModAssemblies.IsMod(assembly), name ?? "?");
             }
         }
@@ -532,7 +532,7 @@ public static class UmmBridge
     static readonly HashSet<string> ReportedRouteFailures = new();
 
     /// <summary>
-    /// Makes HarmonyX's patches on <paramref name="original"/> match 0Harmony_UMM's PatchInfo: each patch under its
+    /// Makes HarmonyX's patches on <paramref name="original"/> match 0Harmony's PatchInfo: each patch under its
     /// real owner id, so HarmonyBefore/After, owner queries and Unpatch by id work on either side, and transpilers
     /// through <see cref="TranspilerBridge"/>. Only (owner, kind) groups that changed are re-applied; one that
     /// disappeared is unpatched. Returns the latest HarmonyX replacement, or null when there is none.
@@ -594,8 +594,8 @@ public static class UmmBridge
     }
 
     /// <summary>
-    /// 0Harmony_UMM's PatchInfo as HarmonyX patch groups, in registry order. Null when the PatchInfo cannot be read
-    /// (0Harmony_UMM changed shape): HarmonyX is then left as it is rather than emptied.
+    /// 0Harmony's PatchInfo as HarmonyX patch groups, in registry order. Null when the PatchInfo cannot be read
+    /// (0Harmony changed shape): HarmonyX is then left as it is rather than emptied.
     /// </summary>
     static Dictionary<(string Owner, HarmonyPatchType Kind), List<HarmonyMethod>>? DesiredPatches(MethodBase original, object patchInfo)
     {
@@ -659,7 +659,7 @@ public static class UmmBridge
         Warn("route: " + message);
     }
 
-    // Lookups into 0Harmony_UMM, cached per (type, name).
+    // Lookups into 0Harmony, cached per (type, name).
     static readonly ConcurrentDictionary<(Type Type, string Name), FieldInfo?> FieldCache = new();
     static readonly ConcurrentDictionary<(Type Type, string Name), PropertyInfo?> PropertyCache = new();
     const BindingFlags InstanceAny = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
@@ -671,7 +671,7 @@ public static class UmmBridge
     static object? Read(object? instance, string name) => instance == null ? null : FieldOf(instance.GetType(), name)?.GetValue(instance);
 
     /// <summary>
-    /// A 0Harmony_UMM <c>Patch</c> as a HarmonyX HarmonyMethod, read by member name: the method, then priority,
+    /// A 0Harmony <c>Patch</c> as a HarmonyX HarmonyMethod, read by member name: the method, then priority,
     /// debug, before and after (the same CLR types on both sides).
     /// </summary>
     static HarmonyMethod? PatchToHx(object? patch)
@@ -692,13 +692,13 @@ public static class UmmBridge
     static readonly string[] PatchesLists = { "Prefixes", "Postfixes", "Transpilers", "Finalizers", "InnerPrefixes", "InnerPostfixes" };
 
     /// <summary>
-    /// Removes every patch in 0Harmony_UMM's registry whose patch method <paramref name="a"/> declares (a reload's
-    /// teardown), by 0Harmony_UMM's own Unpatch: its UpdateWrapper then syncs the HarmonyX mirror, or rewrites the
-    /// native detour of a natively claimed method. 0 when 0Harmony_UMM never loaded. Returns the count.
+    /// Removes every patch in 0Harmony's registry whose patch method <paramref name="a"/> declares (a reload's
+    /// teardown), by 0Harmony's own Unpatch: its UpdateWrapper then syncs the HarmonyX mirror, or rewrites the
+    /// native detour of a natively claimed method. 0 when 0Harmony never loaded. Returns the count.
     /// </summary>
     internal static int UnpatchDeclaredIn(Assembly a)
     {
-        var harmony = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "0Harmony_UMM")?.GetType("HarmonyLib.Harmony");
+        var harmony = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "0Harmony")?.GetType("HarmonyLib.Harmony");
         if (harmony == null) return 0;
         var getInfo = harmony.GetMethod("GetPatchInfo", new[] { typeof(MethodBase) })!;
         var unpatch = harmony.GetMethod("Unpatch", new[] { typeof(MethodBase), typeof(MethodInfo) })!;
@@ -732,13 +732,13 @@ public static class UmmBridge
     }
 
     /// <summary>
-    /// Every patch method (with its list: "Transpilers", "Prefixes", ...) 0Harmony_UMM holds on the originals named
+    /// Every patch method (with its list: "Transpilers", "Prefixes", ...) 0Harmony holds on the originals named
     /// <paramref name="type"/>.<paramref name="method"/>; empty when it never loaded. Diagnosis asks it for who patched a frame's method.
     /// </summary>
     internal static List<(string List, MethodInfo Method)> UmmPatchesOf(string type, string method)
     {
         var found = new List<(string, MethodInfo)>();
-        var harmony = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "0Harmony_UMM")?.GetType("HarmonyLib.Harmony");
+        var harmony = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "0Harmony")?.GetType("HarmonyLib.Harmony");
         if (harmony == null) return found;
         var getInfo = harmony.GetMethod("GetPatchInfo", new[] { typeof(MethodBase) })!;
         foreach (var original in ((IEnumerable<MethodBase>)harmony.GetMethod("GetAllPatchedMethods", Type.EmptyTypes)!.Invoke(null, null)!).ToArray())
@@ -757,48 +757,24 @@ public static class UmmBridge
         return found;
     }
 
-    // A field or property, as 0Harmony_UMM's Patches and Patch have both.
+    // A field or property, as 0Harmony's Patches and Patch have both.
     static object? Member(object o, string name)
     {
         var t = o.GetType();
         return FieldOf(t, name) is { } f ? f.GetValue(o) : PropertyOf(t, name)?.GetValue(o, null);
     }
 
-    // ── ProxyPatch ──────────────────────────────────────────────────────
-
-    static readonly ConcurrentDictionary<Type, MethodInfo?> UmmPatchMethods = new();
+    // ── Patch targets (0Harmony's Harmony.Patch) ────────────────────────
 
     /// <summary>
-    /// Target of rewritten <c>Harmony.Patch(original, prefix, postfix, transpiler, finalizer)</c> calls in UMM mod
-    /// assemblies (harmony and the HarmonyMethods are 0Harmony_UMM's). Fixes a cross-copy MethodBase, then patches
-    /// through 0Harmony_UMM itself: one registry for every UMM patch, so Unpatch, UnpatchAll and owner queries see
-    /// this one too. Routing to HarmonyX happens in its UpdateWrapper, as for PatchAll. Throws what Harmony throws, so
-    /// the mod's Load sees a failed patch as it would under UMM.
+    /// Runs first in 0Harmony's <c>Harmony.Patch(original, ...)</c>, which patches the method this returns: the game's
+    /// copy when the mod named another copy of the type, else <paramref name="original"/> itself.
     /// </summary>
-    public static MethodInfo? ProxyPatch(object harmony, MethodBase original, object prefix, object postfix, object transpiler, object finalizer)
+    public static MethodBase? CorrectTarget(MethodBase? original)
     {
-        if (original != null && NeedsMethodRedirect(original, out var corrected))
-        {
-            ModAssemblies.Log.Info($"[umm-bridge] ProxyPatch: redirect {Describe(original)} to the game's copy of {corrected!.DeclaringType}");
-            original = corrected;
-        }
-
-        var patch = UmmPatchMethods.GetOrAdd(harmony.GetType(), t =>
-        {
-            var hm = t.Assembly.GetType("HarmonyLib.HarmonyMethod");
-            return hm == null ? null : t.GetMethod("Patch", new[] { typeof(MethodBase), hm, hm, hm, hm });
-        });
-        if (patch == null)
-        {
-            Warn($"ProxyPatch: 0Harmony_UMM Harmony.Patch(MethodBase, HarmonyMethod x4) not found for \"{Describe(original)}\"");
-            return null;
-        }
-        try { return (MethodInfo?)patch.Invoke(harmony, new[] { original, prefix, postfix, transpiler, finalizer }); }
-        catch (TargetInvocationException ex) when (ex.InnerException != null)
-        {
-            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-            throw;
-        }
+        if (original == null || !NeedsMethodRedirect(original, out var corrected)) return original;
+        ModAssemblies.Log.Info($"[umm-bridge] Patch: redirect {Describe(original)} to the game's copy of {corrected!.DeclaringType}");
+        return corrected;
     }
 
     /// <summary>
@@ -887,7 +863,7 @@ public static class UmmBridge
             catch (Exception e) { Warn($"claim: could not read [JAPatch] targets from {Path.GetFileName(file)}: {e.Message}"); }
         }
 
-        if (claimed.Count > 0) ModAssemblies.Log.Info($"[umm-bridge] claimed {claimed.Count} method(s) for JALib on 0Harmony_UMM: {string.Join(", ", claimed)}");
+        if (claimed.Count > 0) ModAssemblies.Log.Info($"[umm-bridge] claimed {claimed.Count} method(s) for JALib on 0Harmony: {string.Join(", ", claimed)}");
     }
 
     /// <summary>Every loaded type by full name, then by short name where that is free: TypeByName's two passes, done once.</summary>

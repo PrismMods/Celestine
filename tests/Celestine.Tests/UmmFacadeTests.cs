@@ -283,10 +283,10 @@ public class UmmFacadeTests
         Assert.That(param.ModParams.Find(p => p.Id == "refuses")!.Enabled, Is.True);
     }
 
-    // JALib's bootstraps LoadFrom JALib.dll and each JA mod: inside a UMM mod folder that load is rewritten too, so the
-    // sibling binds to 0Harmony_UMM and its Harmony.Patch goes through UmmBridge.
+    // JALib's bootstraps LoadFrom JALib.dll and each JA mod: inside a UMM mod folder that load is Celestine's too, so the
+    // sibling has one identity and UmmBridge routes its patches.
     [Test]
-    public void LoadFrom_InUmmModFolder_IsRewrittenAndPatchesThroughBridge()
+    public void LoadFrom_InUmmModFolder_PatchesThroughBridge()
     {
         const string id = "celestine.tests.loadfrom";
         var boot = Mod("boot", "Fixtures.UmmMod.ReturnsVoid.Load");
@@ -307,7 +307,7 @@ public class UmmFacadeTests
 
         var load = UnityModManager.FindMod("boot")!.Assembly!.GetType("Fixtures.UmmMod.Bootstrap")!.GetMethod("LoadSibling")!;
         var asm = (Assembly)load.Invoke(null, new object[] { sibling })!;
-        Assert.That(asm.GetReferencedAssemblies().Select(r => r.Name), Does.Contain("0Harmony_UMM").And.Not.Contain("0Harmony"));
+        Assert.That(asm.GetReferencedAssemblies().Select(r => r.Name), Does.Contain("0Harmony").And.Not.Contain("0HarmonyX"));
         Assert.That(ModAssemblies.IsMod(asm), Is.True, "UmmBridge routes its patches");
         Assert.That(load.Invoke(null, new object[] { sibling }), Is.SameAs(asm), "one identity");
 
@@ -317,7 +317,7 @@ public class UmmFacadeTests
         {
             patches.GetMethod("Prefix")!.Invoke(null, new object[] { id, target });
             Assert.That(UmmTargets.LoadedFrom(), Is.EqualTo("umm"));
-            Assert.That(patches.GetMethod("Owners")!.Invoke(null, new object[] { target }), Is.EqualTo(new[] { id }), "in 0Harmony_UMM's registry");
+            Assert.That(patches.GetMethod("Owners")!.Invoke(null, new object[] { target }), Is.EqualTo(new[] { id }), "in 0Harmony's registry");
             Assert.That(Harmony.GetPatchInfo(target)!.Prefixes.Select(p => p.owner), Is.EqualTo(new[] { id }), "mirrored onto HarmonyX");
         }
         finally { patches.GetMethod("Remove")!.Invoke(null, new object[] { id }); }

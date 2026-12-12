@@ -24,8 +24,8 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" ExcludeAssets="runtime" />
     <!-- 0.11.4: the version MonoMod.RuntimeDetour 22.7.31.1 / HarmonyX 2.10.2 resolve (docs/spike-findings.md). -->
     <PackageReference Include="Mono.Cecil" Version="0.11.4" />
-    <!-- HarmonyX 2.10.2 alone resolves MonoMod.RuntimeDetour 22.3.23.4; pin the 22.7.31.1 the spike proved. -->
-    <PackageReference Include="HarmonyX" Version="2.10.2" />
+    <!-- HarmonyX 2.10.2 under its own name, with the MonoMod.RuntimeDetour 22.7.31.1 the spike proved. -->
+    <Reference Include="0HarmonyX" HintPath="$(HarmonyXDir)netstandard2.0/0HarmonyX.dll" Private="false" />
     <PackageReference Include="MonoMod.RuntimeDetour" Version="22.7.31.1" />
   </ItemGroup>
 </Project>

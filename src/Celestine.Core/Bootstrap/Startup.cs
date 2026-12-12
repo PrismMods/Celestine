@@ -74,7 +74,7 @@ internal static class Startup
             : GameRoot.From(exe);
     }
 
-    // By simple name: 0Harmony asks for Mono.Cecil 0.10.4 and nothing redirects it to the shipped 0.11.4 (spike).
+    // By simple name: 0HarmonyX asks for Mono.Cecil 0.10.4 and nothing redirects it to the shipped 0.11.4 (spike).
     static Assembly? Resolve(object? sender, ResolveEventArgs e)
     {
         try
@@ -240,7 +240,7 @@ internal static class Startup
         NativeLoader.UnloadAll(loaded, Log);
     }
 
-    // At the first UMM mod only: a launch without one never loads UnityModManager.dll or 0Harmony_UMM.dll.
+    // At the first UMM mod only: a launch without one never loads UnityModManager.dll or 0Harmony.dll.
     // By reflection, since the facade references Core; LoadFrom matches what Resolve returns for "UnityModManager".
     static IForeignHost UmmHost()
     {
