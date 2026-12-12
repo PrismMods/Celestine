@@ -71,7 +71,10 @@ internal sealed class ModPage
     readonly Action<Exception>? _failed;
     bool _broken, _degraded;
 
-    public ModPage(Action<Exception>? failed = null) { _before = Before; _after = After; _failed = failed; }
+    /// <param name="loose">The mod's nested toggles already seen off with their rows (kept across launches); grows as the page learns more.</param>
+    /// <param name="learned">Called when <paramref name="loose"/> grew, to keep it.</param>
+    public ModPage(Action<Exception>? failed = null, HashSet<string>? loose = null, Action? learned = null)
+    { _before = Before; _after = After; _failed = failed; _loose = loose ?? new(); _learned = learned; _looseSeen = _loose.Count; }
 
     public void Open(PagePath? p)
     {
@@ -124,13 +127,22 @@ internal sealed class ModPage
     /// section is the probe: its arrow open, everything else hidden, so the mod draws the opened body unseen and the next
     /// record holds it. A path whose section is gone opens the root.
     /// </summary>
-    readonly HashSet<string> _loose = new();
+    readonly HashSet<string> _loose;
+    readonly Action? _learned;
+    int _looseSeen;
 
     internal IReadOnlyList<PageDecision> Decide(IReadOnlyList<PageItem> last)
     {
         _marks.Clear(); _rows.Clear(); _level = null;
         var st = _structure = PageStructure.Read(last);
-        st.Loose = _loose; // ponytail: per session; a toggle seen only on still opens a page until it is seen off
+        // A toggle seen only on still opens a page until it is seen off (once per install: the set is kept).
+        st.Loose = _loose;
+        try { return Plan(last, st); }
+        finally { if (_loose.Count != _looseSeen) { _looseSeen = _loose.Count; _learned?.Invoke(); } }
+    }
+
+    PageDecision[] Plan(IReadOnlyList<PageItem> last, PageStructure st)
+    {
         // A page of one section (KeyLimiter's 키 제한) opens it: its settings are the top page.
         _flat = !st.Fallback && st.Sections.Count == 1 && st.StrayArrows.Count == 0 && Alone(last, st.Sections[0]);
         if (_flat && Path == null) Open(new PagePath(st.Sections[0].Position, st.Sections[0].Title));

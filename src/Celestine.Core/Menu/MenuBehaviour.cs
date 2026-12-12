@@ -1270,9 +1270,22 @@ public sealed class MenuBehaviour : MonoBehaviour
     (ModPage Page, Action Draw) Page(MenuRow row)
     {
         if (!_pages.TryGetValue(row.Id, out var p))
-            _pages[row.Id] = p = (new ModPage(ex => _log.Error($"menu: mod page drawing failed for {row.Id} (a Celestine error; the page now draws as the mod does)", ex)), row.DrawCustom);
+        {
+            // Kept in the same file shape as mods-off.json, one "id\ttitle" per learned toggle.
+            var hints = _hints ??= _paths == null ? new HashSet<string>() : OffList.Read(_paths.PageHintsPath, _log);
+            var prefix = row.Id + "\t";
+            var loose = new HashSet<string>(hints.Where(h => h.StartsWith(prefix, StringComparison.Ordinal)).Select(h => h.Substring(prefix.Length)));
+            void Learned()
+            {
+                foreach (var t in loose) hints.Add(prefix + t);
+                if (_paths == null) return;
+                try { OffList.Write(_paths.PageHintsPath, hints); } catch (Exception e) { _log.Error("menu: could not save " + _paths.PageHintsPath, e); }
+            }
+            _pages[row.Id] = p = (new ModPage(ex => _log.Error($"menu: mod page drawing failed for {row.Id} (a Celestine error; the page now draws as the mod does)", ex), loose, Learned), row.DrawCustom);
+        }
         return p;
     }
+    HashSet<string>? _hints;
 
     /// <summary>
     /// The pane title: the path bar on a mod page ("JipperResourcePack › 상태창 › 진행도 색"; the mod's name goes back to the root), the

@@ -193,6 +193,30 @@ public class ModPageTests
         Assert.That(d[34], Is.EqualTo(Show), "BPM 색: the mod's own Button title on a chevron row (M16)"); Assert.That(d[35], Is.EqualTo(Show), "색상 초기화 stays");
     }
 
+    // JRP's 키 제한 키 자동 설정 is on at first sight, its 키뷰어 스타일 rows after it: only seeing it off shows they are
+    // the page's own. What a page learns is handed back to be kept, and a page given it starts from it (the next launch).
+    [Test]
+    public void LooseToggle_Learned_KeptForTheNextPage()
+    {
+        var kv = Load("jrp-keyviewer");
+        int t = kv.FindIndex(x => x.Text.StartsWith("키 제한"));
+        var off = kv.ToList(); off[t] = off[t] with { Value = "0" };
+        var sec = PageStructure.Read(kv).Sections.First(x => x.Title == "키뷰어");
+        var path = new PagePath(sec.Position, sec.Title);
+        var kept = new HashSet<string>();
+        int learned = 0;
+        var page = new ModPage(null, kept, () => learned++);
+        page.Open(path);
+        for (int pass = 0; pass < 3; pass++) page.Decide(off);
+        Assert.That(kept, Does.Contain("키 제한 키 자동 설정"));
+        Assert.That(learned, Is.EqualTo(1), "once, when it grew; not on every pass");
+
+        var next = new ModPage(null, kept);
+        next.Open(path);
+        for (int pass = 0; pass < 3; pass++) next.Decide(kv);
+        Assert.That(next.Rows.Single(r => r.Start == t).Section, Is.LessThan(0), "on, it opens no page");
+    }
+
     [Test]
     public void NestedPage_ToggleWithSettings()
     {
