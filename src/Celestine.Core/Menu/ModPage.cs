@@ -148,6 +148,7 @@ internal sealed class ModPage
     readonly HashSet<string> _loose, _gated;
     readonly Action? _learned;
     int _seen;
+    bool _rehearse; // input came since the last Layout: the next records the mod's page before planning it
     HashSet<string> _owns = new();
     int Learnt => _loose.Count + _gated.Count + _owns.Count;
 
@@ -498,6 +499,19 @@ internal sealed class ModPage
         var type = Event.current.type; // controls Use() the event, so read it first
         var session = PageSession.Current;
         if (type == EventType.Layout) { _paneRight = paneRight; _gap = s.Px(6); }
+        PageHooks.ListButton = s.ListButton;
+        PageHooks.Styles = s;
+        // After input the mod's page may have changed shape (a switch turned on shows its settings): planned from the
+        // last frame's record, everything after the change would hide for a frame, a flicker. So the mod's draw runs
+        // once first with every control hidden, only recorded, and this frame is planned from what it draws now.
+        if (type == EventType.Layout && _rehearse && _last.Count > 0 && !_broken)
+        {
+            _rehearse = false;
+            session.Begin(Array.Empty<PageItem>(), Array.Empty<PageDecision>());
+            try { drawCustom(); }
+            finally { var record = session.End(); if (record.Count > 0) _last = record; }
+        }
+        if (type is EventType.MouseDown or EventType.MouseUp or EventType.KeyDown) _rehearse = true;
         if (type == EventType.Layout)
         {
             _planned = _last;
@@ -522,8 +536,6 @@ internal sealed class ModPage
             if (!_rootPlan && _scrollH > 0) session.ScrollTarget = _scrollH + paneFree;
         }
         session.ScrollHeight = 0; // a Repaint that draws no scroll view leaves 0: nothing to grow
-        PageHooks.ListButton = s.ListButton;
-        PageHooks.Styles = s;
         try { drawCustom(); }
         finally
         {
