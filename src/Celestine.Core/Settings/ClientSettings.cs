@@ -13,6 +13,8 @@ internal sealed class ClientSettings
 
     // How long a mod's sub-page takes to slide in, in milliseconds; 0 turns motion off.
     [Slider("Animation", 0, 400, 25)] public int animationMs = (int)Normal;
+    // Covers ADOFAI's startup while mods load across frames (LoadingScreen); off loads them in one block.
+    [Toggle("Loading screen")] public bool loadingScreen = true;
     // The loading screen opens its details itself, and names the mod it is on; off, it shows "5/14" until Tab.
     [Toggle("Always show detailed loading bar")] public bool detailedLoading;
     // Opens the menu once the warm-up has drawn it, at the splash.

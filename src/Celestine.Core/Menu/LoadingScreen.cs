@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using UnityEngine;
@@ -9,7 +10,7 @@ using UnityEngine.SceneManagement;
 namespace Celestine;
 
 /// <summary>
-/// Covers ADOFAI's startup while mods load one per frame (docs/superpowers/specs/2026-12-11-loading-screen-design.md):
+/// Covers ADOFAI's startup while mods load across frames (docs/superpowers/specs/2026-12-11-loading-screen-design.md):
 /// holds the splash, loads, builds the menu, lets the splash go on, and fades once the next scene has drawn.
 /// </summary>
 internal sealed class LoadingScreen : MonoBehaviour
@@ -62,11 +63,18 @@ internal sealed class LoadingScreen : MonoBehaviour
         // StartCoroutine runs to the first yield inside scnSplash.Start: draw the screen before the first mod loads.
         yield return null;
 
-        // Loading: one mod per frame. A throw ends loading; what loaded stays loaded.
+        // Loading: mods start until the frame has taken 50 ms, so quick ones don't each wait for the screen's next
+        // refresh. A throw ends loading; what loaded stays loaded.
         // The next mod waits while the details open or close: a mod can hold its frame for over a second, which
         // would be the whole motion. A press costs that one motion.
         _each = Startup.Each(run);
-        while (LoadNext()) do yield return null; while (_t != (DetailsOpen ? 1f : 0f));
+        var frame = Stopwatch.StartNew();
+        while (LoadNext())
+        {
+            if (frame.ElapsedMilliseconds < 50 && _t == (DetailsOpen ? 1f : 0f)) continue;
+            do yield return null; while (_t != (DetailsOpen ? 1f : 0f));
+            frame.Restart();
+        }
 
         _p.Phase = LoadPhase.Preparing;
         yield return null; // draw "Preparing menu" before the menu's build

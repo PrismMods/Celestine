@@ -29,8 +29,6 @@ internal sealed class CelestineSettings
     [Slider("Menu size", 0.6f, 1.6f, 0.05f)] public float uiSize = 1f;
     // 0 the game's language, 1 English, 2 Korean, 3 Simplified Chinese (MenuText.Resolve).
     [Slider("Language", 0, 3, 1)] public int language;
-    // Covers ADOFAI's startup while mods load one per frame (LoadingScreen); off loads them in one block, as before.
-    [Toggle("Loading screen")] public bool loadingScreen = true;
 }
 
 /// <summary>
@@ -805,7 +803,6 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
 
-        SwitchRow(s, MenuText.T("Loading screen"), _cfg.loadingScreen, v => _cfg.loadingScreen = v);
 
         GUILayout.Space(s.Px(8));
         GUILayout.BeginHorizontal();
@@ -1112,21 +1109,6 @@ public sealed class MenuBehaviour : MonoBehaviour
     int _moveDir = 1;
     string[]? _langNames; // the Language dropdown's options; "简体中文*": machine translated
     // The language row's choices after "Game language", in their own languages; the Chinese is machine translated.
-
-    // A label and a switch for one of Celestine's own settings; a flip is saved at once.
-    void SwitchRow(MenuStyles s, string label, bool on, Action<bool> set)
-    {
-        GUILayout.Space(s.Px(8));
-        GUILayout.BeginHorizontal();
-        GUILayout.Label(label, s.Label, GUILayout.Width(s.Px(160)), GUILayout.Height(s.ControlH));
-        if (s.DrawSwitch(on) != on)
-        {
-            set(!on);
-            try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error($"menu: could not save {label.ToLowerInvariant()}", e); }
-        }
-        GUILayout.FlexibleSpace();
-        GUILayout.EndHorizontal();
-    }
 
     const float FullSize = 1.25f; // the 100% menu, over the screen's own scale
     static readonly float[] MenuSizes = { 0.8f, 0.9f, 1f, 1.2f };

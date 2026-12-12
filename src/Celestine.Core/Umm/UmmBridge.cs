@@ -809,34 +809,18 @@ public static class UmmBridge
     /// </summary>
     internal static void ClaimJALibPatchTargets()
     {
-        var files = ModAssemblies.ModDirs().Where(Directory.Exists).SelectMany(d =>
-        {
-            try { return Directory.GetFiles(d, "*.dll", SearchOption.AllDirectories); }
-            catch { return Array.Empty<string>(); }
-        }).Distinct().ToList();
-
         // One index of the loaded types for the whole scan: TypeByName walks every type per lookup, and misses are
         // normal here (another game version's class, a mod not loaded yet).
         var types = new Lazy<Dictionary<string, Type>>(IndexLoadedTypes);
         var claimed = new HashSet<string>();
-        foreach (var file in files)
+        foreach (var (file, claims) in JALibClaims.Of(ModAssemblies.ModDirs()))
         {
             try
             {
-                // Decoding [JAPatch] resolves JALib for its PatchType enum; disposed per file so no handle stays open.
-                using var resolver = ModAssemblies.CecilResolver(file);
-                using var asm = AssemblyDefinition.ReadAssembly(file, new ReaderParameters { AssemblyResolver = resolver });
-                if (asm.Name.Name != "JALib" && asm.MainModule.AssemblyReferences.All(r => r.Name != "JALib")) continue;
-
-                foreach (var type in asm.MainModule.GetTypes())
-                foreach (var method in type.Methods)
-                foreach (var attr in method.CustomAttributes)
+                foreach (var claim in claims.GetAwaiter().GetResult())
                 {
-                    if (attr.AttributeType.FullName != "JALib.Core.Patch.JAPatchAttribute") continue;
-                    // [JAPatch(Type or string class, string method, PatchType, bool)]
-                    var args = attr.ConstructorArguments;
-                    if (args.Count < 2 || args[1].Value is not string methodName) continue;
-                    var target = args[0].Value switch
+                    var methodName = claim.Method;
+                    var target = claim.Target switch
                     {
                         TypeReference t => ResolveClaimType(t, types.Value),
                         string name => ResolveClaimType(name, types.Value),
@@ -855,7 +839,7 @@ public static class UmmBridge
                     };
                     foreach (var m in candidates)
                     {
-                        ClaimedBy[m] = type.FullName.Replace('/', '+');
+                        ClaimedBy[m] = claim.Patch;
                         if (ClaimNative(m))
                             claimed.Add(Describe(m));
                     }

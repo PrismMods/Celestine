@@ -29,7 +29,7 @@ public class SettingsTests
     static string TempDir() => Path.Combine(Path.GetTempPath(), "celestine-settings-" + Guid.NewGuid().ToString("N"));
 
     [Test]
-    public void TheLoadingScreen_IsOnByDefault() => Assert.That(new CelestineSettings().loadingScreen, Is.True);
+    public void TheLoadingScreen_IsOnByDefault() => Assert.That(new ClientSettings().loadingScreen, Is.True);
 
     [Test]
     public void TheClientsSettings_AreReadAndNeverWritten()
@@ -42,9 +42,9 @@ public class SettingsTests
             Assert.That(File.Exists(Path.Combine(dir, "client.json")), Is.False);
             Directory.CreateDirectory(dir);
             // As Celestine Client writes it (LoaderSettings in its core/).
-            File.WriteAllText(Path.Combine(dir, "client.json"), "{\"animationMs\":75,\"detailedLoading\":true,\"openOnStart\":false}");
+            File.WriteAllText(Path.Combine(dir, "client.json"), "{\"animationMs\":75,\"loadingScreen\":false,\"detailedLoading\":true,\"openOnStart\":false}");
             c = ClientSettings.Read(new ListLog(), dir);
-            Assert.That((c.animationMs, c.detailedLoading, c.openOnStart), Is.EqualTo((75, true, false)));
+            Assert.That((c.animationMs, c.loadingScreen, c.detailedLoading, c.openOnStart), Is.EqualTo((75, false, true, false)));
             Assert.That(c.Time(0.25f), Is.EqualTo(0.125f).Within(1e-6f));
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }

@@ -68,7 +68,6 @@ public static class MenuText
         ["Menu key"] = ("메뉴 키", "菜单键"),
         ["Press keys… (Esc cancels)"] = ("키를 누르세요… (Esc로 취소)", "请按键…（Esc 取消）"),
         ["Press a key… (Esc cancels)"] = ("키를 누르세요… (Esc로 취소)", "请按键…（Esc 取消）"),
-        ["Loading screen"] = ("로딩 화면", "加载画面"),
         ["Menu size"] = ("메뉴 크기", "菜单大小"),
         ["Language"] = ("언어", "语言"),
         ["Game language"] = ("게임 언어", "跟随游戏"),

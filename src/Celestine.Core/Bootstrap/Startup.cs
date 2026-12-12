@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using HarmonyLib;
 using UnityEngine;
 
@@ -112,6 +113,47 @@ internal static class Startup
         AppDomain.CurrentDomain.AssemblyLoad -= OnAssemblyLoad;
         try { Patching.Init(Log); } catch (Exception e) { Fail("Patching.Init", e); }
         try { StartupPatches.Install(acs, _paths.Root, Log); } catch (Exception e) { Fail("patching scnSplash.Start", e); }
+        try { ReadAhead(_paths, Log); } catch (Exception e) { Fail("reading mods ahead", e); }
+    }
+
+    static Task<(IReadOnlyList<ModCandidate> Mods, IReadOnlyList<Planned> Plan, double Ms)>? _ahead;
+
+    // ADOFAI takes over two seconds from here to its splash, where mods may load: what needs no Unity and no mod code
+    // runs meanwhile on other threads. Mods themselves start on the main thread, in order.
+    internal static void ReadAhead(GamePaths paths, ILog log)
+    {
+        _ahead = Task.Run(() =>
+        {
+            var clock = Stopwatch.StartNew();
+            var mods = Discovery.Scan(paths, log);
+            return (mods, LoadOrder.Plan(mods), clock.Elapsed.TotalMilliseconds);
+        });
+        Task.Run(() =>
+        {
+            try { JALibClaims.ReadAhead(paths.ModsDir); } catch (Exception e) { Fail("reading JALib mods ahead", e); }
+        });
+    }
+
+    /// <summary>The mods and their order as read ahead; read now when that did not start or failed.</summary>
+    internal static (IReadOnlyList<ModCandidate> Mods, IReadOnlyList<Planned> Plan) Mods(GamePaths paths, ILog log)
+    {
+        var ahead = Interlocked.Exchange(ref _ahead, null);
+        if (ahead != null)
+        {
+            try
+            {
+                var clock = Stopwatch.StartNew();
+                var (read, order, ms) = ahead.GetAwaiter().GetResult();
+                log.Info($"loading starts{SinceStart()}; {read.Count} mods read ahead in {ms:0} ms, waited {clock.Elapsed.TotalMilliseconds:0} ms for them");
+                return (read, order);
+            }
+            catch (Exception e) { Fail("reading mods ahead", e); }
+        }
+        IReadOnlyList<ModCandidate> mods = Array.Empty<ModCandidate>();
+        IReadOnlyList<Planned> plan = Array.Empty<Planned>();
+        try { mods = Discovery.Scan(paths, log); } catch (Exception e) { Fail("discovery", e); }
+        try { plan = LoadOrder.Plan(mods); } catch (Exception e) { Fail("load order", e); }
+        return (mods, plan);
     }
 
     /// <summary>One launch's load: what Begin found, filled by Each, closed by Finish.</summary>
@@ -138,7 +180,7 @@ internal static class Startup
         try { MarkModded(); } catch (Exception e) { Fail("marking the game log as modded", e); }
         var run = Begin();
         var screen = true;
-        try { screen = LoadingScreenOn(run.Store); } catch (Exception e) { Fail("reading the loading screen setting", e); }
+        try { screen = LoadingScreenOn(); } catch (Exception e) { Fail("reading the loading screen setting", e); }
         if (screen && SplashGate.Installed)
         {
             try { ShowLoadingScreen(run); return; } catch (Exception e) { Fail("showing the loading screen", e); }
@@ -163,8 +205,7 @@ internal static class Startup
     {
         OwnMenuKeys.TrackLoads(); // before any mod loads, so Quartz.Bootstrap is seen loading Quartz
         var r = new LoadRun { Store = new SettingsStore(_paths.SettingsDir, Log) };
-        try { r.Mods = Discovery.Scan(_paths, Log); } catch (Exception e) { Fail("discovery", e); }
-        try { r.Plan = LoadOrder.Plan(r.Mods); } catch (Exception e) { Fail("load order", e); }
+        (r.Mods, r.Plan) = Mods(_paths, Log);
         try { r.Off = OffList.AtLaunch(_paths, Path.GetDirectoryName(typeof(object).Assembly.Location)!, Log); } catch (Exception e) { Fail("reading the off list", e); }
         try { r.Crashed = ApplyCrashGuard(_paths, r.Off, r.Plan.Select(p => p.Mod.Id), Log); } catch (Exception e) { Fail("crash guard", e); }
         // Before any mod loads: its errors during OnLoad count. Mods load between Begin and Finish.
@@ -217,10 +258,9 @@ internal static class Startup
         try { SubscribeQuit(() => OnQuit(session?.Loaded ?? loaded)); } catch (Exception e) { Fail("subscribing to quit", e); }
     }
 
-    // CelestineSettings has Unity-typed fields: read in its own method, so a type that won't load fails here, not LoadMods.
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    static bool LoadingScreenOn(SettingsStore store) => store.LoadOrCreate<CelestineSettings>("celestine").loadingScreen;
+    static bool LoadingScreenOn() => ClientSettings.Read(Log, _paths.SettingsDir).loadingScreen;
 
+    // CelestineSettings has Unity-typed fields: read in its own method, so a type that won't load fails here, not LoadMods.
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void SetLanguage(SettingsStore store)
     {
