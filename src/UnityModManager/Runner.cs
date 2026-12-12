@@ -9,7 +9,8 @@ namespace Celestine;
 
 /// <summary>
 /// UMM's per-frame callbacks for started, active mods, with the deltas UMM passes. A throwing callback is logged
-/// once per mod and callback, then only counted (the counts are logged when the mod unloads, at quit); the other mods still run.
+/// once per mod and callback, then only counted (the counts are logged when the mod unloads, at quit), and each one goes to the
+/// diagnosis; the other mods still run.
 /// </summary>
 internal sealed class Runner : MonoBehaviour
 {
@@ -45,6 +46,7 @@ internal sealed class Runner : MonoBehaviour
                 Errors.TryGetValue(key, out var n);
                 Errors[key] = n + 1;
                 if (n == 0) UnityModManager.Logger.Sink.Error($"{key.Item1}: {callback} threw (further errors counted)", x);
+                ModErrors.Report(key.Item1, callback + " threw", x); // every time: the diagnosis counts and dedupes
             }
         }
     }

@@ -585,6 +585,20 @@ public class ReloadTests
     }
 
     [Test]
+    public void Switch_WaitingForRestart_NoRestarted()
+    {
+        var dir = UmmFixture.Write(_paths.ModsDir, "u", "NoToggle.Load").Path;
+        UmmFixture.Edit(dir, reloadable: false, name: "Rl" + Guid.NewGuid().ToString("N"));
+        var s = Start();
+        var seen = new List<string>();
+        s.Restarted += seen.Add;
+
+        Assert.That(s.Switch("u", false).Live, Is.False);
+
+        Assert.That(seen, Is.Empty, "still running: what the diagnosis learned about it stands");
+    }
+
+    [Test]
     public void Reload_RaisesRestarted_ForSet()
     {
         NativeMod("lib", "Plain");

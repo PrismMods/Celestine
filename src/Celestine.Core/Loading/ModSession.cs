@@ -57,7 +57,10 @@ internal sealed class ModSession
         _rows = MenuModel.Build(loaded, report).ToList();
     }
 
-    /// <summary>Raised for each mod whose code or state a switch or reload is about to change, so what was learned about its old run (diagnosis) can go.</summary>
+    /// <summary>
+    /// Raised for each mod about to start fresh or be unloaded, so what was learned about its old run (diagnosis) can go.
+    /// Not for a switch that waits for the restart or only flips a mod's own toggle: the same copy keeps running.
+    /// </summary>
     internal event Action<string>? Restarted;
 
     void Restart(string id)
@@ -116,8 +119,6 @@ internal sealed class ModSession
     public SwitchPreview Switch(string id, bool on)
     {
         var (group, unload, preview) = Group(id, on);
-        foreach (var p in group) Restart(p.Mod.Id);
-        foreach (var u in unload) Restart(u);
         foreach (var p in group)
             if (on) _off.Remove(p.Mod.Id); else _off.Add(p.Mod.Id);
         try { OffList.Write(_paths.OffListPath, _off); }
@@ -138,7 +139,7 @@ internal sealed class ModSession
             // Dependents first, as at quit.
             foreach (var p in _plan.Where(p => unload.Contains(p.Mod.Id) || group.Contains(p)).Reverse())
             {
-                if (unload.Contains(p.Mod.Id)) { Teardown(p.Mod); _report.Set(p.Mod, ModState.Off, null); }
+                if (unload.Contains(p.Mod.Id)) { Restart(p.Mod.Id); Teardown(p.Mod); _report.Set(p.Mod, ModState.Off, null); }
                 else if (Running(p.Mod.Id)) SetEnabled(p.Mod, false);
             }
             Refresh(unload);

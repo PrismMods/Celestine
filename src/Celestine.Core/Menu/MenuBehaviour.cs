@@ -87,6 +87,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     readonly Dictionary<string, ReloadState?> _reload = new(); // per mod the pane drew, until the next reload
     string? _reloadPending; // the mod whose Reload was clicked; reloaded at the next Layout event
     (string Id, bool On)? _switchPending; // the mod whose switch was flipped; switched at the next Layout event
+    bool _switchFromCard; // _switchPending came from the notice card
     (string Id, string? Line)? _also; // the selected mod's "Also turns off/on" line
     int _restarts; // how many switches wait for the restart, as of the last Refresh
     bool _restartPress, _restartCancel, _restartAsk; // Restart or Cancel clicked (acted on at the next Layout); the level editor's question up
@@ -174,10 +175,15 @@ public sealed class MenuBehaviour : MonoBehaviour
         var (id, on) = _switchPending!.Value;
         _switchPending = null;
         FlushDirty();
+        var fromCard = _switchFromCard;
+        _switchFromCard = false;
         var before = _rows.ToArray();
-        try { _session!.Switch(id, on); }
+        SwitchPreview? done = null;
+        try { done = _session!.Switch(id, on); }
         catch (Exception e) { _log.Error($"menu: switching {id} {(on ? "on" : "off")} failed", e); }
         Changed(new HashSet<string>(before.Where((r, i) => !ReferenceEquals(r, _rows[i])).Select(r => r.Id), StringComparer.OrdinalIgnoreCase));
+        // The card's switch waits for the restart: open the menu, whose restart bar says so, or the click shows nothing.
+        if (fromCard && done is { Live: false } && !_visible) Toggle();
     }
 
     // After a reload or switch replaced the rows of <ids>: what was kept for their old copies goes.
@@ -667,7 +673,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             : FirstLine(row.Error) ?? MenuText.T(StateNames[(int)row.State]));
     }
 
-    int ProblemCount(MenuRow row) => _diagnosis?.ProblemsOf(row.Id).Count ?? 0;
+    int ProblemCount(MenuRow row) => _diagnosis?.ProblemCount(row.Id) ?? 0;
 
     /// <summary>Makes the group just drawn open <paramref name="id"/>'s pane on a click.</summary>
     void Selectable(MenuStyles s, string id, bool chosen)
@@ -817,6 +823,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     sealed class ProblemView
     {
         public int Stamp;
+        public int[] Counts = null!;
         public GUIContent[] Kind = null!, Advice = null!, Count = null!;
         public GUIContent Details = null!;
     }
@@ -826,7 +833,8 @@ public sealed class MenuBehaviour : MonoBehaviour
     GUIContent? _updateC, _checkC, _turnOffC, _detailsC, _notifyC, _problemsC;
 
     // The pane's Problems section: per problem its kind, advice and count; then Update (or where to look), Turn off, Details.
-    // Its text is rebuilt only when the problems change, which happens in Pump between frames, so a frame's passes match.
+    // Its text changes only when the problems do, which happens in Pump between frames, so a frame's passes match.
+    // A new problem or language rebuilds it; a count that rose only re-labels that count.
     void DrawProblems(MenuStyles s, MenuRow row)
     {
         var ps = _diagnosis?.ProblemsOf(row.Id);
@@ -844,8 +852,10 @@ public sealed class MenuBehaviour : MonoBehaviour
             return;
         }
         var stamp = (int)MenuText.Current;
-        foreach (var p in ps) stamp = unchecked(stamp * 31 + p.Count + (p.Detail?.GetHashCode() ?? 0));
-        if (!_problemViews.TryGetValue(row.Id, out var v) || v.Stamp != stamp) _problemViews[row.Id] = v = BuildProblems(ps, stamp);
+        foreach (var p in ps) stamp = unchecked(stamp * 31 + (int)p.Kind + (p.Detail?.GetHashCode() ?? 0));
+        if (!_problemViews.TryGetValue(row.Id, out var v) || v.Stamp != stamp || v.Counts.Length != ps.Count) _problemViews[row.Id] = v = BuildProblems(ps, stamp);
+        for (var i = 0; i < ps.Count; i++)
+            if (v.Counts[i] != ps[i].Count) v.Count[i].text = MenuText.T("{0} errors", v.Counts[i] = ps[i].Count);
         _problemsC ??= new GUIContent(MenuText.T("Problems"));
         _updateC ??= new GUIContent(MenuText.T("Update")); _checkC ??= new GUIContent(MenuText.T("Check for a newer version"));
         _turnOffC ??= new GUIContent(MenuText.T("Turn off")); _detailsC ??= new GUIContent(MenuText.T("Details"));
@@ -873,6 +883,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (muted && GUILayout.Button(_notifyC, s.Button, GUILayout.ExpandWidth(false))) _diagnosis.Unmute(row.Id);
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
+        if (_session != null && _session.IsOn(row.Id) && AlsoLine(row) is { } also) GUILayout.Label(also, s.Note); // the switch's line: on, it says "turns off"
         if (open) GUILayout.Label(v.Details, s.Note);
         GUILayout.Space(s.Px(10));
     }
@@ -885,6 +896,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             Kind = ps.Select(p => new GUIContent(NoticeText.KindLine(p.Kind, p.Detail))).ToArray(),
             Advice = ps.Select(p => new GUIContent(NoticeText.Advice(p.Kind))).ToArray(),
             Count = ps.Select(p => new GUIContent(MenuText.T("{0} errors", p.Count))).ToArray(),
+            Counts = ps.Select(p => p.Count).ToArray(),
         };
         var sb = new System.Text.StringBuilder();
         foreach (var p in ps)
@@ -907,7 +919,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         catch (Exception e) { _log.Error($"menu: could not open {url}", e); }
     }
 
-    // ---- the notice card: bottom-right, menu open or closed; the game gets no input while the pointer is over it ----
+    // ---- the notice card: bottom-right, menu open or closed; the game gets no mouse input while the pointer is over it ----
     sealed class NoticeView
     {
         public Notice For = null!;
@@ -917,6 +929,8 @@ public sealed class MenuBehaviour : MonoBehaviour
         public GUIContent? Body;
         public GUIContent[] Buttons = null!, Names = null!; // Buttons: TurnOff, Ignore, Mute, TurnOn, KeepOff
         public float[] ButtonW = null!;
+        public GUIContent?[] Also = null!; // per candidate: what its Turn off also turns off, as the switch says
+        public float[] AlsoH = null!;
         public float W, H, TitleH, BodyH;
     }
 
@@ -947,8 +961,21 @@ public sealed class MenuBehaviour : MonoBehaviour
         v.TitleH = s.NoticeTitle.CalcHeight(v.Title, inner);
         v.BodyH = v.Body == null ? 0 : s.Note.CalcHeight(v.Body, inner);
         var rows = n.Crash ? 1 : (_session != null ? n.Mods.Count : 0) + 1;
-        v.H = 2 * p + v.TitleH + (v.Body == null ? 0 : g / 2 + v.BodyH) + g + rows * s.ControlH + (rows - 1) * g;
+        v.Also = n.Mods.Select(id => n.Crash || _session == null ? null : AlsoTurnsOff(id)).ToArray();
+        v.AlsoH = v.Also.Select(a => a == null ? 0 : s.Note.CalcHeight(a, inner)).ToArray();
+        v.H = 2 * p + v.TitleH + (v.Body == null ? 0 : g / 2 + v.BodyH) + g + rows * s.ControlH + (rows - 1) * g
+            + v.Also.Select((a, i) => a == null ? 0 : g / 2 + v.AlsoH[i]).Sum();
         return v;
+    }
+
+    GUIContent? AlsoTurnsOff(string id)
+    {
+        try
+        {
+            return _session!.Preview(id, false).Also is { Count: > 0 } also
+                ? new GUIContent(MenuText.T("Also turns off: {0}", string.Join(", ", also))) : null;
+        }
+        catch (Exception e) { _log.Error($"menu: checking what switching {id} changes failed", e); return null; }
     }
 
     void DrawNotice(Event e)
@@ -983,7 +1010,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                 var bx = x;
                 if (_session != null)
                 {
-                    if (NoticeButton(e, new Rect(bx, y, v.ButtonW[BTurnOn], h), v.Buttons[BTurnOn], s.Primary, id++)) { _switchPending = (n.Mods[0], true); _diagnosis!.Dismiss(); return; }
+                    if (NoticeButton(e, new Rect(bx, y, v.ButtonW[BTurnOn], h), v.Buttons[BTurnOn], s.Primary, id++)) { _switchPending = (n.Mods[0], true); _switchFromCard = true; _diagnosis!.Dismiss(); return; }
                     bx += v.ButtonW[BTurnOn] + g;
                 }
                 if (NoticeButton(e, new Rect(bx, y, v.ButtonW[BKeepOff], h), v.Buttons[BKeepOff], s.Button, id++)) { _diagnosis!.Dismiss(); return; }
@@ -997,7 +1024,12 @@ public sealed class MenuBehaviour : MonoBehaviour
                     if (multi && paint) s.Name.Draw(new Rect(x, y, inner - bw - g, h), v.Names[i], false, false, false, false);
                     if (NoticeButton(e, new Rect(multi ? x + inner - bw : x, y, bw, h), v.Buttons[BTurnOff], s.Primary, id++))
                     {
-                        _switchPending = (n.Mods[i], false); _diagnosis!.Dismiss(); return;
+                        _switchPending = (n.Mods[i], false); _switchFromCard = true; _diagnosis!.Dismiss(); return;
+                    }
+                    if (v.Also[i] is { } also)
+                    {
+                        if (paint) s.Note.Draw(new Rect(x, y + h + g / 2, inner, v.AlsoH[i]), also, false, false, false, false);
+                        y += g / 2 + v.AlsoH[i];
                     }
                 }
                 if (NoticeButton(e, new Rect(x, y, v.ButtonW[BIgnore], h), v.Buttons[BIgnore], s.Button, id++)) { _diagnosis!.Ignore(n); _diagnosis.Dismiss(); return; }

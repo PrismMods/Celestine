@@ -16,7 +16,7 @@ sealed record Notice(IReadOnlyList<string> Mods, ProblemKind Kind, string Detail
 /// </summary>
 sealed class Diagnosis
 {
-    internal const int MaxParsed = 1000;
+    internal const int MaxParsed = 1000, MaxProblems = 20;
     const int Burst = 10, BurstSeconds = 10, MaxPendingKeys = 1000;
 
     sealed class Entry
@@ -129,8 +129,12 @@ sealed class Diagnosis
         {
             if (!_problems.TryGetValue(mod, out var list)) _problems[mod] = list = new();
             var i = list.FindIndex(x => x.Kind == p.Problem.Kind && x.Detail == p.Problem.Detail);
-            if (i < 0) list.Add(new ModProblem(p.Problem.Kind, p.Problem.Detail, en.Text, en.Stack, en.Count, p.Culprits));
-            else list[i] = list[i] with { Count = list[i].Count + en.Count };
+            if (i < 0 && list.Count < MaxProblems) list.Add(new ModProblem(p.Problem.Kind, p.Problem.Detail, en.Text, en.Stack, en.Count, p.Culprits));
+            else
+            {
+                if (i < 0) i = list.Count - 1; // text that never repeats (a time, a beat): past the cap the last entry counts it
+                list[i] = list[i] with { Count = list[i].Count + en.Count };
+            }
         }
 
         var fire = false;
@@ -148,6 +152,9 @@ sealed class Diagnosis
         foreach (var mod in eligible) _notified.Add(mod);
         _notices.Enqueue(new Notice(eligible, p.Problem.Kind, p.Problem.Detail, false));
     }
+
+    /// <summary>How many distinct problems a mod has, without copying them: the row's dot asks every GUI event.</summary>
+    public int ProblemCount(string modId) => _problems.TryGetValue(modId, out var l) ? l.Count : 0;
 
     public IReadOnlyList<ModProblem> ProblemsOf(string modId) =>
         _problems.TryGetValue(modId, out var l) ? l.ToArray() : Array.Empty<ModProblem>();
@@ -171,10 +178,9 @@ sealed class Diagnosis
         _parsed.Clear(); // culprits may differ once the mod's assemblies change
     }
 
-    /// <summary>The game died while this mod was starting (the next launch finds the marker).</summary>
+    /// <summary>The game died while this mod was starting (the next launch finds the marker). Muted or not: the guard turned it off.</summary>
     public void Crashed(string modId)
     {
-        if (_muted.Contains(modId)) return;
         _notified.Add(modId);
         _notices.Enqueue(new Notice(new[] { modId }, ProblemKind.ModError, "", true));
     }

@@ -11,8 +11,8 @@ namespace Celestine;
 /// <summary>
 /// Relays Unity's callbacks to ML mods, as ML 0.7.3's support module (SM_Component, SceneHandler) does: each callback
 /// only to the mods whose type overrides it. A throwing callback is logged once per mod and callback, then only counted
-/// (the counts are logged when the mod unloads, at quit); the other mods still run. OnGUI has its own component, added
-/// only once a mod overrides OnGUI: with none, there is no IMGUI pass for ML at all.
+/// (the counts are logged when the mod unloads, at quit), and each one goes to the diagnosis; the other mods still run.
+/// OnGUI has its own component, added only once a mod overrides OnGUI: with none, there is no IMGUI pass for ML at all.
 /// </summary>
 internal sealed class MelonRunner : MonoBehaviour
 {
@@ -131,6 +131,7 @@ internal sealed class MelonRunner : MonoBehaviour
                 Errors.TryGetValue(key, out var n);
                 Errors[key] = n + 1;
                 if (n == 0) MelonLogger.Sink.Error($"{key.Name}: {c} threw (further errors counted)", x);
+                ModErrors.Report(key.Name, c + " threw", x); // every time: the diagnosis counts and dedupes
             }
         }
     }

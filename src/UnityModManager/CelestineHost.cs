@@ -144,8 +144,8 @@ public sealed class CelestineHost : IForeignHost
         catch (Exception e) { _log.Error($"{id}: reload: {what} threw", e is TargetInvocationException { InnerException: { } inner } ? inner : e); }
     }
 
-    /// <summary>Where a newer version is: the repository, else the home page.</summary>
-    internal static string? UpdateLink(ModInfo info) => info.Repository ?? info.HomePage;
+    /// <summary>Where a newer version is: the home page. Never Repository: that is the JSON UMM's update check downloads.</summary>
+    internal static string? UpdateLink(ModInfo info) => string.IsNullOrEmpty(info.HomePage) ? null : info.HomePage;
 
     sealed class ForeignEntry : IForeignMod
     {

@@ -72,6 +72,21 @@ public class MelonRunnerTests
     }
 
     [Test]
+    public void Runner_ThrowingOnUpdate_ReachesModErrors()
+    {
+        Load("BoomMelon");
+        var d = new Diagnosis(new GamePaths(_root), _log, _ => null, (_, _) => Array.Empty<string>(), () => null);
+        ModErrors.Target = d;
+        try
+        {
+            for (var i = 0; i < 3; i++) RunUpdate();
+            d.Pump();
+            Assert.That(d.ProblemsOf("BoomMelon").Single().Count, Is.EqualTo(3));
+        }
+        finally { ModErrors.Target = null; }
+    }
+
+    [Test]
     public void Runner_OnlyOverridersCalled()
     {
         Load("Updater");

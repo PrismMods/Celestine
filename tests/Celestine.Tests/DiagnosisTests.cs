@@ -227,10 +227,31 @@ public class DiagnosisTests
     }
 
     [Test]
+    public void Problems_ManyDistinct_Capped_CountsStillRight()
+    {
+        for (var i = 0; i < 100; i++) _d.OnLog("boom " + i, StackA, LogType.Exception);
+        _d.OnLog("boom 0", StackA, LogType.Exception);
+        _d.Pump();
+        var ps = _d.ProblemsOf("A");
+        Assert.That(ps, Has.Count.EqualTo(Diagnosis.MaxProblems));
+        Assert.That(ps.Sum(p => p.Count), Is.EqualTo(101));
+        Assert.That(_d.ProblemCount("A"), Is.EqualTo(Diagnosis.MaxProblems));
+    }
+
+    [Test]
     public void Crashed_SetsCrashNotice()
     {
         _d.Crashed("A");
         Assert.That(_d.Pending, Is.EqualTo(new Notice(new[] { "A" }, ProblemKind.ModError, "", true)).Using<Notice>((a, b) => a.Crash == b.Crash && a.Mods.SequenceEqual(b.Mods)));
+    }
+
+    [Test]
+    public void Crashed_Muted_StillNotices()
+    {
+        _d.Mute(new[] { "A" });
+        _d.Crashed("A");
+        Assert.That(_d.Pending is { Crash: true } n && n.Mods.SequenceEqual(new[] { "A" }), Is.True,
+            "mute is about errors: the crash guard always says what it turned off");
     }
 
     [Test]

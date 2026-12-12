@@ -54,11 +54,13 @@ public class NoticeTextTests
 public class UpdateLinkTests
 {
     [Test]
-    public void UpdateLink_PrefersTheRepository_ThenTheHomePage()
+    public void UpdateLink_HomePageOnly_NeverTheRepositoryJson()
     {
         var both = new UnityModManager.ModInfo { Repository = "https://r.example/repo.json", HomePage = "https://h.example/" };
-        Assert.That(CelestineHost.UpdateLink(both), Is.EqualTo("https://r.example/repo.json"));
-        both.Repository = null;
         Assert.That(CelestineHost.UpdateLink(both), Is.EqualTo("https://h.example/"));
+        both.HomePage = "";
+        Assert.That(CelestineHost.UpdateLink(both), Is.Null, "an empty home page is no link; the repository is UMM's update JSON");
+        both.HomePage = null;
+        Assert.That(CelestineHost.UpdateLink(both), Is.Null);
     }
 }

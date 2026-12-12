@@ -95,6 +95,24 @@ public class UmmRunnerTests
     }
 
     [Test]
+    public void Runner_ThrowingMod_ReachesModErrors()
+    {
+        var paths = new GamePaths(_root);
+        var log = new ListLog();
+        var d = new Diagnosis(paths, log, _ => null, (_, _) => Array.Empty<string>(), () => null);
+        new CelestineHost(paths, log).Load(UmmFixture.Write(paths.ModsDir, "thrower", "ReturnsVoid.Load"), null);
+        UnityModManager.FindMod("thrower")!.OnUpdate = (_, _) => throw new InvalidOperationException("update boom");
+        ModErrors.Target = d;
+        try
+        {
+            for (var i = 0; i < 3; i++) Runner.Tick("OnUpdate", e => e.OnUpdate, 0f);
+            d.Pump();
+            Assert.That(d.ProblemsOf("thrower").Single().Count, Is.EqualTo(3));
+        }
+        finally { ModErrors.Target = null; }
+    }
+
+    [Test]
     public void Runner_SkipsInactiveEntries()
     {
         var paths = new GamePaths(_root);
