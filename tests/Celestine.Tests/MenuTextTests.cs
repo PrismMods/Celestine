@@ -28,7 +28,7 @@ public class MenuTextTests
         "{0} is causing errors", "One of these mods is causing errors: {0}", "Made for a different game version",
         "Missing something it needs: {0}", "Error in the mod", "Turn it off, or update it if a newer version exists",
         "Turn it off and tell its author", "Turn off", "Ignore", "Don't ask again", "Update", "1 error", "Animation", "{0} ms", "Turned off. Turn it on to change its settings.",
-        "The game closed while {0} was starting, so it's off now", "Turn back on", "Keep off", "Problems", "Details",
+        "{0} was turned off because the game closed while it was starting", "Turn back on", "Keep off", "Problems", "Details",
         "{0} errors", "Notify me about this mod",
         "{0} and {1} change the same game code ({2})", "These two mods change the same game code; turn one of them off.",
         "Update {0} available in Celestine Client", "Made for game {0}", "Switch the game to the {0} branch", "Wait for a mod update",

@@ -101,7 +101,7 @@ public class NoticeTextTests
     public void NoticeText_Crash()
     {
         var (title, body) = NoticeText.Of(new Notice(new[] { "q" }, ProblemKind.ModError, "", true), Name);
-        Assert.That(title, Is.EqualTo("The game closed while Quartz was starting, so it's off now"));
+        Assert.That(title, Is.EqualTo("Quartz was turned off because the game closed while it was starting"));
         Assert.That(body, Is.Empty);
     }
 

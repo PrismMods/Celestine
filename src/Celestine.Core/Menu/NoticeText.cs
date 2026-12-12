@@ -11,7 +11,7 @@ internal static class NoticeText
     public static (string Title, string Body) Of(Notice n, Func<string, string> nameOf, UpdateHint? hint = null)
     {
         var names = string.Join(", ", n.Mods.Select(nameOf));
-        if (n.Crash) return (MenuText.T("The game closed while {0} was starting, so it's off now", names), "");
+        if (n.Crash) return (MenuText.T("{0} was turned off because the game closed while it was starting", names), "");
         if (n.Kind == ProblemKind.Incompatible)
             return (MenuText.T("{0} doesn't work with Celestine", names), MenuText.T("It only accepts official UnityModManager, so Celestine didn't start it."));
         var title = n.Mods.Count == 1 ? MenuText.T("{0} is causing errors", names) : MenuText.T("One of these mods is causing errors: {0}", names);

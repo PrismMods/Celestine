@@ -112,7 +112,7 @@ public static class MenuText
         ["Ignore"] = ("무시", "忽略"),
         ["Don't ask again"] = ("다시 묻지 않기", "不再提示"),
         ["Update"] = ("업데이트", "更新"),
-        ["The game closed while {0} was starting, so it's off now"] = ("{0} 시작 중에 게임이 종료되어 이 모드를 껐습니다", "游戏在启动 {0} 时关闭了，因此已将其关闭"),
+        ["{0} was turned off because the game closed while it was starting"] = ("{0} 시작 중에 게임이 종료되어 이 모드를 껐습니다", "游戏在启动 {0} 时关闭了，因此已将其关闭"),
         ["Turn back on"] = ("다시 켜기", "重新开启"),
         ["Keep off"] = ("계속 끄기", "保持关闭"),
         ["Problems"] = ("문제", "问题"),
