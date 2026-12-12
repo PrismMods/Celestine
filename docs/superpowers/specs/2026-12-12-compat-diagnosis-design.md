@@ -29,7 +29,7 @@ session showed the gap: a patch on `scrHitErrorMeter.UpdateLayout` read a field 
 - Attributing a native crash that happens during play (not during a mod's load/start). v1 only knows "the game
   died while ‹mod› was starting".
 - Checking for updates or downloading them (that is FINAL's job, project 3). "Update" here means: say the mod needs
-  a newer version and, when its manifest has a link (UMM `HomePage`/`Repository`, Melon `DownloadLink`), open it.
+  a newer version and, when its manifest has a link (UMM `HomePage`, Melon `DownloadLink`), open it.
 - Reports for mod authors (export, upload).
 
 ## Anti-goals (a failure even if it works)
@@ -115,7 +115,7 @@ session showed the gap: a patch on `scrHitErrorMeter.UpdateLayout` read a field 
   a non-live switch uses the existing restart bar.
 - **What a "mod" is:** a frame in a mod's own assemblies (any loaded copy). Frames in shared libraries (0Harmony,
   MonoMod, game assemblies, Celestine) blame nobody; an error with only those is unattributed (recorded, no notice).
-- **Update link:** `Application.OpenURL` — UMM `Repository`, else `HomePage`; Melon `DownloadLink`; none → the action
+- **Update link:** `Application.OpenURL` — UMM `HomePage` (its `Repository` is the update-check JSON, not a page); Melon `DownloadLink`; none → the action
   is only Turn off, with the text "Check for a newer version".
 
 ## Constraints
