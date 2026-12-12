@@ -24,27 +24,57 @@ internal static class NoticeText
         _ => MenuText.T("Error in the mod"),
     };
 
-    /// <summary>One line per kind of problem as the player reads it (same words merged), its advice and total count, first seen first.</summary>
-    public static IReadOnlyList<(string Kind, string Advice, int Count)> Lines(IReadOnlyList<ModProblem> ps) =>
-        ps.GroupBy(p => KindLine(p.Kind, p.Detail)).Select(g => (g.Key, Advice(g.First().Kind), g.Sum(p => p.Count))).ToList();
+    /// <summary>A problem as the player reads it: a conflict names both mods, the rest are <see cref="KindLine"/>.</summary>
+    public static string Line(ModProblem p, Func<string, string> nameOf) => p.Kind == ProblemKind.Conflict && p.Candidates.Count >= 2
+        ? MenuText.T("{0} and {1} change the same game code ({2})", nameOf(p.Candidates[0]), nameOf(p.Candidates[1]), p.Detail)
+        : KindLine(p.Kind, p.Detail);
 
-    /// <summary>The Details fold: each problem's raw log text (never translated: it is what an author needs to read) and first stack lines.</summary>
-    public static string Details(IReadOnlyList<ModProblem> ps)
+    /// <summary>One line per kind of problem as the player reads it (same words merged), its advice and total count, first seen first.</summary>
+    public static IReadOnlyList<(string Kind, string Advice, int Count, ProblemKind Problem)> Lines(IReadOnlyList<ModProblem> ps, Func<string, string> nameOf) =>
+        ps.GroupBy(p => Line(p, nameOf)).Select(g => (g.Key, Advice(g.First().Kind), g.Sum(p => p.Count), g.First().Kind)).ToList();
+
+    /// <summary>The Details fold without a name lookup: mod ids stand for names.</summary>
+    public static string Details(IReadOnlyList<ModProblem> ps) => Details(ps, id => id);
+
+    public static string Errors(int n) => n == 1 ? MenuText.T("1 error") : MenuText.T("{0} errors", n);
+
+    /// <summary>A line's count label; a conflict is one fact, not a tally of errors, so it has none.</summary>
+    public static string? Count(ProblemKind kind, int n) => kind == ProblemKind.Conflict ? null : Errors(n);
+
+    /// <summary>What the Problems view shows: rebuilt when this changes (a count that only rose just re-labels).</summary>
+    public static int Stamp(IReadOnlyList<ModProblem> ps)
     {
-        var sb = new StringBuilder();
+        var stamp = (int)MenuText.Current;
+        foreach (var p in ps)
+        {
+            stamp = unchecked(stamp * 31 + (int)p.Kind + (p.Detail?.GetHashCode() ?? 0));
+            foreach (var c in p.Candidates) stamp = unchecked(stamp * 31 + c.GetHashCode()); // a conflict's line names its pair
+        }
+        return stamp;
+    }
+
+    /// <summary>The Details text: per problem its detail and text (a conflict: its <see cref="Line"/>), then the top of its stack.</summary>
+    public static string Details(IReadOnlyList<ModProblem> ps, Func<string, string> nameOf)
+    {
+        var sb = new System.Text.StringBuilder();
         foreach (var p in ps)
         {
             if (sb.Length > 0) sb.Append("\n\n");
-            if (!p.Text.StartsWith(p.Detail, StringComparison.Ordinal)) sb.Append(p.Detail).Append('\n'); // a mod error's detail is its text's first line
-            sb.Append(p.Text);
+            if (p.Kind == ProblemKind.Conflict) sb.Append(Line(p, nameOf));
+            else
+            {
+                if (!p.Text.StartsWith(p.Detail, StringComparison.Ordinal)) sb.Append(p.Detail).Append('\n'); // a mod error's detail is its text's first line
+                sb.Append(p.Text); // raw log text, never translated: it is what an author needs to read
+            }
             foreach (var line in p.Stack.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Take(8)) sb.Append('\n').Append(line);
         }
         return sb.ToString();
     }
 
-    public static string Errors(int n) => n == 1 ? MenuText.T("1 error") : MenuText.T("{0} errors", n);
-
-    public static string Advice(ProblemKind kind) => kind == ProblemKind.ModError
-        ? MenuText.T("Turn it off and tell its author")
-        : MenuText.T("Turn it off, or update it if a newer version exists");
+    public static string Advice(ProblemKind kind) => kind switch
+    {
+        ProblemKind.ModError => MenuText.T("Turn it off and tell its author"),
+        ProblemKind.Conflict => MenuText.T("These two mods change the same game code; turn one of them off."),
+        _ => MenuText.T("Turn it off, or update it if a newer version exists"),
+    };
 }

@@ -30,6 +30,7 @@ public class MenuTextTests
         "Turn it off and tell its author", "Turn off", "Ignore", "Don't ask again", "Update", "1 error", "Animation", "{0} ms", "Turned off. Turn it on to change its settings.",
         "The game closed while {0} was starting, so it's off now", "Turn back on", "Keep off", "Problems", "Details",
         "{0} errors", "Notify me about this mod",
+        "{0} and {1} change the same game code ({2})", "These two mods change the same game code; turn one of them off.",
     };
 
     [Test]

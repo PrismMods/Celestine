@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace Celestine;
 
-internal enum ProblemKind { GameVersion, Missing, ModError }
+internal enum ProblemKind { GameVersion, Missing, ModError, Conflict }
 
 /// <summary>Detail: the missing member or type, the missing assembly name, or the error's first line.</summary>
 internal sealed record Problem(ProblemKind Kind, string Detail);

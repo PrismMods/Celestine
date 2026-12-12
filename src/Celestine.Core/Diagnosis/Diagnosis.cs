@@ -24,6 +24,8 @@ sealed class Diagnosis
         public string Text = "", Stack = "";
         public string? Mod, Starting; // Starting: the mod being started when this was logged
         public Exception? Error;
+        public Problem? Fixed; // set: skip triage; Sides name the mods to blame
+        public (string? Type, string Fallback)[]? Sides; // a conflict's two sides, named after their mods in Pump
         public int Count;
         public readonly List<DateTime> Times = new(); // the last Burst occurrences: all a window needs
     }
@@ -68,7 +70,18 @@ sealed class Diagnosis
 
     public void ModError(string modId, string text, Exception? e) => Enqueue(modId, text, e?.StackTrace ?? "", e);
 
-    void Enqueue(string? mod, string text, string? stack, Exception? e)
+    /// <summary>Two mods whose changes to one game method can't both work: both are culprits of one problem, never a notice.</summary>
+    public void Conflict(string modA, string modB, string method) => Conflict((null, modA), (null, modB), method);
+
+    /// <summary>
+    /// <see cref="Conflict(string, string, string)"/> with each side a type's full name, named after its mod in
+    /// <see cref="Pump"/> (the lookup walks every mod assembly and isn't thread-safe), else after its fallback.
+    /// </summary>
+    public void Conflict((string? Type, string Fallback) a, (string? Type, string Fallback) b, string method) =>
+        Enqueue($"conflict\0{a.Type}\0{a.Fallback}\0{b.Type}\0{b.Fallback}", method, "", null, // Mod only keys the dedupe; Handle writes the player's Text
+            new Problem(ProblemKind.Conflict, method), sides: new[] { a, b });
+
+    void Enqueue(string? mod, string text, string? stack, Exception? e, Problem? fix = null, (string?, string)[]? sides = null)
     {
         try
         {
@@ -83,7 +96,7 @@ sealed class Diagnosis
                 if (!_queue.TryGetValue(key, out var en))
                 {
                     if (_queue.Count >= MaxPendingKeys) return; // a flood of distinct messages: the first ones say enough
-                    _queue[key] = en = new Entry { Text = text, Stack = stack, Mod = mod, Error = e };
+                    _queue[key] = en = new Entry { Text = text, Stack = stack, Mod = mod, Error = e, Fixed = fix, Sides = sides };
                 }
                 en.Starting ??= starting;
                 en.Count++;
@@ -116,7 +129,17 @@ sealed class Diagnosis
 
     void Handle((string, string) key, Entry en)
     {
-        if (!_parsed.TryGetValue(key, out var p))
+        (Problem Problem, IReadOnlyList<string> Culprits) p;
+        if (en.Sides is { } sides)
+        {
+            // Named afresh every time, never cached: a mod whose assembly loads later is named on its next report.
+            var mods = sides.Select(s => (s.Type is { } t ? _modOfType(t) : null) ?? s.Fallback).ToArray();
+            // One mod on both sides: "turn one of them off" can't help, so no conflict (the bridge's warning stays in the log).
+            if (string.Equals(mods[0], mods[1], StringComparison.OrdinalIgnoreCase)) return;
+            en.Text = $"{mods[0]} and {mods[1]} change {en.Fixed!.Detail}";
+            p = (en.Fixed, mods);
+        }
+        else if (!_parsed.TryGetValue(key, out p))
         {
             var problem = en.Error != null ? Triage.Classify(en.Error) : Triage.Classify(en.Text);
             var culprits = en.Mod != null ? new[] { en.Mod } : Triage.Culprits(en.Stack, _modOfType, _ownersOf);
@@ -124,11 +147,14 @@ sealed class Diagnosis
             _parsed[key] = p = (problem, culprits);
         }
         if (p.Culprits.Count == 0) return;
+        var silent = p.Problem.Kind == ProblemKind.Conflict; // both mods get the row dot and details, but nothing interrupts the player
 
         foreach (var mod in p.Culprits)
         {
             if (!_problems.TryGetValue(mod, out var list)) _problems[mod] = list = new();
-            var i = list.FindIndex(x => x.Kind == p.Problem.Kind && x.Detail == p.Problem.Detail);
+            // A conflict's row is its pair of mods, either order: one mod can clash with several on one method.
+            var i = list.FindIndex(x => x.Kind == p.Problem.Kind && x.Detail == p.Problem.Detail
+                && (x.Kind != ProblemKind.Conflict || x.Candidates.All(c => p.Culprits.Contains(c, StringComparer.OrdinalIgnoreCase))));
             if (i < 0 && list.Count < MaxProblems) list.Add(new ModProblem(p.Problem.Kind, p.Problem.Detail, en.Text, en.Stack, en.Count, p.Culprits));
             else
             {
@@ -137,6 +163,7 @@ sealed class Diagnosis
             }
         }
 
+        if (silent) return;
         var fire = false;
         var eligible = p.Culprits.Where(m => !_muted.Contains(m) && !_ignored.Contains(m) && !_notified.Contains(m)).ToList();
         foreach (var mod in eligible)

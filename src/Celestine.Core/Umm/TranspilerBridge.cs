@@ -29,6 +29,9 @@ internal static class TranspilerBridge
     static ModuleBuilder? _module;
     static int _typeCounter;
 
+    /// <summary>True for a wrapper this bridge generated: a UMM transpiler mirrored onto HarmonyX.</summary>
+    internal static bool IsWrapper(MethodInfo m) => _module != null && m.DeclaringType?.Assembly == _module.Assembly;
+
     internal static bool ReadSetting(string envName, bool fallback)
     {
         var env = Environment.GetEnvironmentVariable(envName);

@@ -855,7 +855,8 @@ public sealed class MenuBehaviour : MonoBehaviour
         public int[] Line = null!;  // per problem: its line (same words merged)
         public int[] Counts = null!; // per line: the count its label says
         public int[] Sums = null!;   // per line: this frame's count (reused, no allocation)
-        public GUIContent[] Kind = null!, Advice = null!, Count = null!;
+        public GUIContent[] Kind = null!, Advice = null!;
+        public GUIContent?[] Count = null!; // null: a line without a count (a conflict)
         public GUIContent Details = null!;
     }
 
@@ -882,13 +883,12 @@ public sealed class MenuBehaviour : MonoBehaviour
             }
             return;
         }
-        var stamp = (int)MenuText.Current;
-        foreach (var p in ps) stamp = unchecked(stamp * 31 + (int)p.Kind + (p.Detail?.GetHashCode() ?? 0));
-        if (!_problemViews.TryGetValue(row.Id, out var v) || v.Stamp != stamp || v.Line.Length != ps.Count) _problemViews[row.Id] = v = BuildProblems(ps, stamp);
+        var stamp = NoticeText.Stamp(ps);
+        if (!_problemViews.TryGetValue(row.Id, out var v) || v.Stamp != stamp || v.Line.Length != ps.Count) _problemViews[row.Id] = v = BuildProblems(ps, stamp, NameOf);
         Array.Clear(v.Sums, 0, v.Sums.Length);
         for (var i = 0; i < ps.Count; i++) v.Sums[v.Line[i]] += ps[i].Count;
         for (var j = 0; j < v.Sums.Length; j++)
-            if (v.Counts[j] != v.Sums[j]) v.Count[j].text = NoticeText.Errors(v.Counts[j] = v.Sums[j]);
+            if (v.Count[j] is { } c && v.Counts[j] != v.Sums[j]) c.text = NoticeText.Errors(v.Counts[j] = v.Sums[j]);
         _problemsC ??= new GUIContent(MenuText.T("Problems"));
         _updateC ??= new GUIContent(MenuText.T("Update"));
         _turnOffC ??= new GUIContent(MenuText.T("Turn off")); _detailsC ??= new GUIContent(MenuText.T("Details"));
@@ -900,7 +900,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         {
             GUILayout.BeginHorizontal();
             GUILayout.Label(v.Kind[j], s.Problem, GUILayout.ExpandWidth(false));
-            GUILayout.Label(v.Count[j], s.ProblemCount, GUILayout.ExpandWidth(false));
+            if (v.Count[j] is { } count) GUILayout.Label(count, s.ProblemCount, GUILayout.ExpandWidth(false));
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
             GUILayout.Label(v.Advice[j], s.ProblemAdvice);
@@ -922,21 +922,21 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.Space(s.Px(10));
     }
 
-    static ProblemView BuildProblems(IReadOnlyList<ModProblem> ps, int stamp)
+    static ProblemView BuildProblems(IReadOnlyList<ModProblem> ps, int stamp, Func<string, string> nameOf)
     {
-        var lines = NoticeText.Lines(ps);
+        var lines = NoticeText.Lines(ps, nameOf);
         var words = lines.Select(l => l.Kind).ToList();
         var v = new ProblemView
         {
             Stamp = stamp,
-            Line = ps.Select(p => words.IndexOf(NoticeText.KindLine(p.Kind, p.Detail))).ToArray(),
+            Line = ps.Select(p => words.IndexOf(NoticeText.Line(p, nameOf))).ToArray(),
             Kind = lines.Select(l => new GUIContent(l.Kind)).ToArray(),
             Advice = lines.Select(l => new GUIContent(l.Advice)).ToArray(),
-            Count = lines.Select(l => new GUIContent(NoticeText.Errors(l.Count))).ToArray(),
+            Count = lines.Select(l => NoticeText.Count(l.Problem, l.Count) is { } c ? new GUIContent(c) : null).ToArray(),
             Counts = lines.Select(l => l.Count).ToArray(),
             Sums = new int[lines.Count],
         };
-        v.Details = new GUIContent(NoticeText.Details(ps));
+        v.Details = new GUIContent(NoticeText.Details(ps, nameOf));
         return v;
     }
 
