@@ -16,6 +16,9 @@ internal static class Dropdown
     static int _chosen, _seen;
     static Action<int>? _pick;
     static Rect _anchor; // the open button, in screen coordinates
+    static float _openedAt, _closedAt = float.NegativeInfinity; // the list fades in, and out once closed
+
+    static void Close() { _open = null; _pick = null; _closedAt = Time.unscaledTime; }
     static readonly GUIContent _c = new();
 
     /// <param name="id">Names this dropdown across frames (compared with Equals).</param>
@@ -31,8 +34,8 @@ internal static class Dropdown
         Cursors.Hover(r, CursorKind.Hand);
         if (GUI.Button(r, _c, s.Select))
         {
-            if (open) { _open = null; return; }
-            _open = id; open = true;
+            if (open) { Close(); return; }
+            _open = id; open = true; _openedAt = Time.unscaledTime;
         }
         if (Event.current.type == EventType.Repaint) GUI.Label(new Rect(r.xMax - s.Px(26), r.y, s.Px(16), r.height), "▾", s.Fold);
         if (!open) return;
@@ -60,27 +63,45 @@ internal static class Dropdown
             case EventType.MouseDown:
                 var i = Row(s, List(s), e.mousePosition);
                 var pick = _pick;
-                _open = null; _pick = null;
+                Close();
                 if (i >= 0 && i < _options.Length && i != _chosen) pick?.Invoke(i);
                 e.Use();
                 break;
             case EventType.KeyDown when e.keyCode == KeyCode.Escape:
-                _open = null; _pick = null; e.Use();
+                Close(); e.Use();
                 break;
             case EventType.ScrollWheel:
-                _open = null; _pick = null;
+                Close();
                 break;
         }
     }
 
-    /// <summary>At the end of OnGUI's Repaint, over everything.</summary>
-    public static void Paint(MenuStyles s)
+    /// <summary>At the end of OnGUI's Repaint, over everything. <paramref name="seconds"/>: the fade's length (0: none).</summary>
+    public static void Paint(MenuStyles s, float seconds)
     {
-        if (_open == null) return;
-        if (_seen != Time.frameCount) { _open = null; _pick = null; return; } // its button wasn't drawn: the page or menu went
+        float alpha, dy = 0;
+        if (_open != null)
+        {
+            if (_seen != Time.frameCount) { _open = null; _pick = null; return; } // its button wasn't drawn: the page or menu went
+            // In from a few pixels above, as if dropping out of its button.
+            (alpha, dy) = ModPage.Motion(Time.unscaledTime - _openedAt, seconds, -1, s.Px(6));
+        }
+        else
+        {
+            alpha = 1f - ModPage.Motion(Time.unscaledTime - _closedAt, seconds, 1, 0).Alpha;
+            if (alpha <= 0) return;
+        }
         var list = List(s);
+        list.y += Mathf.Round(dy);
+        var keep = GUI.color;
+        GUI.color = new Color(keep.r, keep.g, keep.b, keep.a * alpha);
+        try { DrawList(s, list, _open != null ? Row(s, list, Event.current.mousePosition) : -1); }
+        finally { GUI.color = keep; }
+    }
+
+    static void DrawList(MenuStyles s, Rect list, int hover)
+    {
         s.Card.Draw(list, false, false, false, false);
-        var hover = Row(s, list, Event.current.mousePosition);
         float pad = s.Px(4);
         for (int i = 0; i < _options.Length; i++)
         {

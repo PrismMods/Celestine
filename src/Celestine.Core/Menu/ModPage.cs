@@ -58,6 +58,13 @@ internal sealed class ModPage
     readonly List<Mark> _marks = new();
     readonly List<Row> _rows = new();
     readonly List<Pick> _picks = new();
+    /// <summary>How long motion takes (the menu's Animation setting), in seconds; 0: none.</summary>
+    public float MotionSeconds { get; set; }
+    // A foldout just toggled: what the page draws after its row fades in (ModPage.Motion), from when it was forced.
+    int _foldArrow = -1;
+    float _foldAt;
+    Color _keepColor;
+    bool _faded;
     int _press = -1; // a language strip's button picked in its dropdown: pressed on the next pass that reaches it (not a Layout)
     readonly Action<int> _before, _after;
     float _scrollH; // the mod's first scroll view's height, from the last Repaint
@@ -445,6 +452,7 @@ internal sealed class ModPage
         }
 
         _s = s; _type = type; _cursor = 0; _row = -1;
+        _keepColor = GUI.color; _faded = false;
         if (type == EventType.Repaint) _hoverNext = -1;
         if (_plan == null) session.Begin(Array.Empty<PageItem>(), Array.Empty<PageDecision>()); // nothing recorded yet: draw nothing, record all
         else if (DrawsAsMod) session.Begin(null, null);
@@ -470,6 +478,7 @@ internal sealed class ModPage
             CloseRow(); // a row the mod's draw never reached the end of
             if (type == EventType.Layout) _last = record;
             if (type == EventType.Repaint) _hover = _hoverNext;
+            if (_faded) GUI.color = _keepColor;
         }
     }
 
@@ -544,6 +553,12 @@ internal sealed class ModPage
         if (x.Value >= 0) GUILayout.Label(_planned[x.Value].Text, s.Value, GUILayout.ExpandWidth(false));
         if (opens) GUILayout.Label("›", s.Chevron, GUILayout.ExpandWidth(false), GUILayout.Height(s.ControlH));
         GUILayout.EndHorizontal();
+        if (x.Arrow >= 0 && x.Arrow == _foldArrow)
+        {
+            var (a, _) = Motion(Time.unscaledTime - _foldAt, MotionSeconds, 1, 0);
+            if (a >= 1) _foldArrow = -1;
+            else { _faded = true; GUI.color = new Color(_keepColor.r, _keepColor.g, _keepColor.b, _keepColor.a * a); }
+        }
         if ((opens || x.Arrow >= 0) && _type != EventType.Layout)
         {
             var r = GUILayoutUtility.GetLastRect();
@@ -587,6 +602,7 @@ internal sealed class ModPage
         {
             _toggle = -1;
             _live[arrow] = new PageDecision(PageAct.ForceBool, open ? "0" : "1");
+            _foldArrow = arrow; _foldAt = Time.unscaledTime;
         }
         GUILayout.Label(open ? "▾" : "▸", _s!.Fold);
     }

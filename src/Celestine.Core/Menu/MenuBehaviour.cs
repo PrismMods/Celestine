@@ -235,7 +235,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             if (e.type == EventType.Used) return;
         }
         DrawGui();
-        if (repaint) { DrawNotice(e); if (_s != null) Dropdown.Paint(_s); }
+        if (repaint) { DrawNotice(e); if (_s != null) Dropdown.Paint(_s, _cfg.animationMs / 1000f); }
     }
 
     void DrawGui()
@@ -1300,6 +1300,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                 GUI.matrix = Matrix4x4.Translate(new Vector3(Mathf.Round(dx), 0, 0)) * keepMatrix;
                 GUI.color = new Color(keepColor.r, keepColor.g, keepColor.b, keepColor.a * alpha);
             }
+            page.Page.MotionSeconds = _cfg.animationMs / 1000f;
             // ModPage ends the page session and closes its own groups before this finally.
             try { page.Page.Draw(s, page.Draw, _paneFree, _paneRight); _errors.Succeeded(row.Id); }
             catch (Exception ex) { Fail(row, row.Foreign != null ? "OnGUI" : "OnCustomGUI", ex); }
