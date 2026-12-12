@@ -28,6 +28,14 @@ public class NoticeTextTests
         Assert.That(NoticeText.Advice(ProblemKind.ModError), Is.EqualTo("Turn it off and tell its author"));
     }
 
+    [Test]
+    public void NoticeText_GameTooOld_AdvisesUpdatingTheGame()
+    {
+        Assert.That(NoticeText.KindLine(ProblemKind.GameTooOld, "Foo.bar"), Is.EqualTo("Needs a newer game version"));
+        Assert.That(NoticeText.Advice(ProblemKind.GameTooOld), Is.EqualTo("Update the game, or turn this mod off"));
+        Assert.That(MenuText.Table, Contains.Key("Needs a newer game version").And.ContainKey("Update the game, or turn this mod off"));
+    }
+
     static ModProblem P(ProblemKind k, string detail, int n) => new(k, detail, "text", "", n, new[] { "q" });
 
     // KeyLimiter's one failed save is two log lines ("can't save …" and its exception): the player sees one problem.

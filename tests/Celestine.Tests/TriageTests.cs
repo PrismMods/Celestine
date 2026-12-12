@@ -21,6 +21,16 @@ public class TriageTests
         Assert.That(t, Is.EqualTo(new Problem(ProblemKind.GameVersion, "Bar")));
     }
 
+    // Course Mod checks for the members it needs itself and says so in its log line; no exception is thrown.
+    [Test] public void Classify_ModSaysGameTooOld()
+    {
+        var p = Triage.Classify("This game version is too old for CourseMod; update the game. Missing: scrMarginTracker.progressiveXAcc");
+        Assert.That(p, Is.EqualTo(new Problem(ProblemKind.GameTooOld, "scrMarginTracker.progressiveXAcc")));
+        const string bare = "Sorry, your game version is too old";
+        Assert.That(Triage.Classify(bare), Is.EqualTo(new Problem(ProblemKind.GameTooOld, bare)));
+        Assert.That(Triage.Classify("could not update the game object").Kind, Is.EqualTo(ProblemKind.ModError));
+    }
+
     [Test] public void Classify_FileNotFound_Missing()
     {
         var p = Triage.Classify("System.IO.FileNotFoundException: Could not load file or assembly 'JALib, Version=1.0.0.0, Culture=neutral' or one of its dependencies.");
