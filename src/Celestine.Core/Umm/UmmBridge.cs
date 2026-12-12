@@ -112,7 +112,17 @@ public static class UmmBridge
     public static void DetourNative(MethodBase original, MethodBase replacement)
     {
         JALibBody.Install();
-        if (!AllowNativeDetour(original, replacement)) return; // a handed-off method is native-owned: allowed
+        while (true)
+        {
+            if (!AllowNativeDetour(original, replacement)) return; // a handed-off method is native-owned: allowed
+            if (TryDetourNative(original, replacement)) return;
+            // OnHarmonyXUpdate released the claim since AllowNativeDetour: HarmonyX patched it, decide again (gap 1).
+        }
+    }
+
+    /// <summary>False, changing nothing: the method is no longer native-owned (its claim was released).</summary>
+    static bool TryDetourNative(MethodBase original, MethodBase replacement)
+    {
         // ponytail: a raw jump like Harmony's own detour, so a HarmonyX ILHook on the same method would be trampled;
         // AllowNativeDetour and OnHarmonyXUpdate hand that case to HarmonyX instead. A RuntimeDetour Detour would join HarmonyX's chain.
         lock (NativeDetours)
@@ -123,11 +133,14 @@ public static class UmmBridge
             {
                 JALibBody.SetSlot(original, (MethodInfo)replacement);
                 Trace($"slot of {Describe(original)} now {Describe(replacement)}");
-                return;
+                return true;
             }
-            if (NativeDetours.TryGetValue(original, out var previous)) previous.Detour.Dispose();
-            NativeDetours[original] = (new NativeDetour(original, replacement), replacement);
+            // The hook releases claims under this lock, so this answer holds until the detour is written.
+            if (original != null && !IsNativeOwned(original)) return false;
+            if (NativeDetours.TryGetValue(original!, out var previous)) previous.Detour.Dispose();
+            NativeDetours[original!] = (new NativeDetour(original, replacement), replacement);
             Trace($"native detour on {Describe(original)}");
+            return true;
         }
     }
 
@@ -181,8 +194,11 @@ public static class UmmBridge
                 JALibBody.SetSlot(original, replacement);
                 return true;
             }
-            // Body first, mirrors after: a failure leaves the mirrors untouched (the bridge can't rebuild them outside a
-            // sync, it has no patchInfo here). Cost: until the last mirror is unpatched, a mirrored UMM patch runs twice.
+            // Body first, then mirrors, then marked handed off. Body first: a failure leaves the mirrors untouched (the
+            // bridge can't rebuild them outside a sync, it has no patchInfo here); cost: until the last mirror is
+            // unpatched, a mirrored UMM patch runs twice. Marked last: the mirror unpatches go through OnHarmonyXUpdate,
+            // which reports a handed-off method's transpilers, and a bridged UMM transpiler still waiting its turn there
+            // is no clash. Until marked, the hook sees a HarmonyX-owned method and leaves it alone.
             try
             {
                 JALibBody.SetSlot(original, replacement);
@@ -202,8 +218,6 @@ public static class UmmBridge
                 }
                 return false;
             }
-            lock (NativeDetours) HandedOff.Add(original);
-            SetOwnership(original, true);
             if (Routed.TryGetValue(original, out var mirrors))
             {
                 // By method, as in SyncRouted: another mod's HarmonyX patch may share the owner id and kind.
@@ -213,7 +227,16 @@ public static class UmmBridge
                 Routed.Remove(original);
             }
             RoutedReplacement.Remove(original);
-            ModAssemblies.Log.Info($"[umm-bridge] handed \"{Describe(original)}\" to HarmonyX: JALib's replacement runs as its body");
+            // Read before NativeDetours: GetPatchInfo may take HarmonyX's lock, which comes first.
+            var info = Harmony.GetPatchInfo(original);
+            lock (NativeDetours)
+            {
+                HandedOff.Add(original);
+                SetOwnership(original, true);
+                ModAssemblies.Log.Info($"[umm-bridge] handed \"{Describe(original)}\" to HarmonyX: JALib's replacement runs as its body");
+                // The HarmonyX rewrites that were already there: the hook only reports at later updates.
+                if (info != null) ReportClashes(original, info.Transpilers.Concat(info.ILManipulators));
+            }
             return true;
         }
     }
@@ -266,7 +289,7 @@ public static class UmmBridge
                 throw;
             }
             if (handing) ModAssemblies.Log.Info($"[umm-bridge] handed \"{Describe(original)}\" to HarmonyX: JALib's replacement runs as its body");
-            if (HandedOff.Contains(original)) ReportClashes(original, patchInfo);
+            if (HandedOff.Contains(original)) ReportClashes(original, patchInfo.transpilers.Concat(patchInfo.ilmanipulators));
             return result;
         }
     }
@@ -302,9 +325,9 @@ public static class UmmBridge
     /// A HarmonyX transpiler or ILManipulator on a handed-off method rewrites IL that JALib's replacement has already
     /// replaced: it can't take effect. Logged and reported as a conflict once per (method, patch method).
     /// </summary>
-    static void ReportClashes(MethodBase original, PatchInfo patchInfo)
+    static void ReportClashes(MethodBase original, IEnumerable<Patch> rewrites)
     {
-        foreach (var p in patchInfo.transpilers.Concat(patchInfo.ilmanipulators))
+        foreach (var p in rewrites)
         {
             if (p.owner == JALibBody.Owner || !ReportedClashes.Add((original, p.PatchMethod))) continue;
             var ja = JALibSide(original, JALibBody.ReplacementOf(original));

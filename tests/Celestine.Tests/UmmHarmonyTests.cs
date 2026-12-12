@@ -329,6 +329,57 @@ public class UmmHarmonyTests
         finally { ModErrors.Target = before; }
     }
 
+    // Gap 1 with routed UMM mirrors (a prefix, then a bridged transpiler) and a HarmonyX transpiler: only the
+    // HarmonyX one clashes; the mirrors leave at handoff and are not reported on the way out.
+    [Test]
+    public void HandOff_WithRoutedMirrors_ReportsOnlyRealClash()
+    {
+        var d = ConflictTarget();
+        var before = ModErrors.Target;
+        ModErrors.Target = d;
+        try
+        {
+            new Harmony(Hx).Patch(M("HandoffMixed"), transpiler: HxModPatch(nameof(HxMod.Noop)));
+            Call("Prefix", Umm, M("HandoffMixed"));
+            Call("Transpile", Umm, M("HandoffMixed"));
+            UmmBridge.DetourNative(M("HandoffMixed"), Ja("JaA"));
+            Assert.That(UmmTargets.HandoffMixed(), Is.EqualTo("ja"));
+            d.Pump();
+            Assert.That(Conflicts(d, "ja").Select(p => p.Count), Is.EqualTo(new[] { 1 }));
+            Assert.That(Conflicts(d, "hx").Select(p => p.Count), Is.EqualTo(new[] { 1 }));
+            Assert.That(Conflicts(d, "Celestine.UmmTranspilers"), Is.Empty);
+            Assert.That(Log.Lines.Count(l => l.Contains("is not active") && l.Contains("HandoffMixed")), Is.EqualTo(1));
+        }
+        finally { ModErrors.Target = before; }
+    }
+
+    // The hook releases a claim under the NativeDetours lock: a DetourNative already past AllowNativeDetour must see
+    // that and hand off instead of writing over HarmonyX. The test holds that lock (reentrant for the HarmonyX patch
+    // on this thread) while the detouring thread waits on it.
+    [Test]
+    public void ClaimReleased_WhileDetourWaits_HandsOff()
+    {
+        UmmBridge.ClaimNative(M("HandoffRace"));
+        var gate = typeof(UmmBridge).GetField("NativeDetours", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        Exception? failed = null;
+        var detour = new System.Threading.Thread(() =>
+        {
+            try { UmmBridge.DetourNative(M("HandoffRace"), Ja("JaA")); }
+            catch (Exception e) { failed = e; }
+        });
+        lock (gate)
+        {
+            detour.Start();
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            while ((detour.ThreadState & System.Threading.ThreadState.WaitSleepJoin) == 0 && waited.ElapsedMilliseconds < 5000)
+                System.Threading.Thread.Yield();
+            PatchHx("HandoffRace");
+        }
+        Assert.That(detour.Join(5000), Is.True);
+        Assert.That(failed, Is.Null);
+        Assert.That(UmmTargets.HandoffRace(), Is.EqualTo("ja+hx"));
+    }
+
     // An assembly named JALib with one method marked [JALib.Core.Patch.JAPatch(typeof(target), method)].
     internal static void WriteJALibStandIn(string path, Type target, string method)
     {
