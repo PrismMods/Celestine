@@ -6,10 +6,10 @@ using NUnit.Framework;
 
 namespace Celestine.Tests;
 
-/// <summary>dist/0Harmony_UMM.dll, which build.sh makes with tools/HarmonyUmm and copies next to the test exe.</summary>
+/// <summary>dist/0Harmony.dll, which build.sh makes with tools/HarmonyUmm and copies next to the test exe.</summary>
 public class HarmonyUmmTests
 {
-    static string Output => Path.Combine(TestContext.CurrentContext.TestDirectory, "0Harmony_UMM.dll");
+    static string Output => Path.Combine(TestContext.CurrentContext.TestDirectory, "0Harmony.dll");
 
     static AssemblyDefinition Read()
     {
@@ -19,10 +19,10 @@ public class HarmonyUmmTests
     }
 
     [Test]
-    public void Output_IsNamed0HarmonyUmm()
+    public void Output_HasTheNameUmmModsReference()
     {
         using var asm = Read();
-        Assert.That(asm.Name.Name, Is.EqualTo("0Harmony_UMM"));
+        Assert.That(asm.Name.Name, Is.EqualTo("0Harmony"));
         Assert.That(asm.Name.Version, Is.EqualTo(new System.Version(2, 3, 6, 0)));
         Assert.That(asm.MainModule.AssemblyReferences.Select(r => r.Name), Has.Member("Celestine.Core"));
     }
@@ -31,7 +31,8 @@ public class HarmonyUmmTests
     [TestCase("HarmonyLib.AccessTools", "Identifiable", "Identifiable")]
     [TestCase("HarmonyLib.PatchFunctions", "UpdateWrapper", "RouteConflictUpdateWrapper")]
     [TestCase("HarmonyLib.HarmonySharedState", "UpdatePatchInfo", "OnPatchInfoUpdated")]
-    public void Output_FourSitesCallUmmBridge(string type, string site, string hook)
+    [TestCase("HarmonyLib.Harmony", "Patch", "CorrectTarget")]
+    public void Output_SitesCallUmmBridge(string type, string site, string hook)
     {
         using var asm = Read();
         var methods = asm.MainModule.GetType(type).Methods.Where(m => m.Name == site).ToList();

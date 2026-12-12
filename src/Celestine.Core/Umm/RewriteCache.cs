@@ -11,7 +11,7 @@ namespace Celestine;
 internal static class RewriteCache
 {
     /// <summary>Bump when <see cref="ModAssemblies"/>' rewrite changes, so old entries stop matching without a loader version bump.</summary>
-    internal const int RewriteSchema = 3;
+    internal const int RewriteSchema = 4;
 
     /// <summary>
     /// Lowercase hex SHA-256 of the input, then '-' and the loader version, then '-r' and <see cref="RewriteSchema"/>; a

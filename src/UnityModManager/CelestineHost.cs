@@ -38,21 +38,20 @@ public sealed class CelestineHost : IForeignHost
 
         // Mods bind to it by name; without it they would fail at JIT time with a FileNotFoundException each.
         var here = Path.GetDirectoryName(typeof(CelestineHost).Assembly.Location)!;
-        if (!File.Exists(Path.Combine(here, "0Harmony_UMM.dll")))
+        if (!File.Exists(Path.Combine(here, "0Harmony.dll")))
         {
-            _broken = $"0Harmony_UMM.dll is missing from {here}; reinstall Celestine";
+            _broken = $"0Harmony.dll is missing from {here}; reinstall Celestine";
             log.Error(_broken);
             return;
         }
 
         ModAssemblies.Init(Path.Combine(paths.LoaderDir, "Cache"), log);
         // Every UMM mod folder up front, as UMMBridge does before UMM starts: one mod may resolve another's DLL before
-        // that one loads, LoadFrom is rewritten only inside these folders, and JALib's targets are claimed from them
+        // that one loads, LoadFrom treats only these folders as UMM mods', and JALib's targets are claimed from them
         // before any mod patches.
         if (Directory.Exists(paths.ModsDir))
             foreach (var dir in Directory.GetDirectories(paths.ModsDir))
                 if (File.Exists(Path.Combine(dir, "Info.json"))) ModAssemblies.Register(dir, ModKind.Umm);
-        ModAssemblies.InterceptLoadFrom();
         UmmBridge.ClaimJALibPatchTargets();
         if (runFrames) Runner.Create();
     }

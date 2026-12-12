@@ -10,9 +10,9 @@ using HarmonyLib;
 namespace Celestine;
 
 /// <summary>
-/// UMM mods write transpilers against 0Harmony_UMM's <c>HarmonyLib.CodeInstruction</c>; HarmonyX has its own type of
+/// UMM mods write transpilers against 0Harmony's <c>HarmonyLib.CodeInstruction</c>; HarmonyX has its own type of
 /// the same name. Each such transpiler is wrapped in a generated HarmonyX-signature method: instructions are converted
-/// on the way in, the mod's transpiler runs against 0Harmony_UMM's own instances, and the result is converted back.
+/// on the way in, the mod's transpiler runs against 0Harmony's own instances, and the result is converted back.
 /// The transpiler then lives on HarmonyX with every other patch on that method.
 /// Ported from UMMBridge (MIT, (c) 2026 HitMargin), TranspilerBridge. Settings come from the environment only.
 /// </summary>
@@ -43,7 +43,7 @@ internal static class TranspilerBridge
            || value.Equals("off", StringComparison.OrdinalIgnoreCase) || value.Equals("no", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Wraps a 0Harmony_UMM transpiler (as a HarmonyX HarmonyMethod) in a HarmonyX-compatible method. False, with a
+    /// Wraps a 0Harmony transpiler (as a HarmonyX HarmonyMethod) in a HarmonyX-compatible method. False, with a
     /// reason, when it cannot be bridged.
     /// </summary>
     internal static bool TryWrap(HarmonyMethod? source, out HarmonyMethod? wrapped, out string? error)
@@ -77,7 +77,7 @@ internal static class TranspilerBridge
         {
             if (WrapperCache.TryGetValue(transpiler, out var cached)) return cached;
 
-            // 0Harmony_UMM's CodeInstruction, found through the transpiler's own signature.
+            // 0Harmony's CodeInstruction, found through the transpiler's own signature.
             var ummInstruction = FindInstructionType(transpiler);
             if (ummInstruction == null) { error = "cannot locate the transpiler's CodeInstruction type"; return null; }
 
@@ -160,7 +160,7 @@ internal static class TranspilerBridge
         return type.CreateTypeInfo()!.GetMethod("Invoke", BindingFlags.Public | BindingFlags.Static)!;
     }
 
-    /// <summary>Every generated wrapper calls this: HarmonyX input to 0Harmony_UMM instructions, the mod's transpiler, and back.</summary>
+    /// <summary>Every generated wrapper calls this: HarmonyX input to 0Harmony instructions, the mod's transpiler, and back.</summary>
     internal static IEnumerable<CodeInstruction> Run(int id, IEnumerable<CodeInstruction> instructions, ILGenerator generator, MethodBase original)
     {
         Entry entry;

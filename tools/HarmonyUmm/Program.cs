@@ -1,5 +1,7 @@
+// HarmonyUmm.exe --harmonyx <in 0Harmony.dll> <folder of its dependencies> <out>
+// Writes HarmonyX as 0HarmonyX, so that 0Harmony, the name UMM mods reference, is free for the build below.
 // HarmonyUmm.exe <in 0Harmony.dll> <Celestine.Core.dll> <out>
-// Writes Lib.Harmony 2.3.6 (what UMM 0.32.4 ships) as 0Harmony_UMM, the Harmony that UMM mods bind to under Celestine. Its native
+// Writes Lib.Harmony 2.3.6 (what UMM 0.32.4 ships) as 0Harmony, the Harmony that UMM mods bind to under Celestine. Its native
 // detours and patch records go to Celestine.UmmBridge, so one MonoMod/HarmonyX runtime owns every method entry.
 // Everything else is left as it was. Ported from UMMBridge's AssemblyInterceptor (MIT, Copyright (c) 2026
 // HitMargin: LoadUmmHarmonyAs_UMM, InjectPatchInfoSync, RedirectNativeDetours), run at build time instead of in game.
@@ -8,6 +10,17 @@ using System.Linq;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
+if (args.Length == 4 && args[0] == "--harmonyx")
+{
+    using var resolver = new DefaultAssemblyResolver();
+    resolver.AddSearchDirectory(args[2]);
+    using var hx = AssemblyDefinition.ReadAssembly(args[1], new ReaderParameters { AssemblyResolver = resolver });
+    hx.Name.Name = "0HarmonyX";
+    hx.MainModule.Name = "0HarmonyX.dll";
+    hx.Write(args[3]);
+    Console.WriteLine($"{args[3]}: 0HarmonyX {hx.Name.Version}");
+    return 0;
+}
 if (args.Length != 3)
 {
     Console.Error.WriteLine("usage: HarmonyUmm.exe <in 0Harmony.dll> <Celestine.Core.dll> <out>");
@@ -19,8 +32,8 @@ var bridgeDef = core.GetType("Celestine.UmmBridge") ?? throw new Exception("Cele
 
 using var asm = AssemblyDefinition.ReadAssembly(args[0]);
 var module = asm.MainModule;
-asm.Name = new AssemblyNameDefinition("0Harmony_UMM", asm.Name.Version); // no public key: renamed, so no longer Harmony's identity
-module.Name = "0Harmony_UMM.dll";
+asm.Name = new AssemblyNameDefinition("0Harmony", asm.Name.Version); // no public key: modified, so no longer Harmony's signed identity
+module.Name = "0Harmony.dll";
 var coreRef = new AssemblyNameReference(core.Assembly.Name.Name, core.Assembly.Name.Version);
 module.AssemblyReferences.Add(coreRef);
 var bridge = new TypeReference("Celestine", "UmmBridge", module, coreRef);
@@ -61,8 +74,19 @@ var update = Site("HarmonyLib.HarmonySharedState", "UpdatePatchInfo", "System.Vo
     il.InsertBefore(first, il.Create(OpCodes.Call, Hook("OnPatchInfoUpdated")));
 }
 
+// Harmony.Patch(original, ...) starts with: original = UmmBridge.CorrectTarget(original);
+{
+    var patch = module.GetType("HarmonyLib.Harmony").Methods.Single(m => m.Name == "Patch" && !m.IsStatic
+        && m.Parameters.Count == 5 && m.Parameters[0].ParameterType.FullName == "System.Reflection.MethodBase");
+    var il = patch.Body.GetILProcessor();
+    var first = patch.Body.Instructions[0];
+    il.InsertBefore(first, il.Create(OpCodes.Ldarg_1));
+    il.InsertBefore(first, il.Create(OpCodes.Call, Hook("CorrectTarget")));
+    il.InsertBefore(first, il.Create(OpCodes.Starg_S, patch.Parameters[0]));
+}
+
 asm.Write(args[2]);
-Console.WriteLine($"{args[2]}: 0Harmony_UMM {asm.Name.Version}, {wrappers.Count} UpdateWrapper overload(s) routed");
+Console.WriteLine($"{args[2]}: 0Harmony {asm.Name.Version}, {wrappers.Count} UpdateWrapper overload(s) routed");
 return 0;
 
 // Every method of that name, each of which must have exactly that shape: a changed one fails the build here

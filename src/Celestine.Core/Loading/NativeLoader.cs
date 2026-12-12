@@ -131,6 +131,13 @@ public static class NativeLoader
         }
     }
 
+    /// <summary>Mods that can't work under Celestine, by id: never started, and the player is told (<see cref="Diagnosis.Incompatible"/>).</summary>
+    internal static readonly IReadOnlyDictionary<string, string> Incompatible = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        // Checks UMM's, Harmony's and Doorstop's files against the official ones; Celestine has its own and doesn't hide it.
+        ["AWCSubmissionHelper"] = "doesn't work with Celestine: it only accepts official UnityModManager",
+    };
+
     /// <summary>Starts one planned mod as at launch (a reload starts its mods through here too); a foreign one is added to <paramref name="foreign"/>.</summary>
     internal static (ModState, string?, LoadedMod?) Decide(Planned p, Dictionary<string, ModState> notLoaded, string? gameVersion, ILog log, SettingsStore settings,
         Lazy<IForeignHost>? umm, Lazy<IForeignHost>? melon, List<IForeignMod> foreign, ISet<string>? off)
@@ -138,6 +145,7 @@ public static class NativeLoader
         var m = p.Mod;
         if (p.SkipReason != null) return (ModState.Skipped, p.SkipReason, null);
         if (off != null && off.Contains(m.Id)) return (ModState.Off, null, null);
+        if (Incompatible.TryGetValue(m.Id, out var why)) return (ModState.Unsupported, why, null);
         foreach (var d in m.Requires)
             if (notLoaded.TryGetValue(d.Id, out var s))
                 return (ModState.Skipped, $"needs {d.Id}, which {(s == ModState.Failed ? "failed" : s == ModState.Off ? "is off" : "was skipped")}", null);

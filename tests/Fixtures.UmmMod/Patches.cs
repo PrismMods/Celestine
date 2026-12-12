@@ -6,7 +6,7 @@ using HarmonyLib;
 
 namespace Fixtures.UmmMod;
 
-/// <summary>UMM-side Harmony 2.3.6 patches for UmmHarmonyTests. Each <c>Harmony.Patch</c> here is rewritten to UmmBridge.ProxyPatch.</summary>
+/// <summary>UMM-side Harmony 2.3.6 patches for UmmHarmonyTests.</summary>
 public static class Patches
 {
     public const string HxId = "celestine.tests.hx";
@@ -46,7 +46,7 @@ public static class Patches
     }
 
     // `before` set on the HarmonyMethod, not as [HarmonyBefore]: HarmonyX reads that attribute off the method by
-    // itself, so only this form proves UmmBridge carries 0Harmony_UMM's record across.
+    // itself, so only this form proves UmmBridge carries 0Harmony's record across.
     static void AppendUmm(ref string __result) => __result += "+umm";
 
     static IEnumerable<CodeInstruction> BaseToTranspiled(IEnumerable<CodeInstruction> instructions)

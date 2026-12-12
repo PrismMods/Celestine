@@ -12,9 +12,8 @@
     <!-- PageHooksTests: GUILayout calls whose hooked decision skips the original, so no Unity native code runs. -->
     <Reference Include="UnityEngine.IMGUIModule" HintPath="$(GameManaged)UnityEngine.IMGUIModule.dll" Private="true" />
     <PackageReference Include="Mono.Cecil" Version="0.11.4" />
-    <!-- HarmonyX 2.10.2 alone resolves MonoMod.RuntimeDetour 22.3.23.4; pin 22.7.31.1 like Core. -->
-    <PackageReference Include="Samboy063.Tomlet" Version="6.2.0" />
-    <PackageReference Include="HarmonyX" Version="2.10.2" />
+        <PackageReference Include="Samboy063.Tomlet" Version="6.2.0" />
+    <Reference Include="0HarmonyX" HintPath="$(HarmonyXDir)net45/0HarmonyX.dll" />
     <PackageReference Include="MonoMod.RuntimeDetour" Version="22.7.31.1" />
   </ItemGroup>
   <ItemGroup>

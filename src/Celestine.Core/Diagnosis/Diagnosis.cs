@@ -206,6 +206,12 @@ sealed class Diagnosis
         _parsed.Clear(); // culprits may differ once the mod's assemblies change
     }
 
+    /// <summary>A mod <see cref="NativeLoader.Incompatible"/> lists was found switched on; "Don't ask again" mutes it.</summary>
+    public void Incompatible(string modId)
+    {
+        if (!_muted.Contains(modId)) _notices.Enqueue(new Notice(new[] { modId }, ProblemKind.Incompatible, "", false));
+    }
+
     /// <summary>The game died while this mod was starting (the next launch finds the marker). Muted or not: the guard turned it off.</summary>
     public void Crashed(string modId)
     {

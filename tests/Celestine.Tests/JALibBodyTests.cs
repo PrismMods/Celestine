@@ -113,7 +113,7 @@ public class JALibBodyTests
         Assert.That(_finalized, Is.SameAs(e));
     }
 
-    /// <summary>0Harmony_UMM's replacements are DynamicMethods, not compiled methods: the slot pointer must work for one.</summary>
+    /// <summary>0Harmony's replacements are DynamicMethods, not compiled methods: the slot pointer must work for one.</summary>
     [Test]
     public void Slot_DynamicMethodReplacement()
     {
@@ -127,7 +127,7 @@ public class JALibBodyTests
     }
 
     /// <summary>
-    /// The slot takes JALib's replacement as 0Harmony_UMM builds it (static, <c>this</c> by reference for a struct, the
+    /// The slot takes JALib's replacement as 0Harmony builds it (static, <c>this</c> by reference for a struct, the
     /// original's parameters and return): any other shape would build a body that breaks at call time, so SetSlot refuses it.
     /// </summary>
     [Test]

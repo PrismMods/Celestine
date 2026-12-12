@@ -180,7 +180,7 @@ public class ReloadTests
             Assert.That(PatchOwners.Unpatch(umm), Is.EqualTo(1));
             Assert.That(UmmTargets.Shared(), Is.EqualTo("base"), "the UMM prefix is gone");
             Assert.That(_hxCalls, Is.EqualTo(2), "the HarmonyX prefix of the same owner and kind still runs");
-            Assert.That(Call(patches, "Owners", target), Is.Empty, "gone from 0Harmony_UMM's registry");
+            Assert.That(Call(patches, "Owners", target), Is.Empty, "gone from 0Harmony's registry");
 
             Call(patches, "Prefix", owner, target);
             Assert.That(PatchOwners.Unpatch(typeof(ReloadTests).Assembly), Is.GreaterThanOrEqualTo(1));
@@ -230,7 +230,7 @@ public class ReloadTests
         Assert.That(fresh, Is.Not.SameAs(old));
         var asm = fresh.Instance.GetType().Assembly;
         Assert.That(asm.GetName().Name, Does.StartWith(old.Instance.GetType().Assembly.GetName().Name + ".r"));
-        Assert.That(ModAssemblies.Location(asm), Is.EqualTo(Path.GetFullPath(NativeDll("a"))));
+        Assert.That(asm.Location, Is.EqualTo(Path.GetFullPath(NativeDll("a"))));
         Assert.That(s.Rows.Single(x => x.Id == "a").Mod, Is.SameAs(fresh), "the row shows the new copy");
         Assert.That(s.Rows.Single(x => x.Id == "b").Mod, Is.SameAs(Native("b")));
     }

@@ -30,7 +30,7 @@ sealed class ModLookup(Func<IReadOnlyList<ModCandidate>> mods)
     /// <summary>Forgets what was found: call when a mod is switched on or reloaded, since a cached miss or id may no longer hold.</summary>
     internal void Invalidate() => _types.Clear();
 
-    /// <summary>Ids of the mods with a patch on <paramref name="type"/>.<paramref name="method"/>, transpiler owners first, distinct. HarmonyX and 0Harmony_UMM both asked.</summary>
+    /// <summary>Ids of the mods with a patch on <paramref name="type"/>.<paramref name="method"/>, transpiler owners first, distinct. HarmonyX and 0Harmony both asked.</summary>
     public IReadOnlyList<string> OwnersOf(string type, string method)
     {
         var owners = new List<(bool Transpiler, Assembly? Asm)>();

@@ -6,7 +6,7 @@
     <!-- Every reference is Private=false: the game and the loader supply them, so only SampleMod.dll ships. -->
     <ProjectReference Include="../../src/Celestine.Core/Celestine.Core.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <Reference Include="Celestine.Core" HintPath="../../src/Celestine.Core/bin/$(Configuration)/netstandard2.1/Celestine.Core.dll" Private="false" />
-    <PackageReference Include="HarmonyX" Version="2.10.2" PrivateAssets="all" ExcludeAssets="runtime" />
+    <Reference Include="0HarmonyX" HintPath="$(HarmonyXDir)netstandard2.0/0HarmonyX.dll" Private="false" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManaged)UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="UnityEngine.IMGUIModule" HintPath="$(GameManaged)UnityEngine.IMGUIModule.dll" Private="false" />
   </ItemGroup>

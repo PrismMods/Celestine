@@ -106,6 +106,14 @@ public class NoticeTextTests
     }
 
     [Test]
+    public void NoticeText_Incompatible()
+    {
+        var (title, body) = NoticeText.Of(new Notice(new[] { "q" }, ProblemKind.Incompatible, "", false), Name);
+        Assert.That(title, Is.EqualTo("Quartz doesn't work with Celestine"));
+        Assert.That(body, Is.EqualTo("It only accepts official UnityModManager, so Celestine didn't start it."));
+    }
+
+    [Test]
     public void NoticeText_FollowsTheMenuLanguage()
     {
         MenuText.Current = MenuLang.Ko;
