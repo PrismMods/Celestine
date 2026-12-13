@@ -182,6 +182,8 @@ public static class ModAssemblies
                 if (!OriginalPath.TryGetValue(asm, out _)) OriginalPath.Add(asm, new Origin(full, kind));
             }
             finally { _loading = outer; }
+            try { NativeLibraries.Map(asm, full); }
+            catch (Exception e) { _log.Warn($"{Path.GetFileName(full)} may not find the native libraries beside it: {e.Message}"); }
             var name = asm.GetName().Name!;
             if (renames != null) name = renames.FirstOrDefault(r => r.Value == name).Key ?? name;
             Current[name] = asm;
