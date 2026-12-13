@@ -14,14 +14,14 @@ Celestine mods side by side from the game's `Mods/` folder.
 | Reloading mods | Loads a mod's updated files without restarting the game, for mods that support reloading. |
 | Load order | Each mod loads after the mods it requires. |
 | Diagnostics | Identifies the mod that was starting when the game crashed, and explains why a mod failed to load, for example a game member that the installed game version lacks. |
-| Update information | Indicates mods with a newer release and mods that do not fit the installed game version, using data from [Celestine Client](https://github.com/sbrothers7/CelestineClient). |
+| Update information | Indicates mods with a newer release and mods that do not fit the installed game version, using data from [Celestine Client](https://github.com/PrismMods/CelestineClient). |
 | Loading screen | Shows loading progress for each mod while the game starts. |
 | Workshop levels without Steam | See [Playing without Steam](#playing-without-steam). |
 | Platforms | macOS 12 or later, on Apple Silicon and Intel. Tested on Apple Silicon only so far. Windows and Linux are planned. |
 
 ## Installation
 
-The simplest way is [Celestine Client](https://github.com/sbrothers7/CelestineClient), which installs and updates
+The simplest way is [Celestine Client](https://github.com/PrismMods/CelestineClient), which installs and updates
 Celestine and manages your mods.
 
 To install it by hand:
