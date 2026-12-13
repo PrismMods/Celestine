@@ -966,6 +966,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         public GUIContent?[] Also = null!; // per candidate: what its Turn off also turns off, as the switch says
         public float[] AlsoH = null!;
         public float W, H, TitleH, BodyH;
+        public bool Inline; // one mod: its Turn off shares a row with Ignore and Mute
     }
 
     const int BTurnOff = 0, BIgnore = 1, BMute = 2, BTurnOn = 3, BKeepOff = 4;
@@ -989,12 +990,14 @@ public sealed class MenuBehaviour : MonoBehaviour
         v.ButtonW = v.Buttons.Select(c => s.Button.CalcSize(c).x).ToArray();
         v.Names = n.Mods.Select(id => new GUIContent(NameOf(id))).ToArray();
         float p = s.Px(14), g = s.Px(8);
-        var row = n.Crash ? v.ButtonW[BTurnOn] + g + v.ButtonW[BKeepOff] : v.ButtonW[BIgnore] + g + v.ButtonW[BMute];
+        v.Inline = !n.Crash && _session != null && n.Mods.Count == 1;
+        var row = n.Crash ? v.ButtonW[BTurnOn] + g + v.ButtonW[BKeepOff]
+            : (v.Inline ? v.ButtonW[BTurnOff] + g : 0) + v.ButtonW[BIgnore] + g + v.ButtonW[BMute];
         v.W = Mathf.Max(s.Px(340), Mathf.Ceil(row) + 2 * p);
         var inner = v.W - 2 * p;
         v.TitleH = s.NoticeTitle.CalcHeight(v.Title, inner);
         v.BodyH = v.Body == null ? 0 : s.Note.CalcHeight(v.Body, inner);
-        var rows = n.Crash ? 1 : (_session != null ? n.Mods.Count : 0) + 1;
+        var rows = n.Crash || v.Inline ? 1 : (_session != null ? n.Mods.Count : 0) + 1;
         v.Also = n.Mods.Select(id => n.Crash || _session == null ? null : AlsoTurnsOff(id)).ToArray();
         v.AlsoH = v.Also.Select(a => a == null ? 0 : s.Note.CalcHeight(a, inner)).ToArray();
         v.H = 2 * p + v.TitleH + (v.Body == null ? 0 : g / 2 + v.BodyH) + g + rows * s.ControlH + (rows - 1) * g
@@ -1052,7 +1055,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             else
             {
                 var multi = n.Mods.Count > 1;
-                for (var i = 0; _session != null && i < n.Mods.Count; i++, y += h + g)
+                for (var i = 0; _session != null && i < n.Mods.Count; i++)
                 {
                     var bw = v.ButtonW[BTurnOff];
                     if (multi && paint) s.Name.Draw(new Rect(x, y, inner - bw - g, h), v.Names[i], false, false, false, false);
@@ -1063,11 +1066,13 @@ public sealed class MenuBehaviour : MonoBehaviour
                     if (v.Also[i] is { } also)
                     {
                         if (paint) s.Note.Draw(new Rect(x, y + h + g / 2, inner, v.AlsoH[i]), also, false, false, false, false);
-                        y += g / 2 + v.AlsoH[i];
+                        if (!v.Inline) y += g / 2 + v.AlsoH[i];
                     }
+                    if (!v.Inline) y += h + g;
                 }
-                if (NoticeButton(e, new Rect(x, y, v.ButtonW[BIgnore], h), v.Buttons[BIgnore], s.Button, id++)) { _diagnosis!.Ignore(n); _diagnosis.Dismiss(); return; }
-                if (NoticeButton(e, new Rect(x + v.ButtonW[BIgnore] + g, y, v.ButtonW[BMute], h), v.Buttons[BMute], s.Button, id++)) { _diagnosis!.Mute(n.Mods); _diagnosis.Dismiss(); return; }
+                var ix = v.Inline ? x + v.ButtonW[BTurnOff] + g : x;
+                if (NoticeButton(e, new Rect(ix, y, v.ButtonW[BIgnore], h), v.Buttons[BIgnore], s.Button, id++)) { _diagnosis!.Ignore(n); _diagnosis.Dismiss(); return; }
+                if (NoticeButton(e, new Rect(ix + v.ButtonW[BIgnore] + g, y, v.ButtonW[BMute], h), v.Buttons[BMute], s.Button, id++)) { _diagnosis!.Mute(n.Mods); _diagnosis.Dismiss(); return; }
             }
 
             // Anything else pressed on the card is not for the window beneath it.
