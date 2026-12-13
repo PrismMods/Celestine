@@ -24,6 +24,16 @@ Celestine mods side by side from the game's `Mods/` folder.
 The simplest way is [Celestine Client](https://github.com/PrismMods/CelestineClient), which installs and updates
 Celestine and manages your mods.
 
+To install or update it from Terminal, uninstall any other mod loader, quit the game and run:
+
+```bash
+curl -fsSL https://github.com/PrismMods/Celestine/releases/latest/download/install.sh | bash
+```
+
+Then paste the launch options it shows into the game's Properties in Steam. `uninstall.sh`, at the same address, removes
+Celestine and keeps your mods and their settings. If the game isn't in Steam's default folder, add its folder:
+`… | bash -s -- "<game folder>"`.
+
 To install it by hand:
 
 1. Quit the game and Steam, and uninstall any other mod loader.
