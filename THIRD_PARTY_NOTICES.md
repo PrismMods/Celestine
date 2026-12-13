@@ -105,6 +105,7 @@ SOFTWARE.
 MIT License
 
 Copyright 2022 0x0ade
+Copyright (c) 2015 - 2020 0x0ade
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -124,8 +125,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-
-_Copyright line not available offline; copy it from https://github.com/MonoMod/MonoMod/blob/reorganize/LICENSE (for the MonoMod.Core-era assemblies inside `0Harmony.dll`; the line above is the one MonoMod 22.7.31.1 carries)._
 
 ### .NET runtime libraries (MonoMod.Backports)
 
@@ -160,7 +159,7 @@ SOFTWARE.
 ```
 MIT License
 
-[copyright line not available offline: see the note below]
+Copyright (C) 2018-present iced project and contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -180,8 +179,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-
-_Copyright line not available offline; copy it from https://github.com/icedland/iced/blob/master/LICENSE.txt._
 
 ### Mono.Cecil
 
@@ -215,6 +212,8 @@ SOFTWARE.
 ```
 MIT License
 
+Copyright (c) 2021 Sam Byass
+
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
@@ -233,8 +232,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-
-_Copyright line not available offline; copy it from https://github.com/SamboyCoding/Tomlet/blob/master/LICENSE._
 
 ### dnlib
 
@@ -266,7 +263,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 MIT License
 
-[copyright line not available offline: see the note below]
+Copyright (c) 2016-2024 JetBrains s.r.o.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -286,8 +283,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-
-_Copyright line not available offline; copy it from https://github.com/JetBrains/JetBrains.Annotations/blob/main/license.md._
 
 ### UMMBridge
 
