@@ -1,19 +1,85 @@
 # Celestine
 
-A mod loader for A Dance of Fire and Ice. It loads UnityModManager, MelonLoader and Celestine mods, all from `Mods/`.
+Celestine is a mod loader for A Dance of Fire and Ice (ADOFAI). It loads Unity Mod Manager (UMM), MelonLoader and
+Celestine mods side by side from the game's `Mods/` folder.
 
-Build and test with `./build.sh`; package with `./pack.sh macos|linux|windows`. Third-party code is listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## Features
+
+| Feature | Description |
+|---|---|
+| UMM mods | Loaded as UMM loads them, including mods built on JALib. |
+| MelonLoader mods | Loaded from the same `Mods/` folder as UMM mods. |
+| In-game menu | Opened with Ctrl + F10. Lists every mod with its settings in a single movable, resizable window. Available in English, Korean and Simplified Chinese, following the game's language. |
+| Enabling and disabling mods | Takes effect immediately when the mod supports it, and otherwise at the next launch, which the menu's Restart button starts. Required mods are enabled together with the mods that depend on them, and dependent mods are disabled together with the mods they require. |
+| Reloading mods | Loads a mod's updated files without restarting the game, for mods that support reloading. |
+| Load order | Each mod loads after the mods it requires. |
+| Diagnostics | Identifies the mod that was starting when the game crashed, and explains why a mod failed to load, for example a game member that the installed game version lacks. |
+| Update information | Indicates mods with a newer release and mods that do not fit the installed game version, using data from [Celestine Client](https://github.com/sbrothers7/CelestineClient). |
+| Loading screen | Shows loading progress for each mod while the game starts. |
+| Workshop levels without Steam | See [Playing without Steam](#playing-without-steam). |
+| Platforms | macOS 12 or later, on Apple Silicon and Intel. Tested on Apple Silicon only so far. Windows and Linux are planned. |
+
+## Installation
+
+The simplest way is [Celestine Client](https://github.com/sbrothers7/CelestineClient), which installs and updates
+Celestine and manages your mods.
+
+To install it by hand:
+
+1. Quit the game and Steam, and uninstall any other mod loader.
+2. Download `celestine-macos.zip` from the [latest release](https://github.com/PrismMods/Celestine/releases/latest) and
+   extract its contents into the game's folder, next to `ADanceOfFireAndIce.app`.
+3. In Steam, open the game's Properties and set the launch options to `"<game folder>/run.sh" %command%`.
+4. Put mods in the game's `Mods/` folder.
+
+To uninstall it, clear the launch options and delete `celestine/`, `run.sh`, `libdoorstop.dylib` and
+`Play without Steam.command` from the game's folder.
+
+## Comparison with other loaders
+
+| | Celestine | MelonLoader | Unity Mod Manager | BepInEx 5 | NeoUMM |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Available to download | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Works with other Unity games | X | ✓ | ✓ | ✓ | ✓ |
+| Loads UMM mods | ✓ | Plugin | ✓ | Plugin | ✓ |
+| Loads MelonLoader mods | ✓ | ✓ | X | Plugin | ✓ |
+| Loads BepInEx plugins | X | X | X | ✓ | ✓ |
+| In-game mod menu | ✓ | Plugin | ✓ | Plugin | ✓ |
+| Turn mods on or off in game | ✓ | X | ✓ | X | ✓ |
+| Reload mods without restarting | ✓ | ? | ✓ | Plugin | ✓ |
+| Shows mod updates in game | ✓ | ? | ✓ | ? | ✓ |
+| Install mods in game | X | X | X | X | ✓ |
+| Error tracing and recommended actions | ✓ | ? | X | ? | X |
+| Restart the game from the menu | ✓ | X | X | X | X |
+| Workshop levels without Steam | ✓ | X | X | X | X |
+| Native on Apple Silicon | ✓ | Next version | 0.34.0 or later | 5.4.23.6 or later | ✓ |
+
+- X: not supported. ?: unconfirmed.
+- Plugin: needs a separate plugin. Some are old: the one that loads UMM mods in BepInEx is from 2019, and the one for MelonLoader mods supports MelonLoader 0.5.7.
+- Reloading only works for mods that allow it.
+- MelonLoader 0.7.3 has no Apple Silicon build. Its changelog lists support for 0.7.4.
+- NeoUMM's menu lists BepInEx plugins without their settings.
+
+Checked in December 2026 against each project's code, releases and documentation.
 
 ## Playing without Steam
 
-With Steam closed, your downloaded Workshop levels are still listed, on ADOFAI 3.4.0 or newer. New levels, updates and unsubscribing need Steam.
+When Steam is closed, Workshop levels that Steam has already downloaded remain available on ADOFAI 3.4.0 and later.
+Downloading new levels, updating levels and unsubscribing require Steam.
 
-- **macOS, Linux:** open **Play without Steam** in the game's folder. Opening the game itself starts it without Celestine. On macOS a Terminal window opens too; you can close it once the game has started. For asynchronous input, allow **ADanceOfFireAndIce** under System Settings > Privacy & Security > Input Monitoring, even if it already works through Steam, then restart the game.
-- **Windows:** start the game as usual.
+Open **Play without Steam** in the game's folder. Opening the game directly starts it without Celestine. A Terminal
+window opens briefly and closes once the game has started. To use asynchronous input, allow **ADanceOfFireAndIce** under
+System Settings > Privacy & Security > Input Monitoring, even if it already works through Steam, then restart the game.
 
-## Good to know
+## Building
 
-- **Unofficial.** Celestine isn't made by or affiliated with 7th Beat Games.
-- **Stability.** Mods and mod loaders can crash the game or make it unstable. After the game updates, uninstall your mod loader, then install it again once your mods support the new version.
-- **Major AI use.** AI tools wrote much of this project's code, text and graphics. People direct, review and test the work.
+Build and run the tests with `./build.sh`, and package with `./pack.sh macos`. Third-party components are
+listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Notes
+
+- **Unofficial project.** Celestine is not made by or affiliated with 7th Beat Games.
+- **Stability.** Mods and mod loaders may crash the game or make it unstable. After a game update, uninstall the mod
+  loader and reinstall it once your mods support the new version.
+- **Major AI use.** AI tools wrote much of this project's code, text and graphics. People direct, review and test the
+  work.
