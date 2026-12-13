@@ -9,7 +9,7 @@ SIZE = 160
 # The site's crystal and its colour there, from red to purple. Then the mods without one, which the menu shows smaller, drawn
 # as the site's own mark is (its favicon.svg): a thin white outline on a 32 x 32 grid, with one lit edge in the site's colours.
 MODS = [
-    ('CRYSTALS.quartz', '#e8a3b4'),
+    ('CRYSTALS.quartz', '#e5484d'),  # its logo's red, as on its page
     ('CRYSTALS.topaz', '#f0703c'),
     ('CRYSTALS.sapphire', '#3a6ff0'),
     ('CRYSTALS.amethyst', '#8b5cf6'),
