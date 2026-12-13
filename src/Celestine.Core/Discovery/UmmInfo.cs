@@ -31,8 +31,10 @@ static class UmmInfo
         if (string.IsNullOrWhiteSpace(id)) throw new InvalidDataException("Info.json has no 'Id'");
         var requires = (o["Requirements"] as JArray)?.Select(t => Requirement((string)t!)).ToList() ?? new List<Dependency>();
         var after = (o["LoadAfter"] as JArray)?.Select(t => (string)t!).ToList() ?? new List<string>();
-        return new ModCandidate(id!, (string?)o["DisplayName"] ?? id!, Version((string?)o["Version"] ?? "0.0.0"), (string?)o["Author"],
-            ModKind.Umm, dir, requires, after, 0, null);
+        var version = (string?)o["Version"] ?? "0.0.0";
+        var shown = version.Split('+')[0].Trim(); // what follows a + is the build's, not the version's
+        return new ModCandidate(id!, (string?)o["DisplayName"] ?? id!, Version(version), (string?)o["Author"],
+            ModKind.Umm, dir, requires, after, 0, null) { Shown = shown.Length > 0 ? shown : Version(version) };
     }
 
     // "Id" or "Id-1.2.3" (meaning >=1.2.3); ids may themselves contain '-', so split on the last one followed by a digit.

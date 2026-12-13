@@ -149,6 +149,7 @@ public class DiscoveryTests
         var r = Discovery.Scan(_paths, _log).ToDictionary(m => m.Id);
         Assert.That(r.Values.Select(m => m.Problem), Is.All.Null);
         Assert.That((r["JALib"].Version, r["k"].Version, r["l"].Version, r["m"].Version), Is.EqualTo(("1.0.0.45", "3.2", "0", "1.2.3.4")));
+        Assert.That((r["JALib"].Shown, r["k"].Shown, r["l"].Shown, r["m"].Shown), Is.EqualTo(("1.0.0.45 beta45", "v3.2-beta", "final", "1.2.3.4.5")), "on screen, as the author writes it");
         Assert.That(r["JALib"].Requires.Single().Range.ToString(), Is.EqualTo(">=2.1"));
     }
 

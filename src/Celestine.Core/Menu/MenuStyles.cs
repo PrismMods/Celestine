@@ -26,7 +26,7 @@ internal sealed class MenuStyles
     static readonly Color Clear = new(0, 0, 0, 0);
 
     public readonly float Scale;
-    public readonly GUIStyle Window, Bar, Title, Summary, Side, Section, List, Row, RowSel, Name, Pane, PaneTitle, Version,
+    public readonly GUIStyle Window, Bar, Title, Summary, Side, Section, List, Row, RowSel, CrystalBox, CrystalName, CrystalNote, CrystalHint, CrystalBad, Power, Name, Pane, PaneTitle, Version,
         Label, Small, Value, Error, Problem, ProblemCount, ProblemAdvice, Note, Reason, ReasonDim, Button, Primary, Switch, SwitchHead, Field, Slider, Thumb, Swatch, Foot, Hint,
         SectionRow, SectionRowHover, SectionPlain, SectionHead, Chevron, Fold, ListButton, PathDim, PathLast, PathBack, Logo, Card, NoticeCard, NoticeTitle, TitleVersion, Select, Option, OptionOn;
     public readonly float ControlH, Grip;
@@ -94,6 +94,13 @@ internal sealed class MenuStyles
         Reason = TextStyle(12, Bad); Reason.alignment = TextAnchor.MiddleLeft; Reason.clipping = TextClipping.Clip;
         Reason.padding = Offsets(Px(10), 0, 0, 0);
         ReasonDim = new GUIStyle(Reason); SetText(ReasonDim, Dim);
+        // A Prism mod on the overview: its crystal, lit like a list row under the mouse, over its centred name and version.
+        CrystalBox = new GUIStyle { border = new RectOffset(_rr, _rr, _rr, _rr) };
+        CrystalBox.hover.background = RoundTex(RowHover, RowHover, _rr); CrystalBox.active.background = RoundTex(Pressed, Pressed, _rr);
+        CrystalName = new GUIStyle(Name) { alignment = TextAnchor.MiddleCenter };
+        CrystalNote = new GUIStyle(ReasonDim) { alignment = TextAnchor.MiddleCenter, padding = new RectOffset() };
+        CrystalHint = new GUIStyle(CrystalNote); SetText(CrystalHint, Acc);
+        CrystalBad = new GUIStyle(Reason) { alignment = TextAnchor.MiddleCenter, padding = new RectOffset() };
 
         // .btn: an outline; hover darkens nothing, it lightens the outline. The chosen SelectionGrid cell is .chip.on.
         Button = Soft(Raised, Raised, _rs);
@@ -111,6 +118,8 @@ internal sealed class MenuStyles
         Switch = new GUIStyle { fixedWidth = sw, fixedHeight = sh, margin = Offsets(0, Px(10), (ControlH - sh) / 2, (ControlH - sh) / 2) };
         // No backgrounds: DrawSwitch paints the track and slides the knob.
         _art = SwitchArt(sw, sh);
+        // A mod's power button: round, lit under the mouse.
+        Power = new GUIStyle(CrystalBox) { fixedWidth = ControlH, fixedHeight = ControlH };
         // A section page's heading switch (JRP's 콤보): a size up, beside its title in the PaneTitle style.
         int bh = Mathf.Max(12, (int)Px(19)), bw = bh * 12 / 7;
         SwitchHead = new GUIStyle { fixedWidth = bw, fixedHeight = bh, margin = Offsets(0, Px(10), (ControlH - bh) / 2, (ControlH - bh) / 2) };
@@ -224,6 +233,31 @@ internal sealed class MenuStyles
         var st = TextStyle(size, c);
         st.font = bold ? _bold : _regular;
         return st;
+    }
+
+    internal const int Crystals = 6, CrystalSize = 160; // as tools/brand/crystals.py writes them
+    readonly Texture2D?[] _crystals = new Texture2D?[Crystals];
+    readonly float[] _lift = new float[Crystals]; // how far each has come towards the mouse on it, 0..1
+
+    /// <summary>A Prism mod's crystal as a button that fills <paramref name="r"/>; it grows a little under the mouse.</summary>
+    public bool DrawCrystal(Rect r, int i, bool on)
+    {
+        var was = GUI.enabled;
+        GUI.enabled = was && on;
+        var hit = GUI.Button(r, GUIContent.none, CrystalBox);
+        var hover = GUI.enabled && r.Contains(Event.current.mousePosition);
+        GUI.enabled = was;
+        if (Event.current.type != EventType.Repaint) return hit;
+        _lift[i] = Mathf.MoveTowards(_lift[i], hover ? 1f : 0f, Time.unscaledDeltaTime / 0.12f);
+        if (_crystals[i] == null && Pixels("Celestine.crystals", Crystals * CrystalSize * CrystalSize * 4) is { } px)
+            for (int k = 0; k < Crystals; k++) _crystals[k] = Picture(px, k * CrystalSize * CrystalSize * 4, CrystalSize, CrystalSize);
+        if (_crystals[i] is not { } tex) return hit;
+        float e = _lift[i] * _lift[i] * (3f - 2f * _lift[i]), d = r.width * Mathf.Lerp(0.82f, 0.9f, e);
+        var c = GUI.color;
+        GUI.color = new Color(c.r, c.g, c.b, c.a * (on ? Mathf.Lerp(0.9f, 1f, e) : 0.3f));
+        GUI.DrawTexture(new Rect(r.center.x - d / 2, r.center.y - d / 2, d, d), tex);
+        GUI.color = c;
+        return hit;
     }
 
     public Texture2D DotTex(MenuDot d) => _dots[(int)d].normal.background;
@@ -583,31 +617,45 @@ internal sealed class MenuStyles
         var head = new byte[4];
         if (res.Read(head, 0, 4) != 4) return null;
         int w = head[0] | head[1] << 8, h = head[2] | head[3] << 8;
-        var px = new byte[w * h * 4];
+        return Inflate(res, w * h * 4) is { } px ? (px, w, h) : null;
+    }
+
+    /// <summary>The first <paramref name="bytes"/> of a deflated resource; null when it is missing or shorter.</summary>
+    internal static byte[]? Pixels(string resource, int bytes)
+    {
+        using var res = typeof(MenuStyles).Assembly.GetManifestResourceStream(resource);
+        return res == null ? null : Inflate(res, bytes);
+    }
+
+    static byte[]? Inflate(System.IO.Stream res, int bytes)
+    {
+        var px = new byte[bytes];
         using var z = new System.IO.Compression.DeflateStream(res, System.IO.Compression.CompressionMode.Decompress);
         for (int n = 0, got; n < px.Length; n += got)
             if ((got = z.Read(px, n, px.Length - n)) == 0) return null;
-        return (px, w, h);
+        return px;
     }
 
     Texture2D? Wordmark()
     {
-        try
-        {
-            if (WordmarkPixels() is not var (px, w, h)) return null;
-            var c = new Color32[w * h];
-            for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-            {
-                int k = ((h - 1 - y) * w + x) * 4; // Unity's rows start at the bottom
-                c[y * w + x] = new Color32(px[k], px[k + 1], px[k + 2], px[k + 3]);
-            }
-            var t = new Texture2D(w, h, TextureFormat.RGBA32, true) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp };
-            t.SetPixels32(c); t.Apply(true, true);
-            _textures.Add(t);
-            return t;
-        }
+        try { return WordmarkPixels() is var (px, w, h) ? Picture(px, 0, w, h) : null; }
         catch { return null; }
+    }
+
+    // A w x h picture from RGBA rows, the top one first, that stays smooth drawn smaller.
+    Texture2D Picture(byte[] px, int from, int w, int h)
+    {
+        var c = new Color32[w * h];
+        for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+        {
+            int k = from + ((h - 1 - y) * w + x) * 4; // Unity's rows start at the bottom
+            c[y * w + x] = new Color32(px[k], px[k + 1], px[k + 2], px[k + 3]);
+        }
+        var t = new Texture2D(w, h, TextureFormat.RGBA32, true) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp };
+        t.SetPixels32(c); t.Apply(true, true);
+        _textures.Add(t);
+        return t;
     }
 
     /// <summary>
@@ -682,7 +730,8 @@ internal sealed class MenuStyles
     /// <summary>A page or mod opened: its switches start where they are, not slide from the last page's at the same spots.</summary>
     public void SnapSwitches() => _slide.Clear();
 
-    void Slide(Rect r, bool now, Art art)
+    // How far the switch at r has come to on, 0..1, eased. At Repaint.
+    float Towards(Rect r, bool now)
     {
         // Keyed by where the switch is: a control id shifts when a control appears before it (the Reload button a
         // mod turned off gets). One not drawn last frame starts where it is.
@@ -690,9 +739,45 @@ internal sealed class MenuStyles
         float target = now ? 1f : 0f; int frame = Time.frameCount;
         float t = _slide.TryGetValue(key, out var a) && frame - a.Frame <= 1 ? Mathf.MoveTowards(a.T, target, Time.unscaledDeltaTime / 0.12f) : target;
         _slide[key] = (t, frame);
+        return t * t * (3f - 2f * t); // smoothstep
+    }
+
+    Texture2D? _power;
+
+    /// <summary>A mod's power button, in the accent colour while the mod is on and grey while it is off. True when clicked.</summary>
+    public bool DrawPower(bool on)
+    {
+        var r = GUILayoutUtility.GetRect(GUIContent.none, Power);
+        var hit = GUI.Button(r, GUIContent.none, Power);
+        if (Event.current.type != EventType.Repaint) return hit;
+        Cursors.Hover(r, CursorKind.Hand);
+        _power ??= PowerSign((int)Px(16));
+        var was = GUI.color;
+        GUI.color = was * Color.Lerp(r.Contains(Event.current.mousePosition) ? Text : Dim, Acc, Towards(r, on));
+        GUI.DrawTexture(new Rect(Mathf.Round(r.center.x - _power.width / 2f), Mathf.Round(r.center.y - _power.height / 2f), _power.width, _power.height), _power);
+        GUI.color = was;
+        return hit;
+    }
+
+    // The power sign in white, n pixels square: a ring open at the top, and a line down into the gap. Round ends.
+    Texture2D PowerSign(int n)
+    {
+        float w = n * 0.12f, ring = n * 0.4f, mid = n / 2f - n * 0.04f, gap = 38 * Mathf.Deg2Rad;
+        var end = new Vector2(Mathf.Sin(gap), Mathf.Cos(gap)) * ring;
+        return Paint(n, n, (px, py) =>
+        {
+            float x = Mathf.Abs(px + 0.5f - n / 2f), y = py + 0.5f - mid; // mirrored, and up is up: Unity's rows start at the bottom
+            var toRing = Mathf.Atan2(x, y) < gap ? (new Vector2(x, y) - end).magnitude : Mathf.Abs(Mathf.Sqrt(x * x + y * y) - ring);
+            var toLine = new Vector2(x, y - Mathf.Clamp(y, n * 0.04f, n * 0.46f)).magnitude;
+            return new Color(1, 1, 1, Mathf.Clamp01(w / 2 - Mathf.Min(toRing, toLine) + 0.5f));
+        });
+    }
+
+    void Slide(Rect r, bool now, Art art)
+    {
         bool hover = r.Contains(Event.current.mousePosition) && GUI.enabled;
         Cursors.Hover(r, CursorKind.Hand);
-        float e = t * t * (3f - 2f * t); // smoothstep
+        float e = Towards(r, now);
         GUI.DrawTexture(r, hover ? art.OffHover : art.Off);
         if (e > 0f)
         {

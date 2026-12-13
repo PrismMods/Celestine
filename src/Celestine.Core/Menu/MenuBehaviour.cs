@@ -54,6 +54,8 @@ public sealed class MenuBehaviour : MonoBehaviour
     GamePaths? _paths;
     OwnMenuKeys? _ownKeys;
     Behaviour? _openOwn;
+    MenuRow? _openPrism; // the Prism mod whose Open was clicked; opened in the next Update
+    MenuRow[] _prism = Array.Empty<MenuRow>(); // the Prism mods, for the overview
     MenuRow[] _attention = Array.Empty<MenuRow>(); // mods that didn't load, for the overview
     string _versions = "", _counts = "";
     int _countsOff = -1; // the off count _counts was built for
@@ -153,6 +155,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         // A mod switched off needs nothing from the player, and one off through its own toggle is not counted as loaded.
         _attention = _rows.Where(r => r.State != ModState.Loaded && !r.Off).ToArray();
+        _prism = _rows.Where(r => r.Prism != null).OrderBy(r => r.Prism!.Crystal).ToArray();
         var loaded = _rows.Count(r => r.State == ModState.Loaded && !r.Off);
         _summary = _rows.Count == 0 ? MenuText.T("No mods") : MenuText.T("{0} of {1} loaded", loaded, _rows.Count);
         _countsOff = -1;
@@ -384,15 +387,31 @@ public sealed class MenuBehaviour : MonoBehaviour
             catch (Exception e) { _log.Error("menu: could not open a mod's own menu", e); }
             _openOwn = null;
         }
+        if (_openPrism is { } prism) { _openPrism = null; OpenPrism(prism); }
         try { _ownKeys?.Tick(OwnMenuMods); }
         catch (Exception e) { _log.Error("menu: watching for mods' own menu keys failed; stopped", e); _ownKeys = null; }
+    }
+
+    static Assembly? AssemblyOf(MenuRow r) => r.Foreign?.Assembly ?? r.Mod?.Instance.GetType().Assembly;
+
+    // A Prism mod's own menu, and this one closed so it takes the input; a mod without a menu to open shows its page here.
+    void OpenPrism(MenuRow row)
+    {
+        try
+        {
+            var open = AssemblyOf(row) is { } a ? row.Prism!.Opener(OwnMenuKeys.AssembliesOf(a)) : null;
+            if (open == null && _ownKeys?.MenuOf(row.Id) is { } canvas) open = () => OwnMenuKeys.Show(canvas);
+            if (open != null) { open(); if (_visible) Toggle(); return; }
+        }
+        catch (Exception e) { _log.Error($"menu: could not open {row.Id}'s own menu", LoadedMod.Unwrap(e)); }
+        if (_s != null) Select(_s, row.Id);
     }
 
     IReadOnlyDictionary<Assembly, string> OwnMenuMods()
     {
         var d = new Dictionary<Assembly, string>();
         foreach (var r in _session?.Rows ?? _rows)
-            if ((r.Foreign?.Assembly ?? r.Mod?.Instance.GetType().Assembly) is { } a) d[a] = r.Id;
+            if (AssemblyOf(r) is { } a) d[a] = r.Id;
         return d;
     }
 
@@ -529,7 +548,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                             else
                             {
                                 GUILayout.BeginVertical(s.List);
-                                try { foreach (var row in _rows) DrawRow(s, row); }
+                                try { foreach (var row in _rows) if (row.Prism == null) DrawRow(s, row); }
                                 finally { GUILayout.EndVertical(); }
                             }
                             if (Event.current.type == EventType.Repaint) listH = GUILayoutUtility.GetLastRect().yMax;
@@ -693,7 +712,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         int gui = _errors.Count(row.Id), problems = ProblemCount(row);
         var hint = Hint(row.Id);
-        var dot = MenuModel.DotOf(row.State, row.Off, row.Error, gui + problems, hint?.Update is { } u && u != row.Version);
+        var dot = MenuModel.DotOf(row.State, row.Off, row.Error, gui + problems, hint?.Update is { } u && u != row.Version && u != row.Shown);
         return (dot, row.Off ? MenuText.T("Off") : dot == MenuDot.Update ? MenuText.T("Update {0} available in Celestine Client", hint!.Update!)
             : dot == MenuDot.Attention && gui > 0 ? MenuText.T("Its settings had an error; see celestine/Logs/latest.log")
             : dot == MenuDot.Attention && problems > 0 && row.Error == null && row.State == ModState.Loaded ? MenuText.T("Problems")
@@ -766,6 +785,8 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (off != _countsOff) { _countsOff = off; _counts = MenuOverview.Counts(_rows.Select(r => (r.State, r.Off))); }
         GUILayout.Label(_counts, s.Note);
 
+        DrawPrism(s);
+
         // Only when something needs it: every mod loaded says nothing the counts above don't.
         if (_attention.Length > 0)
         {
@@ -829,6 +850,67 @@ public sealed class MenuBehaviour : MonoBehaviour
             try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the language", e); }
         });
         GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+    }
+
+    // The Prism mods, which the list leaves out, the main ones side by side and the others smaller below: each one's crystal or icon, a button that opens its own menu, over
+    // its name and version, a button that turns it on or off; the line under the name says which while the mouse is on one. A right click
+    // opens its page, as does a click on a crystal that has no menu to open.
+    void DrawPrism(MenuStyles s)
+    {
+        if (_prism.Length == 0) return;
+        GUILayout.Space(s.Px(22));
+        GUILayout.Label("Prism", s.Section);
+        float cell = s.Px(108), line = s.Px(20);
+        var across = _paneRight > 0 ? Mathf.Max(1, (int)((_paneRight - s.Pane.padding.left) / cell)) : _prism.Length;
+        for (int i = 0, n = 0; i < _prism.Length; i++, n++)
+        {
+            var row = _prism[i];
+            var main = row.Prism!.Main;
+            if (i > 0 && main != _prism[i - 1].Prism!.Main) n = 0; // a new row
+            if (n % across == 0)
+            {
+                if (i > 0) { GUILayout.EndHorizontal(); GUILayout.Space(s.Px(14)); }
+                GUILayout.BeginHorizontal();
+            }
+            var box = s.Px(main ? 88 : 60);
+            GUILayout.BeginVertical(GUILayout.Width(cell));
+            var r = GUILayoutUtility.GetRect(cell, box + s.Px(12) + 2 * line, GUIStyle.none);
+            var at = new Rect(r.x + (r.width - box) / 2, r.y, box, box);
+            var text = new Rect(r.x + s.Px(4), at.yMax + s.Px(4), r.width - s.Px(8), 2 * line + s.Px(8));
+            var opens = row.State == ModState.Loaded && !row.Off;
+            var flips = _session != null || row.CanToggleNow;
+            var on = IsOn(row);
+            var e = Event.current;
+            bool onCrystal = at.Contains(e.mousePosition), onText = flips && text.Contains(e.mousePosition);
+            if (onCrystal || onText) Cursors.Hover(onCrystal ? at : text, CursorKind.Hand);
+            // Before the buttons, which take any mouse button.
+            if (e.type == EventType.MouseDown && r.Contains(e.mousePosition) && (e.button == 1 || (onCrystal && !opens))) { Select(s, row.Id); e.Use(); }
+            if (s.DrawCrystal(at, row.Prism.Crystal, opens)) _openPrism = row;
+            var enabled = GUI.enabled;
+            GUI.enabled = enabled && flips;
+            if (GUI.Button(text, GUIContent.none, s.CrystalBox)) Flip(row, on);
+            GUI.enabled = enabled;
+            var was = GUI.color;
+            if (!on) GUI.color = was * new Color(1, 1, 1, 0.5f);
+            GUI.Label(new Rect(text.x, text.y + s.Px(4), text.width, line), row.Name, s.CrystalName);
+            GUI.color = was;
+            var under = new Rect(text.x, text.y + s.Px(4) + line, text.width, line);
+            if (onCrystal || onText) GUI.Label(under, MenuText.T(onText ? on ? "Turn off" : "Turn on" : opens ? "Settings" : "Details"), s.CrystalHint);
+            else
+            {
+                // Why it didn't load is under Needs attention, and all else on its page: the dot says there is something.
+                var dot = Dot(row).Dot;
+                var note = new GUIContent(!on ? MenuText.T("Off") : row.State == ModState.Loaded || row.Off ? row.Shown : MenuText.T(StateNames[(int)row.State]));
+                GUI.Label(under, note, dot == MenuDot.Failed ? s.CrystalBad : s.CrystalNote);
+                if (dot is not (MenuDot.Ok or MenuDot.Off) && e.type == EventType.Repaint)
+                {
+                    float d = s.Px(8), w = Mathf.Min(under.width - 2 * d, s.CrystalNote.CalcSize(note).x);
+                    GUI.DrawTexture(new Rect(under.center.x - w / 2 - d - s.Px(6), under.center.y - d / 2, d, d), s.DotTex(dot));
+                }
+            }
+            GUILayout.EndVertical();
+        }
         GUILayout.EndHorizontal();
     }
 
@@ -1135,13 +1217,12 @@ public sealed class MenuBehaviour : MonoBehaviour
     // ---- the pane: the chosen mod's name, what happened to it, and its settings ----
     void DrawPane(MenuStyles s, MenuRow row)
     {
-        var off = row.Off;
         GUILayout.BeginHorizontal();
-        // One height for the row, so the text sits level with the switch.
+        // One height for the row, so the text sits level with the power button.
         var h = GUILayout.Height(s.ControlH);
         var deep = DrawPath(s, row, h);
         // The version beside the mod's name on its top page only; on a sub-page an empty label, so the controls stay the same.
-        GUILayout.Label(deep ? "" : row.Version, s.Version, GUILayout.ExpandWidth(false), h);
+        GUILayout.Label(deep ? "" : row.Shown, s.Version, GUILayout.ExpandWidth(false), h);
         var reload = ReloadOf(row);
         if (reload != null)
         {
@@ -1152,24 +1233,11 @@ public sealed class MenuBehaviour : MonoBehaviour
             GUI.enabled = was;
         }
         GUILayout.FlexibleSpace();
-        // The mod's on/off switch, as on FINAL's Installed tab; on the mod's top page only. With the session every mod has
+        // The mod's power button; on the mod's top page only. With the session every mod has
         // one and it lasts (the off list); without, a loaded mod's own toggle, for this session.
-        if (!deep && (_session != null || row.CanToggleNow))
-        {
-            var on = _session?.IsOn(row.Id) ?? !off;
-            if (s.DrawSwitch(on) != on)
-            {
-                if (_session != null) _switchPending = (row.Id, !on);
-                else
-                {
-                    try { row.SetEnabled(!on); }
-                    catch (Exception ex) { Fail(row, "enable/disable", ex); }
-                    Refresh();
-                }
-            }
-        }
+        if (!deep && (_session != null || row.CanToggleNow)) ModSwitch(s, row);
         else GUILayout.Space(0); // CanToggleNow and the path are read live: the same control count in every pass
-        // Green says nothing next to the switch; yellow and red do (the list shows every dot).
+        // Green says nothing next to the power button; yellow and red do (the list shows every dot).
         if (MenuModel.DotOf(row.State, row.Off, row.Error, ProblemCount(row)) is not (MenuDot.Ok or MenuDot.Off)) DrawDot(s, row, s.ControlH);
         GUILayout.EndHorizontal();
         if (AlsoLine(row) is { } also) GUILayout.Label(also, s.Note);
@@ -1180,6 +1248,22 @@ public sealed class MenuBehaviour : MonoBehaviour
         }
         DrawProblems(s, row);
         DrawDetails(s, row);
+    }
+
+    void ModSwitch(MenuStyles s, MenuRow row)
+    {
+        var on = IsOn(row);
+        if (s.DrawPower(on)) Flip(row, on);
+    }
+
+    bool IsOn(MenuRow row) => _session?.IsOn(row.Id) ?? !row.Off;
+
+    void Flip(MenuRow row, bool on)
+    {
+        if (_session != null) { _switchPending = (row.Id, !on); return; }
+        try { row.SetEnabled(!on); }
+        catch (Exception ex) { Fail(row, "enable/disable", ex); }
+        Refresh();
     }
 
     // Cached per mod: it changes only with a reload, which runs at a Layout event and clears the cache, so every pass of a

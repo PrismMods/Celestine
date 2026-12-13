@@ -26,10 +26,14 @@ public sealed class MenuRow
     public LoadedMod? Mod { get; }
     /// <summary>Null unless a UMM or ML mod loaded.</summary>
     public IForeignMod? Foreign { get; }
+    /// <summary>The version as its author writes it.</summary>
+    internal string Shown { get; }
+    /// <summary>Null unless it is one of the Prism mods, which the overview shows instead of the list.</summary>
+    internal PrismMod? Prism { get; }
 
-    internal MenuRow(string id, string name, string version, ModState state, string? error, LoadedMod? mod, IForeignMod? foreign = null, Func<string, bool>? switchedOff = null)
+    internal MenuRow(string id, string name, string version, ModState state, string? error, LoadedMod? mod, IForeignMod? foreign = null, Func<string, bool>? switchedOff = null, string? shown = null)
     {
-        Id = id; Name = name; Version = version; State = state; Error = error; Mod = mod; Foreign = foreign; _switchedOff = switchedOff;
+        Id = id; Name = name; Version = version; Shown = shown ?? version; State = state; Error = error; Mod = mod; Foreign = foreign; _switchedOff = switchedOff; Prism = PrismMod.Of(id);
         // UMM: the switch only with OnToggle (spec §6), the custom section is its OnGUI.
         if (foreign != null || mod == null) return;
         _canToggle = state == ModState.Loaded && mod.Instance.CanToggle;
@@ -174,7 +178,7 @@ static class MenuModel
             var loaded = e.State == ModState.Loaded;
             byId.TryGetValue(e.Mod.Id, out var lm);
             foreign.TryGetValue(e.Mod.Id, out var fm);
-            return new MenuRow(e.Mod.Id, e.Mod.Name, e.Mod.Version, e.State, e.Error, loaded ? lm : null, loaded ? fm : null, switchedOff);
+            return new MenuRow(e.Mod.Id, e.Mod.Name, e.Mod.Version, e.State, e.Error, loaded ? lm : null, loaded ? fm : null, switchedOff, e.Mod.Shown);
         }).ToList();
     }
 

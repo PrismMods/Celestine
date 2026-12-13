@@ -126,6 +126,10 @@ internal sealed class OwnMenuKeys
 
     static IEnumerable<Assembly> Parents(Assembly a) { lock (LoadedBy) return LoadedBy.TryGetValue(a, out var p) ? p : Array.Empty<Assembly>(); }
 
+    /// <summary>A mod's assembly and those its code loaded (Quartz.Bootstrap's is Quartz itself).</summary>
+    public static IEnumerable<Assembly> AssembliesOf(Assembly mod) =>
+        AppDomain.CurrentDomain.GetAssemblies().Where(a => !Shared(a) && Owner(a, x => x == mod ? "" : null, Parents) != null);
+
     // ---- watching ----
     static readonly KeyCode[] Watched = ((KeyCode[])Enum.GetValues(typeof(KeyCode)))
         .Where(k => k > KeyCode.None && k < KeyCode.Mouse0 && k is not (KeyCode.LeftControl or KeyCode.RightControl or KeyCode.LeftAlt

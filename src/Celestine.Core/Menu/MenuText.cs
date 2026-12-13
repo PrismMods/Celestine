@@ -109,6 +109,7 @@ public static class MenuText
         ["{0} and {1} change the same game code ({2})"] = ("{0}, {1}: 같은 게임 코드를 바꿉니다 ({2})", "{0} 与 {1} 修改了同一段游戏代码（{2}）"),
         ["These two mods change the same game code; turn one of them off."] = ("두 모드가 같은 게임 코드를 바꿉니다. 하나를 꺼 주세요", "这两个模组修改了同一段游戏代码，请关闭其中一个"),
         ["Turn off"] = ("끄기", "关闭"),
+        ["Turn on"] = ("켜기", "开启"),
         ["Ignore"] = ("무시", "忽略"),
         ["Don't ask again"] = ("다시 묻지 않기", "不再提示"),
         ["Update"] = ("업데이트", "更新"),
