@@ -16,9 +16,10 @@ internal sealed class CelestineSettings
     // Held with menuKey, saved as EventModifiers bits (Shift 1, Control 2, Alt 4, Command 8): the store saves attributed fields only.
     [Slider("Menu key modifiers", 0, 15, 1)] public int menuModBits = (int)EventModifiers.Control;
     public EventModifiers menuMods { get => (EventModifiers)menuModBits; set => menuModBits = (int)value; }
-    // Where the window was last left, in 1080p pixels (scaled with the screen); a width of -1 means centred at the default size.
-    [Slider("Window x", -1, 100000, 1)] public float windowX = -1;
-    [Slider("Window y", -1, 100000, 1)] public float windowY = -1;
+    // Where the window was left this run, in 1080p pixels (scaled with the screen); -1 means centred. Not stored (no
+    // attribute), so each game start opens the menu centred.
+    public float windowX = -1, windowY = -1;
+    // Its size, kept across runs; a width of -1 means the default size.
     [Slider("Window width", -1, 100000, 1)] public float windowW = -1;
     [Slider("Window height", -1, 100000, 1)] public float windowH = -1;
     [Slider("Mod list width", 1, 100000, 1)] public float sidebarW = 220;
@@ -531,7 +532,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (_rect.width <= 0)
         {
             var size = _cfg.windowW > 0 ? new Vector2(_cfg.windowW, _cfg.windowH) * s.Scale : DefaultSize * s.Scale;
-            var pos = _cfg.windowW > 0 ? new Vector2(_cfg.windowX, _cfg.windowY) * s.Scale
+            var pos = _cfg.windowX >= 0 ? new Vector2(_cfg.windowX, _cfg.windowY) * s.Scale
                 : new Vector2((Screen.width - size.x) / 2f, (Screen.height - size.y) / 2f);
             _rect = new Rect(pos, size);
         }
