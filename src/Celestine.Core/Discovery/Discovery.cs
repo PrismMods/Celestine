@@ -7,6 +7,9 @@ namespace Celestine;
 
 public static class Discovery
 {
+    /// <summary>The folder in Mods/ of Celestine Client's UMM mod, which is no mod of the player's.</summary>
+    public const string ClientLinkFolder = ".celestine-client-link";
+
     public static IReadOnlyList<ModCandidate> Scan(GamePaths paths, ILog log)
     {
         var found = new List<ModCandidate>();
@@ -14,6 +17,8 @@ public static class Discovery
 
         foreach (var dir in Directory.GetDirectories(paths.ModsDir).OrderBy(d => d, StringComparer.Ordinal))
         {
+            // Celestine Client's link into Unity Mod Manager: Celestine speaks to the client itself.
+            if (Path.GetFileName(dir) == ClientLinkFolder) continue;
             var native = File.Exists(Path.Combine(dir, "mod.json"));
             var umm = File.Exists(Path.Combine(dir, "Info.json"));
             if (native && umm) log.Warn($"{dir} has both mod.json and Info.json; treating it as a native mod");

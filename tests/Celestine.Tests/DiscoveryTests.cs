@@ -32,6 +32,14 @@ public class DiscoveryTests
     }
 
     [Test]
+    public void Client_link_is_no_mod()
+    {
+        Mod(Discovery.ClientLinkFolder, "Info.json", """{"Id":"CelestineClientLink","Version":"1.0.0"}""");
+        Mod("U", "Info.json", """{"Id":"u","Version":"1.0.0"}""");
+        Assert.That(Discovery.Scan(_paths, _log).Select(m => m.Id), Is.EqualTo(new[] { "u" }));
+    }
+
+    [Test]
     public void Native_manifest_is_read()
     {
         Mod("N", "mod.json", """
