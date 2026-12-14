@@ -139,7 +139,7 @@ internal sealed class ModSession
     }
 
     /// <summary>
-    /// Writes switches.json when what it says has changed: per mod, whether it is on, and whether flipping its switch now
+    /// Writes switches.json when what it says has changed or it is gone: per mod, whether it is on, and whether flipping its switch now
     /// applies live (<see cref="Preview"/>). Celestine Client switches only those through the off list.
     /// </summary>
     public void WriteSwitches()
@@ -154,7 +154,8 @@ internal sealed class ModSession
             }, Formatting.Indented);
         }
         finally { _memo = false; }
-        if (json == _switches) return;
+        // Also when it went missing: Celestine Client reads it to know what switches live.
+        if (json == _switches && File.Exists(_paths.SwitchesPath)) return;
         _switches = json;
         try { AtomicFile.WriteAllText(_paths.SwitchesPath, json); }
         catch (Exception e) { _log.Error("writing " + _paths.SwitchesPath + " failed", e); }

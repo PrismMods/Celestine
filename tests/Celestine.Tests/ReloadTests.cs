@@ -891,6 +891,9 @@ public class ReloadTests
         s.WriteSwitches();
         Assert.That(SwitchesFile()["u"], Is.EqualTo((false, true)));
         Assert.That(s.OutsideSwitches(), Is.Empty, "the switch's own write of the list asks for nothing");
+        File.Delete(_paths.SwitchesPath);
+        s.WriteSwitches();
+        Assert.That(SwitchesFile()["u"], Is.EqualTo((false, true)), "written again once gone, though unchanged");
 
         ClientWrites();
         foreach (var (id, on) in s.OutsideSwitches()) s.Switch(id, on);
