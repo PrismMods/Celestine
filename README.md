@@ -17,7 +17,7 @@ Celestine mods side by side from the game's `Mods/` folder.
 | Update information | Indicates mods with a newer release and mods that do not fit the installed game version, using data from [Celestine Client](https://github.com/PrismMods/CelestineClient). |
 | Loading screen | Shows loading progress for each mod while the game starts. |
 | Workshop levels without Steam | See [Playing without Steam](#playing-without-steam). |
-| Platforms | macOS 12 or later, on Apple Silicon and Intel. Tested on Apple Silicon only so far. Windows and Linux are planned. |
+| Platforms | macOS 12 or later, on Apple Silicon and Intel. Tested on Apple Silicon only so far. Windows support is in progress. Linux support is planned. |
 
 ## Installation
 
