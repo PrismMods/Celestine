@@ -12,13 +12,14 @@ namespace Celestine;
 internal static class OffList
 {
     /// <summary>Missing or unreadable file: empty (all mods on); an unreadable one is logged.</summary>
-    public static HashSet<string> Read(string path, ILog log)
+    public static HashSet<string> Read(string path, ILog log) =>
+        !File.Exists(path) ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : TryRead(path, log) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The ids in the file; null (logged) when it can't be read.</summary>
+    public static HashSet<string>? TryRead(string path, ILog log)
     {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (!File.Exists(path)) return set;
-        try { foreach (var id in JsonConvert.DeserializeObject<string[]>(File.ReadAllText(path)) ?? Array.Empty<string>()) set.Add(id); }
-        catch (Exception e) { log.Error("reading " + path, e); set.Clear(); }
-        return set;
+        try { return new HashSet<string>(JsonConvert.DeserializeObject<string[]>(File.ReadAllText(path)) ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase); }
+        catch (Exception e) { log.Error("reading " + path, e); return null; }
     }
 
     /// <summary>

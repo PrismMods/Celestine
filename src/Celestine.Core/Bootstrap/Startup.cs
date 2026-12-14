@@ -206,6 +206,8 @@ internal static class Startup
         OwnMenuKeys.TrackLoads(); // before any mod loads, so Quartz.Bootstrap is seen loading Quartz
         var r = new LoadRun { Store = new SettingsStore(_paths.SettingsDir, Log) };
         (r.Mods, r.Plan) = Mods(_paths, Log);
+        // A run that crashed left its switches.json: until this run's menu writes one, nothing switches live.
+        try { File.Delete(_paths.SwitchesPath); } catch (Exception e) { Fail("removing " + _paths.SwitchesPath, e); }
         try { r.Off = OffList.AtLaunch(_paths, Path.GetDirectoryName(typeof(object).Assembly.Location)!, Log); } catch (Exception e) { Fail("reading the off list", e); }
         try { r.Crashed = ApplyCrashGuard(_paths, r.Off, r.Plan.Select(p => p.Mod.Id), Log); } catch (Exception e) { Fail("crash guard", e); }
         // Before any mod loads: its errors during OnLoad count. Mods load between Begin and Finish.
@@ -283,6 +285,7 @@ internal static class Startup
 
     static void OnQuit(LoadResult loaded)
     {
+        try { File.Delete(_paths.SwitchesPath); } catch (Exception e) { Fail("removing " + _paths.SwitchesPath, e); }
         // Mods whose menu section is open are saved by the flush (hide, then save); the rest here.
         try { NativeLoader.SaveAll(loaded, Log); } catch (Exception e) { Fail("saving UMM and ML mods on quit", e); }
         try { _flushMenu?.Invoke(); } catch (Exception e) { Fail("flushing settings on quit", e); }

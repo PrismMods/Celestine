@@ -859,4 +859,78 @@ public class ReloadTests
         Assert.That(Foreign("d").Enabled, Is.True, "the fresh copy runs");
         Assert.That(s.NeedsRestart, Is.Empty);
     }
+
+    // ── Celestine Client's switches: outside edits of the off list, and switches.json ──
+
+    int _clientWrites;
+
+    // As Celestine Client's edits come, each with a write time of its own: the session tells them apart by it.
+    void ClientWrites(params string[] ids)
+    {
+        OffList.Write(_paths.OffListPath, ids);
+        File.SetLastWriteTimeUtc(_paths.OffListPath, new DateTime(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(++_clientWrites));
+    }
+
+    Dictionary<string, (bool On, bool Live)> SwitchesFile() =>
+        JObject.Parse(File.ReadAllText(_paths.SwitchesPath))["mods"]!.ToDictionary(t => (string)t["id"]!, t => ((bool)t["on"]!, (bool)t["live"]!));
+
+    [Test]
+    public void Client_SwitchesToggleableUmm_Live_SwitchesFileFollows()
+    {
+        var dir = UmmFixture.Write(_paths.ModsDir, "u", "Main.Load").Path;
+        UmmFixture.Edit(dir, reloadable: false, name: "Rl" + Guid.NewGuid().ToString("N"));
+        var s = Start();
+        s.WriteSwitches();
+        Assert.That(SwitchesFile()["u"], Is.EqualTo((true, true)), "its own toggle: live, though not reloadable");
+
+        ClientWrites("U");
+        var asked = s.OutsideSwitches();
+        Assert.That(asked, Is.EqualTo(new[] { ("u", false) }), "ids compare ignoring case");
+        foreach (var (id, on) in asked) s.Switch(id, on);
+        Assert.That(Foreign("u").Enabled, Is.False);
+        s.WriteSwitches();
+        Assert.That(SwitchesFile()["u"], Is.EqualTo((false, true)));
+        Assert.That(s.OutsideSwitches(), Is.Empty, "the switch's own write of the list asks for nothing");
+
+        ClientWrites();
+        foreach (var (id, on) in s.OutsideSwitches()) s.Switch(id, on);
+        Assert.That(Foreign("u").Enabled, Is.True);
+        Assert.That(s.OutsideSwitches(), Is.Empty);
+    }
+
+    [Test]
+    public void Switches_UmmWithoutToggleNotReloadable_NotLive_OffAtLaunchStartable()
+    {
+        var dir = UmmFixture.Write(_paths.ModsDir, "u", "NoToggle.Load").Path;
+        UmmFixture.Edit(dir, reloadable: false, name: "Rl" + Guid.NewGuid().ToString("N"));
+        NativeMod("a", "Good");
+        var s = Start(Ids("a"));
+        s.WriteSwitches();
+        Assert.That(SwitchesFile()["u"], Is.EqualTo((true, false)));
+        Assert.That(SwitchesFile()["a"], Is.EqualTo((false, true)), "off at launch, starts live");
+
+        var t = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(_paths.SwitchesPath, t);
+        s.WriteSwitches();
+        Assert.That(File.GetLastWriteTimeUtc(_paths.SwitchesPath), Is.EqualTo(t), "unchanged: not written again");
+    }
+
+    [Test]
+    public void OutsideSwitches_UnreadableList_SwitchesNothing_IdsOfNoModKept()
+    {
+        NativeMod("a", "Good");
+        ClientWrites("a");
+        var s = Start(OffFile());
+        Assert.That(s.OutsideSwitches(), Is.Empty, "as at launch");
+
+        File.WriteAllText(_paths.OffListPath, "[\"a\", ");
+        File.SetLastWriteTimeUtc(_paths.OffListPath, new DateTime(2031, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.That(s.OutsideSwitches(), Is.Empty, "half a list is not an empty one");
+        Assert.That(s.IsOn("a"), Is.False);
+
+        ClientWrites("a", "gone");
+        Assert.That(s.OutsideSwitches(), Is.Empty);
+        s.Switch("a", true);
+        Assert.That(OffFile(), Is.EquivalentTo(new[] { "gone" }));
+    }
 }

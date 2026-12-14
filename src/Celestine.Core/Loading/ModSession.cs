@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using Newtonsoft.Json;
 
 namespace Celestine;
 
@@ -43,6 +44,13 @@ internal sealed class ModSession
     readonly Dictionary<string, string> _names = new(Cmp);
     // The off list as switched this session; ids no mod has stay in it.
     readonly HashSet<string> _off;
+    // The off list's write time when OutsideSwitches last read it.
+    DateTime? _offSeen;
+    // For WriteSwitches, once a second: the hosts' answers, which may read a DLL each time; kept until a mod starts or unloads.
+    readonly Dictionary<string, bool> _startable = new(Cmp);
+    readonly Dictionary<string, string?> _kindReasons = new(Cmp);
+    bool _memo; // WriteSwitches is asking: use and fill the two above
+    string? _switches; // what switches.json holds
 
     /// <param name="umm">The factory LoadAll got (Startup passes the same cached host to both), so a reload uses the launch's host.</param>
     public ModSession(IReadOnlyList<Planned> plan, LoadResult loaded, LoadReport report, GamePaths paths, string? gameVersion, ILog log,
@@ -107,6 +115,50 @@ internal sealed class ModSession
     public IReadOnlyList<string> NeedsRestart => _report.Entries
         .Where(e => e.State == ModState.Loaded ? Running(e.Mod.Id) != IsOn(e.Mod.Id) : e.State == ModState.Off && IsOn(e.Mod.Id))
         .Select(e => e.Mod.Name).ToList();
+
+    /// <summary>
+    /// The switches an outside edit of the off list asks for (Celestine Client, while the game runs), in load order; none
+    /// when the file hasn't changed since the last call, or can't be read. Ids no mod has follow the file without a switch.
+    /// </summary>
+    public IReadOnlyList<(string Id, bool On)> OutsideSwitches()
+    {
+        var none = Array.Empty<(string, bool)>();
+        var path = _paths.OffListPath;
+        try
+        {
+            if (!File.Exists(path)) return none;
+            var t = File.GetLastWriteTimeUtc(path);
+            if (t == _offSeen) return none;
+            _offSeen = t;
+        }
+        catch (Exception) { return none; }
+        if (OffList.TryRead(path, _log) is not { } want) return none;
+        _off.RemoveWhere(id => Find(id) == null && !want.Contains(id));
+        foreach (var id in want) if (Find(id) == null) _off.Add(id);
+        return _plan.Where(p => want.Contains(p.Mod.Id) == IsOn(p.Mod.Id)).Select(p => (p.Mod.Id, !want.Contains(p.Mod.Id))).ToList();
+    }
+
+    /// <summary>
+    /// Writes switches.json when what it says has changed: per mod, whether it is on, and whether flipping its switch now
+    /// applies live (<see cref="Preview"/>). Celestine Client switches only those through the off list.
+    /// </summary>
+    public void WriteSwitches()
+    {
+        string json;
+        _memo = true;
+        try
+        {
+            json = JsonConvert.SerializeObject(new
+            {
+                mods = _plan.Select(p => new { id = p.Mod.Id, on = IsOn(p.Mod.Id), live = Preview(p.Mod.Id, !IsOn(p.Mod.Id)).Live }).ToList(),
+            }, Formatting.Indented);
+        }
+        finally { _memo = false; }
+        if (json == _switches) return;
+        _switches = json;
+        try { AtomicFile.WriteAllText(_paths.SwitchesPath, json); }
+        catch (Exception e) { _log.Error("writing " + _paths.SwitchesPath + " failed", e); }
+    }
 
     /// <summary>What <see cref="Switch"/> would change; changes nothing.</summary>
     public SwitchPreview Preview(string id, bool on) => Group(id, on).Preview;
@@ -174,8 +226,12 @@ internal sealed class ModSession
     {
         if (HasCopy(m.Id)) return Running(m.Id) || OwnToggle(m.Id);
         if (StateOf(m) != ModState.Off || m.Kind == ModKind.Native) return true;
-        try { return Host(m.Kind) is { } h && h.WhyNotStartable(m) == null; }
-        catch (Exception e) { _log.Error($"{m.Id}: asking whether it can start live failed", e); return false; }
+        if (_memo && _startable.TryGetValue(m.Id, out var known)) return known;
+        bool ok;
+        try { ok = Host(m.Kind) is { } h && h.WhyNotStartable(m) == null; }
+        catch (Exception e) { _log.Error($"{m.Id}: asking whether it can start live failed", e); ok = false; }
+        if (_memo) _startable[m.Id] = ok;
+        return ok;
     }
 
     bool HasCopy(string id) => _native.ContainsKey(id) || _foreign.ContainsKey(id);
@@ -207,6 +263,7 @@ internal sealed class ModSession
     // Loads each of <set> (load order) fresh under this run's .r<N> names and starts it as at launch; the report and rows follow.
     ReloadOutcome StartSet(IReadOnlyList<Planned> set)
     {
+        _startable.Clear(); _kindReasons.Clear();
         // One map for the whole reload: every copy reloaded earlier under its current name, this reload's set under its new one.
         var n = ++_reloads;
         var renames = new Dictionary<string, string>(_names, Cmp);
@@ -259,6 +316,14 @@ internal sealed class ModSession
     string? KindReason(ModCandidate m)
     {
         if (m.Kind == ModKind.Native) return null;
+        if (_memo && _kindReasons.TryGetValue(m.Id, out var known)) return known;
+        var why = HostReason(m);
+        if (_memo) _kindReasons[m.Id] = why;
+        return why;
+    }
+
+    string? HostReason(ModCandidate m)
+    {
         // Dependents without a copy are never asked about (Answer); a UMM mod asking for itself after a reload failed it with
         // "needs …" may make the host if no UMM mod ever reached it: once, and it says no.
         return Host(m.Kind) is { } h ? h.WhyNotReloadable(m.Id, _foreign.TryGetValue(m.Id, out var f) ? f : null)
@@ -285,6 +350,7 @@ internal sealed class ModSession
     // Reload spec steps 1-3: save, shut down, undo what Celestine routed. Each step is isolated; none needs the mod's cooperation.
     void Teardown(ModCandidate m)
     {
+        _startable.Clear(); _kindReasons.Clear();
         Restart(m.Id);
         Assembly? asm = null;
         if (_native.TryGetValue(m.Id, out var lm))

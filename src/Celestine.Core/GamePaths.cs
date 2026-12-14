@@ -18,6 +18,8 @@ public sealed class GamePaths
     public string PageHintsPath { get; }
     /// <summary>Celestine Client's per-mod update and game-build hints; Celestine only reads it.</summary>
     public string UpdatesPath { get; }
+    /// <summary>For Celestine Client while the game runs: each mod's switch, and whether flipping it applies live. Gone when the game isn't running.</summary>
+    public string SwitchesPath { get; }
 
     public GamePaths(string gameRoot)
     {
@@ -33,5 +35,6 @@ public sealed class GamePaths
         StartingPath = Path.Combine(LoaderDir, "starting.json");
         PageHintsPath = Path.Combine(LoaderDir, "page-hints.json");
         UpdatesPath = Path.Combine(LoaderDir, "updates.json");
+        SwitchesPath = Path.Combine(LoaderDir, "switches.json");
     }
 }

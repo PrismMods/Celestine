@@ -88,6 +88,7 @@ public sealed class MenuBehaviour : MonoBehaviour
     string? _reloadPending; // the mod whose Reload was clicked; reloaded at the next Layout event
     (string Id, bool On)? _switchPending; // the mod whose switch was flipped; switched at the next Layout event
     bool _switchFromCard; // _switchPending came from the notice card
+    float _clientAt; // when the off list is next looked at for Celestine Client's switches
     (string Id, string? Line)? _also; // the selected mod's "Also turns off/on" line
     int _restarts; // how many switches wait for the restart, as of the last Refresh
     bool _restartPress, _restartCancel, _restartAsk; // Restart or Cancel clicked (acted on at the next Layout); the level editor's question up
@@ -184,9 +185,14 @@ public sealed class MenuBehaviour : MonoBehaviour
     {
         var (id, on) = _switchPending!.Value;
         _switchPending = null;
-        FlushDirty();
         var fromCard = _switchFromCard;
         _switchFromCard = false;
+        SwitchNow(id, on, fromCard);
+    }
+
+    void SwitchNow(string id, bool on, bool fromCard)
+    {
+        FlushDirty();
         var before = _rows.ToArray();
         SwitchPreview? done = null;
         try { done = _session!.Switch(id, on); }
@@ -373,6 +379,11 @@ public sealed class MenuBehaviour : MonoBehaviour
     void Update()
     {
         _diagnosis?.Pump();
+        if (_session != null && Time.unscaledTime >= _clientAt)
+        {
+            _clientAt = Time.unscaledTime + 1;
+            FollowClient();
+        }
         // A switch the notice card started with the menu closed: no Layout event comes then (useGUILayout is off), so here.
         if (_switchPending != null && !useGUILayout) RunSwitch();
         if (_slide > 0 || _visible)
@@ -390,6 +401,25 @@ public sealed class MenuBehaviour : MonoBehaviour
         if (_openPrism is { } prism) { _openPrism = null; OpenPrism(prism); }
         try { _ownKeys?.Tick(OwnMenuMods); }
         catch (Exception e) { _log.Error("menu: watching for mods' own menu keys failed; stopped", e); _ownKeys = null; }
+    }
+
+    /// <summary>
+    /// Celestine Client switches mods while the game runs by editing the off list (only those switches.json says flip
+    /// live): each change is switched here as the menu's own switch would, then switches.json is brought up to date.
+    /// </summary>
+    void FollowClient()
+    {
+        try
+        {
+            foreach (var (id, on) in _session!.OutsideSwitches())
+            {
+                if (_session.IsOn(id) == on) continue; // switched already, along with an earlier one
+                _log.Info($"menu: Celestine Client switches {id} {(on ? "on" : "off")}");
+                SwitchNow(id, on, false);
+            }
+            _session.WriteSwitches();
+        }
+        catch (Exception e) { _log.Error("menu: following Celestine Client's switches failed; stopped", e); _clientAt = float.PositiveInfinity; }
     }
 
     static Assembly? AssemblyOf(MenuRow r) => r.Foreign?.Assembly ?? r.Mod?.Instance.GetType().Assembly;
