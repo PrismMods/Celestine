@@ -31,7 +31,7 @@ public class LoadReportTests
             Assert.That(bytes.Take(3).ToArray(), Is.Not.EqualTo(new byte[] { 0xEF, 0xBB, 0xBF }), "no BOM");
             var j = JObject.Parse(File.ReadAllText(path)); // string, not a parsed date
             var written = (string)JObject.Load(new Newtonsoft.Json.JsonTextReader(new StringReader(File.ReadAllText(path))) { DateParseHandling = Newtonsoft.Json.DateParseHandling.None })["written"]!;
-            Assert.That((string)j["loader"]!, Is.EqualTo(LoaderInfo.Version.ToString(3)));
+            Assert.That((string)j["loader"]!, Is.EqualTo(LoaderInfo.Version.ToString()));
             Assert.That(written, Does.Match(@"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$"));
             var mods = (JArray)j["mods"]!;
             Assert.That(mods.Select(m => (string)m["id"]!), Is.EqualTo(new[] { "a", "b", "c", "d" }));

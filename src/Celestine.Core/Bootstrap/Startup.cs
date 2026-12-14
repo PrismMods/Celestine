@@ -56,7 +56,7 @@ internal static class Startup
         catch { } // e.g. latest.log locked by another instance: carry on with the no-op log.
 
         try { _processStart = Process.GetCurrentProcess().StartTime; } catch (Exception e) { Fail("reading the process start time", e); }
-        try { Log.Info($"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} started by Doorstop; root {_paths.Root}; {RuntimeInformation.ProcessArchitecture}{SinceStart()}"); }
+        try { Log.Info($"{LoaderInfo.Name} {LoaderInfo.Version.ToString()} started by Doorstop; root {_paths.Root}; {RuntimeInformation.ProcessArchitecture}{SinceStart()}"); }
         catch (Exception e) { Fail("start log", e); }
 
         // As when Steam starts it. Opened by macOS (Play without Steam), the game starts in /, where a mod's relative paths would miss.
@@ -319,7 +319,7 @@ internal static class Startup
 
     // 7th Beat Games' modding rules: the game's own log must say it is modded.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    static void MarkModded() => UnityEngine.Debug.Log($"This game is modded ({LoaderInfo.Name} {LoaderInfo.Version.ToString(3)}).");
+    static void MarkModded() => UnityEngine.Debug.Log($"This game is modded ({LoaderInfo.Name} {LoaderInfo.Version.ToString()}).");
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void CreateMenu(IReadOnlyList<MenuRow> rows, SettingsStore store, string? gameVersion, ModSession? session, Diagnosis? diagnosis)

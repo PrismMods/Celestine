@@ -127,7 +127,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         catch (Exception e) { _log.Error("menu: could not read the client's settings", e); }
     }
 
-    static readonly string Version = "v" + LoaderInfo.Version.ToString(3);
+    static readonly string Version = "v" + LoaderInfo.Version.ToString();
     string? _gameVersion;
     MenuLang? _lang;
     bool _overviewNext; // the logo was clicked: the overview opens at the next Layout
@@ -146,7 +146,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         _close = _fieldOn = _fieldOff = null; _langNames = null;
         _problemViews.Clear(); _failKind.Clear(); _updateC = _turnOffC = _detailsC = _notifyC = _problemsC = null;
         _reload.Clear();
-        _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString(3)} · ADOFAI {_gameVersion ?? MenuText.T("unknown")}";
+        _versions = $"{LoaderInfo.Name} {LoaderInfo.Version.ToString()} · ADOFAI {_gameVersion ?? MenuText.T("unknown")}";
         _hint = MenuText.T("{0} to toggle", MenuKeys.Name(_cfg.menuKey, _cfg.menuMods));
         Refresh();
     }

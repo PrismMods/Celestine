@@ -47,7 +47,7 @@ internal sealed class LoadingScreen : MonoBehaviour
         try { times = LoadTimes.Expect(LoadTimes.PathIn(Startup.Paths), run.Plan.Select(x => x.Mod.Id).ToList()); }
         catch (Exception e) { Startup.Fail("reading the last load times", e); }
         _p = new LoadingProgress(run.Plan.Select(x => (x.Mod.Name, x.Mod.Shown)).ToList(), LoadingProgress.GameLabel(run.GameVersion, Release()),
-            LoaderInfo.Version.ToString(3), branch, isPublic, GameStartupLog.Current, times);
+            LoaderInfo.Version.ToString(), branch, isPublic, GameStartupLog.Current, times);
         try { _native = NativeScreen.Load(Startup.Paths.LoaderDir, log); }
         catch (Exception e) { Startup.Fail("loading the native loading screen", e); }
         _motion.Go(Now, 0f, _p.Fraction, 0.3f);

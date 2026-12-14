@@ -36,7 +36,7 @@ public sealed class LoadReport
     {
         using var w = new JsonTextWriter(tw) { Formatting = Formatting.Indented, Culture = CultureInfo.InvariantCulture, CloseOutput = false };
         w.WriteStartObject();
-        w.WritePropertyName("loader"); w.WriteValue(LoaderInfo.Version.ToString(3));
+        w.WritePropertyName("loader"); w.WriteValue(LoaderInfo.Version.ToString());
         w.WritePropertyName("written"); w.WriteValue(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
         w.WritePropertyName("mods");
         w.WriteStartArray();
