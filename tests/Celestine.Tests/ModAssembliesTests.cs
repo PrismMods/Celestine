@@ -37,10 +37,10 @@ public class ModAssembliesTests
     }
 
     // A minimal assembly that references neither Harmony nor get_Location.
-    string Plain(string name)
+    string Plain(string name, string? dir = null, Version? version = null)
     {
-        var p = Path.Combine(_mod, name + ".dll");
-        using var a = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(name, new Version(1, 0)), name, ModuleKind.Dll);
+        var p = Path.Combine(dir ?? _mod, name + ".dll");
+        using var a = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(name, version ?? new Version(1, 0)), name, ModuleKind.Dll);
         a.MainModule.Types.Add(new TypeDefinition("N", "T", Mono.Cecil.TypeAttributes.Public | Mono.Cecil.TypeAttributes.Class, a.MainModule.TypeSystem.Object));
         a.Write(p);
         return p;
@@ -128,6 +128,38 @@ public class ModAssembliesTests
         var where = (string)asm.GetType("Fixtures.UmmMod.Entry")!.GetMethod("WhereAmI")!.Invoke(null, null)!;
         Assert.That(Path.GetDirectoryName(where), Is.EqualTo(_mod));
         Assert.That(typeof(string).Assembly.Location, Does.EndWith("mscorlib.dll"), "the runtime's own are untouched");
+    }
+
+    // Topaz 1.3.6 (folder Bismuth) shipped PrismLib.UI 0.3.10 and Sapphire 1.0.0-a12 needs the 1.0.1 it ships itself.
+    [Test]
+    public void Resolve_TakesTheNewestCopyAModBundles()
+    {
+        var first = Path.Combine(_root, "Mods", "Bismuth");
+        var second = Path.Combine(_root, "Mods", "Sapphire");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(second);
+        ModAssemblies.Register(first, ModKind.Umm);
+        ModAssemblies.Register(second, ModKind.Umm);
+        Plain("SharedLibOld", first, new Version(0, 3, 10, 0));
+        var newer = Plain("SharedLibOld", second, new Version(1, 0, 1, 0));
+        var asm = ModAssemblies.Resolve("SharedLibOld");
+        Assert.That(asm?.GetName().Version, Is.EqualTo(new Version(1, 0, 1, 0)));
+        Assert.That(Log.Lines, Has.Some.Contains(newer));
+    }
+
+    [Test]
+    public void Resolve_KeepsTheFirstFolderAmongEqualVersions()
+    {
+        var first = Path.Combine(_root, "Mods", "A");
+        var second = Path.Combine(_root, "Mods", "B");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(second);
+        ModAssemblies.Register(first, ModKind.Umm);
+        ModAssemblies.Register(second, ModKind.Umm);
+        var p = Plain("SharedLibSame", first);
+        Plain("SharedLibSame", second);
+        ModAssemblies.Resolve("SharedLibSame");
+        Assert.That(Log.Lines, Has.Some.Contains(p));
     }
 
     [Test]

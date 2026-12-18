@@ -261,6 +261,11 @@ public static class ModAssemblies
             if (loaded != null) return loaded;
             string[] dirs, sideDirs;
             lock (Gate) { dirs = Dirs.ToArray(); sideDirs = SideDirs.ToArray(); }
+            // One copy serves every mod, so when mods bundle different versions of a library (Topaz and Sapphire each
+            // ship PrismLib.UI) take the newest: the older one lacks what the newer mod needs, and the reverse is rare.
+            // Among equal versions the first folder wins, as before.
+            string? best = null;
+            Version? bestVersion = null;
             foreach (var d in dirs)
             {
                 if (!Directory.Exists(d)) continue;
@@ -268,8 +273,14 @@ public static class ModAssemblies
                 if (!File.Exists(path))
                     path = Directory.GetFiles(d, name + ".dll", SearchOption.AllDirectories).FirstOrDefault()!;
                 if (path == null) continue;
-                _log.Info($"resolve {name} -> {path}");
-                return Load(path);
+                Version? v = null;
+                try { v = AssemblyName.GetAssemblyName(path).Version; } catch (Exception) { } // not .NET: only a last resort
+                if (best == null || (v != null && (bestVersion == null || v > bestVersion))) { best = path; bestVersion = v; }
+            }
+            if (best != null)
+            {
+                _log.Info($"resolve {name} -> {best}" + (bestVersion != null ? $" ({bestVersion})" : ""));
+                return Load(best);
             }
             foreach (var d in sideDirs)
                 if (File.Exists(Path.Combine(d, name + ".dll"))) return Assembly.LoadFrom(Path.Combine(d, name + ".dll"));
