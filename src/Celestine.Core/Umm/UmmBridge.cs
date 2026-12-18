@@ -789,7 +789,7 @@ public static class UmmBridge
         if (original.Name != "Enqueue" || original.DeclaringType?.Name != "PriorityQueue`2") return false;
         try
         {
-            var gameType = AccessTools.TypeByName("scrController")?.GetField("sortedKeyQueue",
+            var gameType = TypeLookup.Find("scrController")?.GetField("sortedKeyQueue",
                 BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)?.FieldType;
             if (gameType == null || original.DeclaringType == gameType) return false;
             corrected = AccessTools.Method(gameType, "Enqueue");

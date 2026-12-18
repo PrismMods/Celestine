@@ -47,7 +47,7 @@ internal static class Cursors
     {
         try
         {
-            if (AccessTools.PropertyGetter(AccessTools.TypeByName("UnityEngine.GUIClip"), "visibleRect") is { } g)
+            if (AccessTools.PropertyGetter(TypeLookup.Find("UnityEngine.GUIClip"), "visibleRect") is { } g)
                 _visible = (Func<Rect>)Delegate.CreateDelegate(typeof(Func<Rect>), g);
             var L = typeof(GUILayout);
             h.Patch(AccessTools.Method(L, "DoButton"), postfix: new HarmonyMethod(typeof(Cursors), nameof(Clickable)));

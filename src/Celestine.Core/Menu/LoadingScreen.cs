@@ -97,9 +97,11 @@ internal sealed class LoadingScreen : MonoBehaviour
 
         _p.Phase = LoadPhase.Opening;
         SceneManager.sceneLoaded += OnSceneLoaded;
+        _log.Info("loading screen: releasing the splash" + Startup.SinceStart());
         try { SplashGate.Release(GoToMenu); } catch (Exception e) { Startup.Fail("releasing the splash", e); }
         for (float t = 0; !_sceneLoaded && t < SceneWaitMax; t += Time.unscaledDeltaTime) { _p.Target = SplashGate.Target; yield return null; }
         SceneManager.sceneLoaded -= OnSceneLoaded;
+        _log.Info("loading screen: next scene loaded" + Startup.SinceStart());
         _p.Target = SplashGate.Target;
         yield return null; // the next scene's first frame
         yield return null;
@@ -112,6 +114,7 @@ internal sealed class LoadingScreen : MonoBehaviour
         }
         _p.Phase = LoadPhase.Done;
         for (float t = 0; t < Fade; t += Time.unscaledDeltaTime) { _alpha = 1f - t / Fade; yield return null; }
+        _log.Info("loading screen: faded out" + Startup.SinceStart());
     }
 
     readonly BarMotion _motion = new();

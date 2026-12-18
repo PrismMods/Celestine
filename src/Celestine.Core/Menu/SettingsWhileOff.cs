@@ -33,7 +33,7 @@ internal static class SettingsWhileOff
         _log = log;
         foreach (var (typeName, method, getter) in Targets)
         {
-            var type = AccessTools.TypeByName(typeName);
+            var type = TypeLookup.Find(typeName);
             var target = type == null ? null : AccessTools.DeclaredMethod(type, method);
             if (target == null) continue;
             try { h.Patch(target, transpiler: new HarmonyMethod(typeof(SettingsWhileOff), nameof(Transpile)), finalizer: new HarmonyMethod(typeof(SettingsWhileOff), nameof(Finalizer))); }

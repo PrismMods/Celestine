@@ -1527,11 +1527,18 @@ public sealed class MenuBehaviour : MonoBehaviour
     void InstallPageHooks()
     {
         _pageHooks = true;
+        var clock = Stopwatch.StartNew();
+        double Lap() { var ms = clock.Elapsed.TotalMilliseconds; clock.Restart(); return ms; }
         try { PageHooks.Install(new HarmonyLib.Harmony("celestine.pages")); }
         catch (Exception e) { _log.Error("menu: could not hook IMGUI for mod pages", e); }
+        var pages = Lap();
         SettingsWhileOff.Install(new HarmonyLib.Harmony("celestine.settings-while-off"), _log);
+        var off = Lap();
         KeyNames.Install(new HarmonyLib.Harmony("celestine.key-names"), _log);
+        var keys = Lap();
         Cursors.Install(new HarmonyLib.Harmony("celestine.cursors"), _log);
+        var cursors = Lap();
+        _log.Info(FormattableString.Invariant($"menu: hooks in {pages + off + keys + cursors:0} ms (pages {pages:0}, settings while off {off:0}, key names {keys:0}, cursors {cursors:0})"));
     }
 
 
