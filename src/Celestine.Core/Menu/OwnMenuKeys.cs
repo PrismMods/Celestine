@@ -33,7 +33,7 @@ internal sealed class OwnMenuKeys
         {
             if (!File.Exists(file)) return;
             foreach (var line in File.ReadAllLines(file))
-                if (line.Split('\t') is { Length: 2 or 3 } p && p[0].Length > 0 && p[1].Length > 0)
+                if (line.Split(new[] { '\t' }) is { Length: 2 or 3 } p && p[0].Length > 0 && p[1].Length > 0)
                 {
                     _learned[p[0]] = p[1];
                     if (p.Length == 3 && p[2].Length > 0) _canvasNames[p[0]] = p[2];
@@ -97,14 +97,13 @@ internal sealed class OwnMenuKeys
     public static string? Owner<T>(T start, Func<T, string?> modOf, Func<T, IEnumerable<T>> loadedBy) where T : notnull
     {
         var seen = new HashSet<T>();
-        var todo = new Queue<T>();
-        todo.Enqueue(start);
-        while (todo.Count > 0)
+        var todo = new List<T> { start }; // not Queue: see Diagnosis._notices
+        for (int i = 0; i < todo.Count; i++)
         {
-            var a = todo.Dequeue();
+            var a = todo[i];
             if (!seen.Add(a)) continue;
             if (modOf(a) is { } id) return id;
-            foreach (var p in loadedBy(a)) todo.Enqueue(p);
+            todo.AddRange(loadedBy(a));
         }
         return null;
     }
@@ -214,14 +213,25 @@ internal sealed class OwnMenuKeys
         return down;
     }
 
+    // Unity 2021 lacks FindObjectsInactive. Keep those types out of the
+    // legacy JIT path, including when the modern call would be inlined.
+    static readonly bool ModernSearch = typeof(UnityEngine.Object).Assembly.GetType("UnityEngine.FindObjectsInactive") != null;
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static Canvas[] ModernCanvases() =>
+        UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+
     void Scan(IReadOnlyDictionary<Assembly, string> mods)
     {
         if (mods.Count == 0) return;
-        foreach (var c in UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        // Without FindObjectsByType, search everything loaded and keep what is in a scene: FindObjectsOfType(bool) is Unity 2020+.
+        var canvases = ModernSearch ? ModernCanvases() : Resources.FindObjectsOfTypeAll<Canvas>();
+        foreach (var c in canvases)
         {
+            if (!c.gameObject.scene.IsValid()) continue; // an asset, not in a scene
             if (!_checked.Add(c.GetInstanceID())) continue;
             var up = c.transform.parent;
-            if (up != null && up.GetComponentInParent<Canvas>(true) != null) continue; // a nested canvas: its root shows it
+            if (up != null && up.GetComponentsInParent<Canvas>(true).Length > 0) continue; // a nested canvas: its root shows it
             string? mod = null;
             foreach (var b in c.GetComponentsInParent<MonoBehaviour>(true).Concat(c.GetComponentsInChildren<MonoBehaviour>(true)))
                 if (b != null && !Shared(b.GetType().Assembly) && (mod = Owner(b.GetType().Assembly, a => mods.TryGetValue(a, out var id) ? id : null, Parents)) != null) break;

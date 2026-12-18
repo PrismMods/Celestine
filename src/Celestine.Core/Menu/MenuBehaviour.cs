@@ -25,7 +25,7 @@ internal sealed class CelestineSettings
     [Slider("Mod list width", 1, 100000, 1)] public float sidebarW = 220;
     // Logs a mod page's record (PageRecord.Format) each time the page changes; the mod pages' test fixtures come from it.
     [Toggle("Log mod page records")] public bool debugPageRecord;
-    // The menu's size, 1 being MenuBehaviour.FullSize; MenuSizes are the choices the overview offers.
+    // The menu's size, 1 being MenuBehaviour.FullSize; the overview's slider sets it, in steps of 5%.
     // Was "menuSize", counted from the screen's own scale: its 1.25 is today's 1.
     [Slider("Menu size", 0.6f, 1.6f, 0.05f)] public float uiSize = 1f;
     // 0 the game's language, 1 English, 2 Korean, 3 Simplified Chinese (MenuText.Resolve).
@@ -602,7 +602,9 @@ public sealed class MenuBehaviour : MonoBehaviour
                     _paneScroll.Got(GUILayout.BeginScrollView(_paneScroll.Pos, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none));
                     try
                     {
-                        GUILayout.BeginVertical(s.Pane);
+                        // Bound the pane to the visible scroll view, even if a mod requests wider controls.
+                        float paneWidth = Mathf.Max(1f, area.width - s.Window.padding.horizontal - listW);
+                        GUILayout.BeginVertical(s.Pane, GUILayout.Width(paneWidth));
                         // Another mod chosen: its pane fades in, sliding from the side of the list it lies on (ModPage.Motion).
                         if (Event.current.type == EventType.Layout && _selected != _shownSel)
                         {
@@ -622,7 +624,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                             // The warm-up draws the overview and every mod's settings, so each is compiled before the first open.
                             if (offscreen || _selected == OverviewId) DrawOverview(s);
                             foreach (var row in _rows)
-                                if (offscreen || row.Id == _selected) DrawPane(s, row);
+                                if (offscreen || row.Id == _selected) DrawPane(s, row, paneWidth - s.Pane.padding.horizontal);
                         }
                         finally { GUI.matrix = paneMatrix; GUI.color = paneColor; GUILayout.EndVertical(); }
                         if (Event.current.type == EventType.Repaint)
@@ -717,7 +719,9 @@ public sealed class MenuBehaviour : MonoBehaviour
         var (dot, tip) = Dot(row);
         var dotStyle = s.DotFor(dot, 0);
         GUILayout.BeginHorizontal(rowStyle);
-        GUILayout.Label(row.Name, s.Name);
+        // Allow space for descenders in the clipped dynamic-font label without widening the sidebar.
+        if (MenuStyles.UsesSystemFont) GUILayout.Label(row.Name, s.Name, GUILayout.Height(s.Px(18)));
+        else GUILayout.Label(row.Name, s.Name);
         GUILayout.Space(dotStyle.fixedWidth);
         GUILayout.EndHorizontal();
         // The dot goes on the laid-out row's middle: measuring the name (lineHeight, CalcSize) reads the game skin's
@@ -859,15 +863,22 @@ public sealed class MenuBehaviour : MonoBehaviour
         GUILayout.Space(s.Px(8));
         GUILayout.BeginHorizontal();
         GUILayout.Label(MenuText.T("Menu size"), s.Label, GUILayout.Width(s.Px(160)));
-        foreach (var size in MenuSizes)
+        // The slider only picks a size: resizing the menu while dragging would move the slider under the mouse, so the
+        // new size takes effect with Apply, which shows once it differs from the current one.
+        var size = _pendingSize ?? _cfg.uiSize;
+        var picked = Mathf.Round(GUILayout.HorizontalSlider(size, MinMenuSize, MaxMenuSize, s.Slider, s.Thumb, GUILayout.Width(s.Px(260))) * 20) / 20;
+        if (Mathf.Abs(picked - size) > 0.001f) _pendingSize = picked;
+        GUILayout.Label($"{(_pendingSize ?? _cfg.uiSize) * 100:0}%", s.Value, GUILayout.Width(s.Px(56)));
+        if (_pendingSize is { } pending && Mathf.Abs(pending - _cfg.uiSize) > 0.001f)
         {
-            var on = Mathf.Abs(_cfg.uiSize - size) < 0.01f;
-            if (GUILayout.Toggle(on, MenuSizeLabels[size], s.Button, GUILayout.ExpandWidth(false)) && !on)
+            if (GUILayout.Button(MenuText.T("Apply"), s.Primary, GUILayout.ExpandWidth(false)))
             {
-                _cfg.uiSize = size; // the next OnGUI rebuilds the styles at the new scale
+                _cfg.uiSize = pending; // the next OnGUI rebuilds the styles at the new scale
+                _pendingSize = null;
                 try { _store?.Save("celestine", _cfg); } catch (Exception e) { _log.Error("menu: could not save the menu size", e); }
             }
         }
+        else _pendingSize = null;
         GUILayout.FlexibleSpace();
         GUILayout.EndHorizontal();
 
@@ -1229,8 +1240,9 @@ public sealed class MenuBehaviour : MonoBehaviour
     // The language row's choices after "Game language", in their own languages; the Chinese is machine translated.
 
     const float FullSize = 1.25f; // the 100% menu, over the screen's own scale
-    static readonly float[] MenuSizes = { 0.8f, 0.9f, 1f, 1.2f };
-    static readonly Dictionary<float, string> MenuSizeLabels = MenuSizes.ToDictionary(f => f, f => $"{f * 100:0}%");
+    // The overview's menu size slider: its range, and the size it shows before Apply.
+    const float MinMenuSize = 0.6f, MaxMenuSize = 1.6f;
+    float? _pendingSize;
 
     static string? FirstLine(string? text)
     {
@@ -1246,9 +1258,10 @@ public sealed class MenuBehaviour : MonoBehaviour
     }
 
     // ---- the pane: the chosen mod's name, what happened to it, and its settings ----
-    void DrawPane(MenuStyles s, MenuRow row)
+    void DrawPane(MenuStyles s, MenuRow row, float width)
     {
-        GUILayout.BeginHorizontal();
+        // Anchor the power button to the viewport independently of the mod's content width.
+        GUILayout.BeginHorizontal(GUILayout.Width(Mathf.Max(1f, width)));
         // One height for the row, so the text sits level with the power button.
         var h = GUILayout.Height(s.ControlH);
         var deep = DrawPath(s, row, h);
@@ -1364,7 +1377,9 @@ public sealed class MenuBehaviour : MonoBehaviour
         }
         if (!hasFields && !row.HasCustomSection)
         {
-            if (own == null) GUILayout.Label(MenuText.T("No settings here. If it has its own menu, open and close that menu with its shortcut; the shortcut then shows here."), s.Note);
+            if (row.Foreign is ISettingsBootstrap bootstrap && bootstrap.SettingsStatus is { } status)
+                GUILayout.Label(MenuText.T(status), s.Note);
+            else if (own == null) GUILayout.Label(MenuText.T("No settings here. If it has its own menu, open and close that menu with its shortcut; the shortcut then shows here."), s.Note);
             return;
         }
         GUILayout.Space(s.Px(14));

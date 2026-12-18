@@ -65,7 +65,7 @@ public static class Discovery
 
     static ModCandidate Broken(string path, ModKind kind, Exception e)
     {
-        var name = Path.GetFileNameWithoutExtension(path.TrimEnd(Path.DirectorySeparatorChar));
+        var name = Path.GetFileNameWithoutExtension(path.TrimEnd(new[] { Path.DirectorySeparatorChar }));
         if (string.IsNullOrEmpty(name)) name = "unknown";
         return new ModCandidate(name, name, "0.0.0", null, kind, path, new List<Dependency>(), new List<string>(), 0, e.Message);
     }

@@ -70,7 +70,7 @@ internal static class NoticeText
                 if (!p.Text.StartsWith(p.Detail, StringComparison.Ordinal)) sb.Append(p.Detail).Append('\n'); // a mod error's detail is its text's first line
                 sb.Append(p.Text); // raw log text, never translated: it is what an author needs to read
             }
-            foreach (var line in p.Stack.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Take(8)) sb.Append('\n').Append(line);
+            foreach (var line in p.Stack.Split(new[] { '\n' }).Select(l => l.Trim()).Where(l => l.Length > 0).Take(8)) sb.Append('\n').Append(line);
         }
         return sb.ToString();
     }

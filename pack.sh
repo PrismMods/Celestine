@@ -27,7 +27,7 @@ done
 # Not older, rather than newer: bash 3.2 (macOS) compares whole seconds, and the build writes both in the same one.
 [ -f dist/0Harmony.dll ] && ! [ dist/0Harmony.dll -ot src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll ] || { echo "dist/0Harmony.dll is missing or older than Celestine.Core.dll; run ./build.sh first" >&2; exit 1; }
 
-# The net45/net452/net40 builds the spike proved in game. Never Newtonsoft.Json: the game ships its own.
+# The net45/net452/net40 builds the spike proved in game. Keep Newtonsoft.Json out of the main assembly directory.
 cp src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll \
     src/UnityModManager/bin/Debug/netstandard2.1/UnityModManager.dll \
     src/MelonLoader/bin/Debug/netstandard2.1/MelonLoader.dll \
@@ -39,7 +39,18 @@ cp src/Celestine.Core/bin/Debug/netstandard2.1/Celestine.Core.dll \
     "$nuget/dnlib/3.1.0/lib/net35/dnlib.dll" \
     dist/0Harmony.dll THIRD_PARTY_NOTICES.md "$vendor/DOORSTOP-LICENSE" \
     "$stage/celestine/"
-if [ "$os" = macos ]; then cp native/bin/libcelestine_{jit,screen}.dylib "$stage/celestine/"; fi
+if [ "$os" = macos ]; then
+    cp native/bin/libcelestine_{jit,screen}.dylib "$stage/celestine/"
+    # Only 1.16 uses this private search directory. Json.NET's net20 build
+    # works without System.Runtime.Serialization, absent from this Unity player.
+    mono_lib=${MONO_LIB_DIR:-$(pkg-config --variable=libdir mono-2)}
+    legacy="$stage/celestine/legacy"
+    mkdir "$legacy"
+    cp -L "$mono_lib/mono/4.5/Facades/netstandard.dll" "$legacy/"
+    cp "$nuget/newtonsoft.json/13.0.3/lib/net20/Newtonsoft.Json.dll" "$legacy/"
+    cp "$nuget/newtonsoft.json/13.0.3/LICENSE.md" "$legacy/Newtonsoft-LICENSE.md"
+    cp "$(cd "$mono_lib/.." && pwd -P)/LICENSE" "$legacy/Mono-LICENSE"
+fi
 # The menu font: SUIT (OFL-1.1), Regular and Bold, with its licence.
 mkdir "$stage/celestine/Fonts"
 cp vendor/fonts/suit/SUIT-Regular.ttf vendor/fonts/suit/SUIT-Bold.ttf "$stage/celestine/Fonts/"

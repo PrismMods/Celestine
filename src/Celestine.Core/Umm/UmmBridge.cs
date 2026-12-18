@@ -789,7 +789,7 @@ public static class UmmBridge
         if (original.Name != "Enqueue" || original.DeclaringType?.Name != "PriorityQueue`2") return false;
         try
         {
-            var gameType = TypeLookup.Find("scrController")?.GetField("sortedKeyQueue",
+            var gameType = new LoadedTypes().Find("scrController")?.GetField("sortedKeyQueue",
                 BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)?.FieldType;
             if (gameType == null || original.DeclaringType == gameType) return false;
             corrected = AccessTools.Method(gameType, "Enqueue");
@@ -865,7 +865,8 @@ public static class UmmBridge
         internal Type? Find(string name)
         {
             if (_found.TryGetValue(name, out var found)) return found;
-            return _found[name] = name.Length == 0 || name.IndexOfAny(NotPlain) >= 0 ? null : ByFullName(name) ?? ByShortName(name);
+            // A dotted name can't be a short name (Type.Name has no dot): skip the 0.9 s listing for a namespaced type that isn't loaded.
+            return _found[name] = name.Length == 0 || name.IndexOfAny(NotPlain) >= 0 ? null : ByFullName(name) ?? (name.IndexOf('.') >= 0 ? null : ByShortName(name));
         }
 
         Type? ByFullName(string name)
@@ -911,5 +912,5 @@ public static class UmmBridge
 
     /// <summary>A [JAPatch] class-name target; null when it is not loaded.</summary>
     internal static Type? ResolveClaimType(string name, LoadedTypes types)
-        => types.Find(name) ?? (name.Contains(',') ? Type.GetType(name, false) : null);
+        => types.Find(name) ?? (name.IndexOf(',') >= 0 ? Type.GetType(name, false) : null);
 }

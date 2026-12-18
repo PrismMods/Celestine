@@ -20,15 +20,18 @@ internal static class KeyNames
     public static void Install(Harmony h, ILog log)
     {
         // AdofaiTweaks names an async key only once it is pressed this session, and "Unknown" until then.
-        if (TypeLookup.Method("AdofaiTweaks.Utils.SkyHookUtils", "GetLabel") is { } at)
+        // Not AccessTools.Method("Type:Name"): it lists all 30,000 game types when the mod isn't installed.
+        var types = new UmmBridge.LoadedTypes();
+        MethodInfo? Method(string type, string name) => types.Find(type) is { } t ? AccessTools.Method(t, name) : null;
+        if (Method("AdofaiTweaks.Utils.SkyHookUtils", "GetLabel") is { } at)
             try { h.Patch(at, postfix: new HarmonyMethod(typeof(KeyNames), nameof(AtLabel))); }
             catch (Exception e) { log.Error("menu: could not fix AdofaiTweaks' key names", e); }
-        var init = TypeLookup.Method("KeyboardChatterBlocker.Main", "InitializeKeyLabelDict");
+        var init = Method("KeyboardChatterBlocker.Main", "InitializeKeyLabelDict");
         if (init == null) return;
         try
         {
             h.Patch(init, postfix: new HarmonyMethod(typeof(KeyNames), nameof(Refill)));
-            if (TypeLookup.Method("KeyboardChatterBlocker.Main", "OnGUI") is { } gui) h.Patch(gui, transpiler: new HarmonyMethod(typeof(KeyNames), nameof(NameOnly)));
+            if (Method("KeyboardChatterBlocker.Main", "OnGUI") is { } gui) h.Patch(gui, transpiler: new HarmonyMethod(typeof(KeyNames), nameof(NameOnly)));
             Refill(); // it already ran when the mod loaded
         }
         catch (Exception e) { log.Error("menu: could not fix KeyboardChatterBlocker's key names", e); }
@@ -67,7 +70,7 @@ internal static class KeyNames
     /// <summary>The game's name for a native key code (a modifier's where the mapper has none), or null.</summary>
     static string? Name(int k)
     {
-        _map ??= TypeLookup.Method("SkyHook.SkyHookKeyMapper", "NativeKeyCodeToKeyLabel");
+        _map ??= AccessTools.Method("SkyHook.SkyHookKeyMapper:NativeKeyCodeToKeyLabel");
         string? name = null;
         if (_map != null) { Arg[0] = (ushort)k; name = _map.Invoke(null, Arg)?.ToString(); }
         return name is null or "Unknown" or "IgnoredInternal" ? k is >= 224 and < 232 ? Modifiers[k - 224] : null : name;
@@ -75,8 +78,8 @@ internal static class KeyNames
 
     internal static void Refill()
     {
-        if (TypeLookup.Field("KeyboardChatterBlocker.Main", "keyLabels")?.GetValue(null) is not IDictionary<ushort, string> labels) return;
-        if (TypeLookup.Method("SkyHook.SkyHookKeyMapper", "NativeKeyCodeToKeyLabel") == null) return;
+        if (AccessTools.Field("KeyboardChatterBlocker.Main:keyLabels")?.GetValue(null) is not IDictionary<ushort, string> labels) return;
+        if (AccessTools.Method("SkyHook.SkyHookKeyMapper:NativeKeyCodeToKeyLabel") == null) return;
         labels.Clear(); // a code the game can't name reads "Unknown", not a Windows key's name
         for (int k = 0; k < 256; k++)
             if (Name(k) is { } name) labels[(ushort)k] = name;

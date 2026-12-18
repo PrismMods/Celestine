@@ -3,6 +3,10 @@
 Celestine is a mod loader for A Dance of Fire and Ice (ADOFAI). It loads Unity Mod Manager (UMM), MelonLoader and
 Celestine mods side by side from the game's `Mods/` folder.
 
+On macOS, ADOFAI **1.16.0 r88** and **2.9.8 r136** have experimental support.
+Use a separate instance for older releases. Mods that require newer game APIs or Unity assets may fail to load.
+For example, Unity 2021 in 1.16.0 cannot read the asset bundle supplied by RainingKeys 0.5.1.
+
 ## Features
 
 | Feature | Description |

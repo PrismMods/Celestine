@@ -3,6 +3,12 @@ using System.Reflection;
 
 namespace Celestine;
 
+/// <summary>A bootstrapper can finish or fail after its entry method returns.</summary>
+public interface ISettingsBootstrap
+{
+    string? SettingsStatus { get; }
+}
+
 /// <summary>A mod run by another loader's layer (UMM, ML): what the runner and the menu need from it.</summary>
 public interface IForeignMod
 {

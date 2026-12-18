@@ -9,7 +9,8 @@ internal enum BarTone { Acc, Ok, Warn, Bad }
 
 /// <summary>
 /// What the loading screen says (docs/superpowers/specs/2026-12-11-loading-screen-design.md): the line, the bar, the
-/// corner, and whether details must stay open. Game startup counts as one step, done before the first frame.
+/// corner, and whether details must stay open. The bar's steps: game startup (done before the first frame), each mod,
+/// the menu's first draw ("Preparing menu"), then the game opening its first scene.
 /// </summary>
 internal sealed class LoadingProgress
 {
@@ -23,7 +24,7 @@ internal sealed class LoadingProgress
     {
         _planned = planned;
         _game = game;
-        _seconds = seconds ?? planned.Select(_ => 1f).ToList();
+        _seconds = seconds ?? Enumerable.Repeat(1f, planned.Count + 2).ToList();
         Corner = $"ADOFAI {gameVersion ?? "?"} · Celestine {celestineVersion}";
         Branch = string.IsNullOrEmpty(branch) || branchIsPublic ? null : " · " + MenuText.T("beta branch \"{0}\"", branch);
     }
@@ -46,18 +47,26 @@ internal sealed class LoadingProgress
     int Failed => _outcomes.Count(o => o.State == ModState.Failed);
     int Skipped => _outcomes.Count(o => o.State is ModState.Skipped or ModState.Unsupported);
 
-    public float Fraction => FractionAt(_outcomes.Count);
+    /// <summary>Steps done: the mods loaded so far, all of them once the menu is preparing (loading may end early), then the menu, then the opening.</summary>
+    public int StepsDone => Phase switch
+    {
+        LoadPhase.Loading => _outcomes.Count,
+        LoadPhase.Preparing => N,
+        LoadPhase.Opening => N + 1,
+        _ => N + 2,
+    };
 
-    /// <summary>How full the bar is with <paramref name="done"/> mods done, each counting for the time it is expected to take; the game's own startup counts as an average mod.</summary>
+    public float Fraction => FractionAt(StepsDone);
+
+    /// <summary>How full the bar is with <paramref name="done"/> steps done, each counting for the time it is expected to take; the game's own startup counts as an average mod.</summary>
     public float FractionAt(int done)
     {
-        if (N == 0) return 1f;
-        float all = _seconds.Sum(), startup = all / N;
-        return (startup + _seconds.Take(done).Sum()) / (startup + all);
+        float all = _seconds.Sum(), startup = _seconds.Take(N).DefaultIfEmpty(1f).Average();
+        return System.Math.Min(1f, (startup + _seconds.Take(done).Sum()) / (startup + all));
     }
 
-    /// <summary>Seconds the mod loading now is expected to take; 0 after the last.</summary>
-    public float Expected => _outcomes.Count < N ? _seconds[_outcomes.Count] : 0f;
+    /// <summary>Seconds the step running now is expected to take; 0 after the last.</summary>
+    public float Expected => StepsDone < _seconds.Count ? _seconds[StepsDone] : 0f;
     public bool Problem => Failed + Skipped > 0;
     public bool ForceDetails => Problem || _game?.HadError == true;
     public BarTone Tone => Phase == LoadPhase.Loading ? BarTone.Acc : Failed > 0 ? BarTone.Bad : Skipped > 0 ? BarTone.Warn : BarTone.Ok;

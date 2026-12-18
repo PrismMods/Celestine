@@ -201,7 +201,7 @@ internal static class PageHooks
     {
         if (!S.Active) return true;
         var d = S.Next(Item(PageControl.Slider, "", value.ToString("R", Inv), leftValue, rightValue));
-        if (Shown(d)) { options = Scaled(options); return true; }
+        if (Shown(d)) { options = Scaled(options, slider: true); return true; }
         __result = d.Act == PageAct.Override && float.TryParse(d.Value, NumberStyles.Float, Inv, out var v) ? v : value;
         if (__result != value) Changed();
         return false;
@@ -290,16 +290,20 @@ internal static class PageHooks
     /// A mod's width and height options (fixed, min, max) at the menu's scale, in a copy: mods size them in unscaled
     /// pixels, as under UMM, while Celestine scales their text, so a GUILayout.Width(120) button clipped its label.
     /// </summary>
-    internal static GUILayoutOption[]? Scaled(GUILayoutOption[]? options)
+    internal static GUILayoutOption[]? Scaled(GUILayoutOption[]? options, bool slider = false)
     {
         var k = Styles?.Scale ?? 1f;
-        if (options == null || options.Length == 0 || k == 1f) return options;
+        if (options == null || options.Length == 0 || (k == 1f && !slider)) return options;
         GUILayoutOption[]? o = null;
         for (int i = 0; i < options.Length; i++)
         {
             if (options[i] == null || OptionValue.GetValue(options[i]) is not float v) continue;
             var scaled = (int)OptionType.GetValue(options[i]) switch
             {
+                // A pair of fixed tracks (RainingKeys) can force the entire settings pane
+                // past the viewport. Keep the requested maximum but let GUILayout share
+                // the remaining width after accounting for labels and numeric values.
+                0 when slider && v > 0 => GUILayout.MaxWidth(v * k),
                 0 => GUILayout.Width(v * k), 1 => GUILayout.Height(v * k), 2 => GUILayout.MinWidth(v * k),
                 3 => GUILayout.MaxWidth(v * k), 4 => GUILayout.MinHeight(v * k), 5 => GUILayout.MaxHeight(v * k), _ => null,
             };

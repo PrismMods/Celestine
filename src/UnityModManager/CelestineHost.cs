@@ -65,7 +65,7 @@ public sealed class CelestineHost : IForeignHost
         try
         {
             var info = File.ReadAllText(Path.Combine(mod.Path, "Info.json")).FromJson<ModInfo>();
-            entry = new ModEntry(info, mod.Path.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar);
+            entry = new ModEntry(info, mod.Path.TrimEnd(new[] { Path.DirectorySeparatorChar }) + Path.DirectorySeparatorChar);
         }
         catch (Exception e) { return (ModState.Failed, "reading Info.json: " + e.Message, null); }
         if (_enabled.TryGetValue(entry.Info.Id!, out var on)) { entry.Enabled = on; _enabled.Remove(entry.Info.Id!); }
@@ -151,7 +151,18 @@ public sealed class CelestineHost : IForeignHost
     /// <summary>Where a newer version is: the home page. Never Repository: that is the JSON UMM's update check downloads.</summary>
     internal static string? UpdateLink(ModInfo info) => string.IsNullOrEmpty(info.HomePage) ? null : info.HomePage;
 
-    sealed class ForeignEntry : IForeignMod
+    internal static string? BootstrapStatus(string? name)
+    {
+        if (name == null) return null;
+        if (name.Contains("[JALib Install Failed]") || name.Contains("[JALib Setup Failed]") ||
+            name.Contains("[JALib Error]") || name.Contains("[Need Enable JALib]"))
+            return "Settings unavailable. Install or enable JALib and restart the game.";
+        if (name.Contains("[Waiting Install JALib]") || name.Contains("[JALib Install") || name.Contains("[JALib Applying"))
+            return "Waiting for JALib to finish loading settings.";
+        return null;
+    }
+
+    sealed class ForeignEntry : IForeignMod, ISettingsBootstrap
     {
         readonly ModEntry _e;
         public ForeignEntry(ModEntry e) => _e = e;
@@ -160,6 +171,8 @@ public sealed class CelestineHost : IForeignHost
         public string Id => _e.Info.Id!;
         public bool Enabled => _e.Active;
         public bool CanToggle => _e.Toggleable;
+        // JAMod writes its asynchronous status into the live UMM display name.
+        public string? SettingsStatus => BootstrapStatus(_e.Info.DisplayName);
         public bool HasGUI => _e.OnGUI != null;
         public string? UpdateUrl => UpdateLink(_e.Info);
         public Assembly? Assembly => _e.Assembly;

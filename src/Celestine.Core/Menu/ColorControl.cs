@@ -38,7 +38,7 @@ internal static class ColorControl
         {
             hexText = typed;
             if (ParseHex(typed, alpha) is { } p)
-                nc = new Color(p.r, p.g, p.b, alpha && typed.Trim().TrimStart('#').Length == 8 ? p.a : nc.a);
+                nc = new Color(p.r, p.g, p.b, alpha && typed.Trim().TrimStart(new[] { '#' }).Length == 8 ? p.a : nc.a);
         }
         return (nc, changed, hexTyped);
     }

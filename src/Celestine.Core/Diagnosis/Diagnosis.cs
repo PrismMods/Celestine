@@ -46,7 +46,7 @@ sealed class Diagnosis
     readonly Dictionary<string, List<DateTime>> _windows = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> _notified = new(StringComparer.OrdinalIgnoreCase), _ignored = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> _failures = new();
-    readonly Queue<Notice> _notices = new();
+    readonly List<Notice> _notices = new(); // not Queue: Unity 2019's Mono has it in System.dll, where no netstandard facade we ship points
     readonly HashSet<string> _muted;
 
     public Diagnosis(GamePaths paths, ILog log, Func<string, string?> modOfType,
@@ -59,8 +59,8 @@ sealed class Diagnosis
 
     internal int ParsedCount => _parsed.Count;
 
-    public Notice? Pending => _notices.Count > 0 ? _notices.Peek() : null;
-    public void Dismiss() { if (_notices.Count > 0) _notices.Dequeue(); }
+    public Notice? Pending => _notices.Count > 0 ? _notices[0] : null;
+    public void Dismiss() { if (_notices.Count > 0) _notices.RemoveAt(0); }
 
     public void OnLog(string condition, string stack, LogType type)
     {
@@ -178,7 +178,7 @@ sealed class Diagnosis
         }
         if (!fire) return;
         foreach (var mod in eligible) _notified.Add(mod);
-        _notices.Enqueue(new Notice(eligible, p.Problem.Kind, p.Problem.Detail, false));
+        _notices.Add(new Notice(eligible, p.Problem.Kind, p.Problem.Detail, false));
     }
 
     /// <summary>How many distinct problems a mod has, without copying them: the row's dot asks every GUI event.</summary>
@@ -209,13 +209,13 @@ sealed class Diagnosis
     /// <summary>A mod <see cref="NativeLoader.Incompatible"/> lists was found switched on; "Don't ask again" mutes it.</summary>
     public void Incompatible(string modId)
     {
-        if (!_muted.Contains(modId)) _notices.Enqueue(new Notice(new[] { modId }, ProblemKind.Incompatible, "", false));
+        if (!_muted.Contains(modId)) _notices.Add(new Notice(new[] { modId }, ProblemKind.Incompatible, "", false));
     }
 
     /// <summary>The game died while this mod was starting (the next launch finds the marker). Muted or not: the guard turned it off.</summary>
     public void Crashed(string modId)
     {
         _notified.Add(modId);
-        _notices.Enqueue(new Notice(new[] { modId }, ProblemKind.ModError, "", true));
+        _notices.Add(new Notice(new[] { modId }, ProblemKind.ModError, "", true));
     }
 }

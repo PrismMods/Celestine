@@ -50,7 +50,7 @@ internal static class Triage
         var m = ExceptionLine.Match(segment);
         var type = m.Success ? m.Groups[1].Value : "";
         var message = m.Success ? m.Groups[2].Value : segment;
-        var first = segment.Split('\n')[0].Trim();
+        var first = segment.Split(new[] { '\n' })[0].Trim();
 
         switch (type)
         {
@@ -71,7 +71,7 @@ internal static class Triage
     public static IReadOnlyList<Frame> Frames(string stack)
     {
         var frames = new List<Frame>();
-        foreach (var raw in stack.Split('\n'))
+        foreach (var raw in stack.Split(new[] { '\n' }))
         {
             var line = raw.Trim();
             var wrapper = false;

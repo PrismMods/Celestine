@@ -224,6 +224,8 @@ internal sealed class MenuStyles
             var bold = st.fontStyle is FontStyle.Bold && _bold != null;
             st.font = bold ? _bold : _regular;
             if (bold) st.fontStyle = FontStyle.Normal;
+            if (UsesSystemFont && st.fontSize > 0 && st.alignment is TextAnchor.MiddleLeft or TextAnchor.MiddleCenter or TextAnchor.MiddleRight)
+                CenterSystemText(st);
         }
     }
 
@@ -285,8 +287,34 @@ internal sealed class MenuStyles
             if (!File.Exists(path)) { log.Warn($"menu: {path} is missing; the menu uses the game's font"); return null; }
             return new Font(path) { hideFlags = HideFlags.HideAndDontSave }; // a path loads the file (Internal_CreateFontFromPath)
         }
+        // Unity 2022 treats path-loaded fonts as static, so IMGUI cannot resize them.
+        if (int.TryParse(Application.unityVersion.Split(new[] { '.' })[0], out var major) && major < 6000)
+        {
+            try
+            {
+                _regular = _typing = SystemFont();
+                log.Info("menu: using a dynamic system font for Unity " + Application.unityVersion);
+            }
+            catch (Exception e) { log.Error("menu: using the game font because the system font failed", e); }
+            return;
+        }
         try { _regular = Load("SUIT-Regular.ttf"); _bold = _regular != null ? Load("SUIT-Bold.ttf") : null; }
         catch (Exception e) { _regular = _bold = null; log.Error("menu: could not load the SUIT font; the menu uses the game's font", e); }
+    }
+
+    public static bool UsesSystemFont => _regular != null && _regular == _typing;
+
+    // Unity 2022 places the system font's visible glyphs below the middle of the
+    // line box. Shift only the text, keeping control backgrounds and hit areas intact.
+    static void CenterSystemText(GUIStyle style) =>
+        style.contentOffset = new Vector2(0, -Mathf.Round(style.fontSize / 8f));
+
+    static Font SystemFont()
+    {
+        var font = Font.CreateDynamicFontFromOSFont(new[] { "Helvetica Neue", "Apple SD Gothic Neo", "PingFang SC", "Hiragino Sans", "Arial", "Arial Unicode MS",
+            "Noto Sans", "Noto Sans CJK KR", "Noto Sans CJK SC", "DejaVu Sans", "Liberation Sans" }, 16); // macOS, Windows, then Linux
+        font.hideFlags = HideFlags.HideAndDontSave;
+        return font;
     }
 
     static Font? _typing;
@@ -301,9 +329,7 @@ internal sealed class MenuStyles
         if (_regular == null) return;
         if (on && _typing == null)
         {
-            _typing = Font.CreateDynamicFontFromOSFont(new[] { "Helvetica Neue", "Apple SD Gothic Neo", "PingFang SC", "Hiragino Sans", "Arial", "Arial Unicode MS",
-                "Noto Sans", "Noto Sans CJK KR", "Noto Sans CJK SC", "DejaVu Sans", "Liberation Sans" }, 16);
-            _typing.hideFlags = HideFlags.HideAndDontSave;
+            _typing = SystemFont();
         }
         var f = on ? _typing : _regular;
         Field.font = f; // Celestine's own fields (strings, hex)
@@ -428,6 +454,12 @@ internal sealed class MenuStyles
         // button 46 and labels 62 (KeyboardChatterBlocker's rows). A one-line label pads its text out to the pitch;
         // buttons, fields and the toggle's pill draw inset inside it (a negative overflow), so every row is one pitch.
         float pitch = ControlH, gap = Px(2), bgap = Px(4), lineH = Mathf.Ceil(font * 1.2f);
+        if (UsesSystemFont)
+        {
+            k.label.padding = new RectOffset();
+            lineH = Mathf.Clamp(Mathf.Ceil(k.label.CalcSize(new GUIContent("Ag한")).y), 1, pitch);
+            k.label.alignment = TextAnchor.MiddleLeft;
+        }
         k.label.padding = Offsets(0, 0, Mathf.Floor((pitch - lineH) / 2), Mathf.Ceil((pitch - lineH) / 2));
         k.label.margin = Offsets(0, Px(8), 0, 0);
         // IMGUI clips text to the rect inside the padding, one font line high, which cut SUIT's descenders ("g").
@@ -490,7 +522,8 @@ internal sealed class MenuStyles
         k.horizontalSlider.normal.background = Slider.normal.background;
         k.horizontalSlider.fixedHeight = Slider.fixedHeight;
         k.horizontalSlider.border = new RectOffset();
-        k.horizontalSlider.margin = Offsets(0, Px(6), Px(4), Px(4));
+        // Centred in one pitch like a label beside it, so a row of label, slider and value lines up (was 4 above, 3.5 high).
+        k.horizontalSlider.margin = Offsets(0, Px(6), Mathf.Floor((ControlH - Slider.fixedHeight) / 2), Mathf.Ceil((ControlH - Slider.fixedHeight) / 2));
         k.horizontalSlider.padding = new RectOffset();
         k.horizontalSliderThumb.normal.background = Thumb.normal.background;
         k.horizontalSliderThumb.hover.background = k.horizontalSliderThumb.active.background = Thumb.hover.background;
@@ -518,6 +551,13 @@ internal sealed class MenuStyles
 
         k.settings.selectionColor = new Color(Acc.r, Acc.g, Acc.b, 0.45f);
         k.settings.cursorColor = Text;
+        if (UsesSystemFont)
+        {
+            foreach (var style in new[] { k.label, k.button, k.textField, k.toggle })
+                CenterSystemText(style);
+            // Keep the full line available for ascenders and descenders in single-line fields.
+            k.textField.padding.top = k.textField.padding.bottom = 0;
+        }
         return _modSkin = k;
     }
 

@@ -60,14 +60,14 @@ public sealed class VersionRange
 
         public static Ver Parse(string s)
         {
-            s = s.Trim().TrimStart('v');
+            s = s.Trim().TrimStart(new[] { 'v' });
             int plus = s.IndexOf('+');
             if (plus >= 0) s = s.Substring(0, plus);
             string pre = "";
             int dash = s.IndexOf('-');
             if (dash >= 0) { pre = s.Substring(dash + 1); s = s.Substring(0, dash); }
-            var nums = s.Split('.').Select(p => int.TryParse(p, out var n) ? n : throw new FormatException($"Bad version '{s}'")).ToArray();
-            return new Ver(nums, pre == "" ? Array.Empty<string>() : pre.Split('.'));
+            var nums = s.Split(new[] { '.' }).Select(p => int.TryParse(p, out var n) ? n : throw new FormatException($"Bad version '{s}'")).ToArray();
+            return new Ver(nums, pre == "" ? Array.Empty<string>() : pre.Split(new[] { '.' }));
         }
 
         public int CompareTo(Ver o)

@@ -59,6 +59,9 @@ internal static class Startup
         try { Log.Info($"{LoaderInfo.Name} {LoaderInfo.Version.ToString()} started by Doorstop; root {_paths.Root}; {RuntimeInformation.ProcessArchitecture}{SinceStart()}"); }
         catch (Exception e) { Fail("start log", e); }
 
+        try { if (LegacyJson.DisarmBrokenConverters() is var n and > 0) Log.Info($"Json.NET: {n} built-in converters need assemblies this game lacks; turned off"); }
+        catch (Exception e) { Fail("checking Json.NET's converters", e); }
+
         // As when Steam starts it. Opened by macOS (Play without Steam), the game starts in /, where a mod's relative paths would miss.
         try { Environment.CurrentDirectory = _paths.Root; }
         catch (Exception e) { Fail("setting the working folder", e); }
@@ -349,7 +352,8 @@ internal static class StartupPatches
     internal static void Install(Assembly acs, string gameRoot, ILog log)
     {
         var harmony = new Harmony("celestine.loader");
-        harmony.Patch(Method(acs, "scnSplash", "Start"), postfix: new HarmonyMethod(typeof(StartupPatches), nameof(SplashPostfix)));
+        harmony.Patch(Method(acs, "scnSplash", "Start"), prefix: new HarmonyMethod(typeof(StartupPatches), nameof(SplashPrefix)),
+            postfix: new HarmonyMethod(typeof(StartupPatches), nameof(SplashPostfix)));
         log.Info("startup: patched scnSplash.Start");
         // Timing marker only: Task 8 compares process start to the first scrController.Awake (level select).
         try { harmony.Patch(Method(acs, "scrController", "Awake"), postfix: new HarmonyMethod(typeof(StartupPatches), nameof(AwakePostfix))); }
@@ -357,6 +361,9 @@ internal static class StartupPatches
         // ADOFAI's own startup steps, for the loading screen: they run (RuntimeInitializeOnLoadMethod) after this, before the splash.
         foreach (var (name, post) in new[] { ("StartupLog", nameof(StartupLogPostfix)), ("StartupLogError", nameof(StartupErrorPostfix)) })
         {
+            // 1.16 has no startup progress methods. The splash hook still loads mods.
+            if (acs.GetType("ADOStartup")?.GetMember(name, BindingFlags.Static | BindingFlags.Instance |
+                    BindingFlags.Public | BindingFlags.NonPublic).Length is not > 0) continue;
             try { harmony.Patch(Method(acs, "ADOStartup", name), postfix: new HarmonyMethod(typeof(StartupPatches), post)); }
             catch (Exception e) { log.Warn($"startup: ADOStartup.{name} not patched; the loading screen lists no game steps: " + e.Message); }
         }
@@ -378,11 +385,25 @@ internal static class StartupPatches
     static MethodInfo Method(Assembly asm, string type, string name) =>
         AccessTools.DeclaredMethod(asm.GetType(type, true), name) ?? throw new MissingMethodException(type, name);
 
+    // Holds the splash from the start of the first scnSplash.Start: ADOFAI 1.8's Start calls GoToMenu itself, which
+    // went through before the loading screen held it, so the level select loaded before the mods (and the screen
+    // then waited its full time for a scene that had already loaded).
+    static void SplashPrefix()
+    {
+        if (_splash == 0 && SplashGate.Installed) SplashGate.Holding = true;
+    }
+
     static void SplashPostfix()
     {
         if (Interlocked.Exchange(ref _splash, 1) == 1) return;
         GameStartupLog.Current.Close(); // ADOFAI's startup is over by the splash
         try { Startup.LoadMods(); } catch (Exception e) { Startup.Fail("loading", e); } // e.g. a Unity assembly that will not JIT
+        finally
+        {
+            // No loading screen took the splash over (setting off, or it failed): mods are loaded, let it go on.
+            if (!LoadingScreen.Up && SplashGate.Holding)
+                try { SplashGate.Release(LoadingScreen.GoToMenu); } catch (Exception e) { Startup.Fail("releasing the splash", e); }
+        }
     }
 
     static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;

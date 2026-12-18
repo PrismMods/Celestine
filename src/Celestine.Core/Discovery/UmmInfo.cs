@@ -32,7 +32,7 @@ static class UmmInfo
         var requires = (o["Requirements"] as JArray)?.Select(t => Requirement((string)t!)).ToList() ?? new List<Dependency>();
         var after = (o["LoadAfter"] as JArray)?.Select(t => (string)t!).ToList() ?? new List<string>();
         var version = (string?)o["Version"] ?? "0.0.0";
-        var shown = version.Split('+')[0].Trim(); // what follows a + is the build's, not the version's
+        var shown = version.Split(new[] { '+' })[0].Trim(); // what follows a + is the build's, not the version's
         return new ModCandidate(id!, (string?)o["DisplayName"] ?? id!, Version(version), (string?)o["Author"],
             ModKind.Umm, dir, requires, after, 0, null) { Shown = shown.Length > 0 ? shown : Version(version) };
     }
@@ -56,7 +56,7 @@ static class UmmInfo
         int end = s.IndexOfAny(new[] { '-', '+' });
         if (end >= 0) s = s.Substring(0, end);
         var parts = new List<string>();
-        foreach (var part in s.Split('.').Take(4))
+        foreach (var part in s.Split(new[] { '.' }).Take(4))
         {
             int i = 0;
             while (i < part.Length && !char.IsDigit(part[i])) i++;

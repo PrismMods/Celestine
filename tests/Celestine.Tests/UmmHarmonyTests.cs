@@ -177,6 +177,11 @@ public class UmmHarmonyTests
         Assert.That(types.Find("System.Collections.Generic.List`1"), Is.EqualTo(typeof(System.Collections.Generic.List<>)));
         Assert.That(new[] { "NoSuchClass", "", "Celestine.UmmBridge[]", "Celestine.UmmBridge, Celestine.Core" }.Select(types.Find), Is.All.Null);
         Assert.That(UmmBridge.ResolveClaimType("Celestine.UmmBridge, Celestine.Core", types), Is.EqualTo(typeof(UmmBridge)));
+
+        // A namespaced miss (a mod that isn't installed) never lists every short name: that took 0.9 s per miss in game.
+        var fresh = new UmmBridge.LoadedTypes();
+        Assert.That(fresh.Find("AdofaiTweaks.Utils.SkyHookUtils"), Is.Null);
+        Assert.That(typeof(UmmBridge.LoadedTypes).GetField("_short", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(fresh), Is.Null);
     }
 
     // Read while the game starts, before any mod folder is registered: the same claims, and each read is used once.
