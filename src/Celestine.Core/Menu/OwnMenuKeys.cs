@@ -213,14 +213,25 @@ internal sealed class OwnMenuKeys
         return down;
     }
 
+    // Unity 2021 lacks FindObjectsInactive. Keep those types out of the
+    // legacy JIT path, including when the modern call would be inlined.
+    static readonly bool ModernSearch = typeof(UnityEngine.Object).Assembly.GetType("UnityEngine.FindObjectsInactive") != null;
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static Canvas[] ModernCanvases() =>
+        UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+
     void Scan(IReadOnlyDictionary<Assembly, string> mods)
     {
         if (mods.Count == 0) return;
-        foreach (var c in UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        // Without FindObjectsByType, search everything loaded and keep what is in a scene: FindObjectsOfType(bool) is Unity 2020+.
+        var canvases = ModernSearch ? ModernCanvases() : Resources.FindObjectsOfTypeAll<Canvas>();
+        foreach (var c in canvases)
         {
+            if (!c.gameObject.scene.IsValid()) continue; // an asset, not in a scene
             if (!_checked.Add(c.GetInstanceID())) continue;
             var up = c.transform.parent;
-            if (up != null && up.GetComponentInParent<Canvas>(true) != null) continue; // a nested canvas: its root shows it
+            if (up != null && up.GetComponentsInParent<Canvas>(true).Length > 0) continue; // a nested canvas: its root shows it
             string? mod = null;
             foreach (var b in c.GetComponentsInParent<MonoBehaviour>(true).Concat(c.GetComponentsInChildren<MonoBehaviour>(true)))
                 if (b != null && !Shared(b.GetType().Assembly) && (mod = Owner(b.GetType().Assembly, a => mods.TryGetValue(a, out var id) ? id : null, Parents)) != null) break;

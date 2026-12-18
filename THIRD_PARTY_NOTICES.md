@@ -8,6 +8,8 @@ listed here. Full licence texts follow the list.
 
 | File | Components |
 |---|---|
+| `celestine/legacy/netstandard.dll` (macOS) | Mono class library facade, see `legacy/Mono-LICENSE` |
+| `celestine/legacy/Newtonsoft.Json.dll` (macOS) | Json.NET 13.0.3, see `legacy/Newtonsoft-LICENSE.md` |
 | `celestine/Celestine.Core.dll` | Celestine; code ported from UMMBridge; approach from MelonLoader (no code copied) |
 | `celestine/UnityModManager.dll` | Celestine (a reimplementation of UnityModManager's public surface; no UMM code) |
 | `celestine/libcelestine_screen.dylib` (macOS) | Celestine |

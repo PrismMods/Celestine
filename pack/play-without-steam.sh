@@ -4,7 +4,12 @@
 cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 if [ -d ADanceOfFireAndIce.app ]; then
     # Through open, not run.sh: a game started by Terminal asks for Input Monitoring in Terminal's name.
-    open --env DOORSTOP_ENABLED=1 \
+    managed="$PWD/ADanceOfFireAndIce.app/Contents/Resources/Data/Managed"
+    legacy=()
+    if [ ! -f "$managed/netstandard.dll" ] && [ ! -f "$managed/Newtonsoft.Json.dll" ] && [ -f "$PWD/celestine/legacy/netstandard.dll" ]; then
+        legacy=(--env "DOORSTOP_MONO_DLL_SEARCH_PATH_OVERRIDE=$PWD/celestine/legacy")
+    fi
+    open "${legacy[@]}" --env DOORSTOP_ENABLED=1 \
         --env "DOORSTOP_TARGET_ASSEMBLY=$PWD/celestine/Celestine.Core.dll" \
         --env "DYLD_INSERT_LIBRARIES=$PWD/libdoorstop.dylib" \
         "$PWD/ADanceOfFireAndIce.app" || exit 1

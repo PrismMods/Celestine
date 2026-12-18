@@ -47,6 +47,14 @@ internal static class Relaunch
         // "Play without Steam.command": a game the helper ran itself would ask for Input Monitoring in the helper's name.
         string[] doorstop = { (os == RelaunchOs.Mac ? "DYLD_INSERT_LIBRARIES=" : "LD_PRELOAD=") + Doorstop(os, gameRoot),
             "DOORSTOP_ENABLED=1", "DOORSTOP_TARGET_ASSEMBLY=" + target };
+        if (!steam && os == RelaunchOs.Mac)
+        {
+            var legacy = gameRoot + "/celestine/legacy";
+            var managed = AppOf(exe) + "/Contents/Resources/Data/Managed/";
+            if (System.IO.File.Exists(legacy + "/netstandard.dll") && !System.IO.File.Exists(managed + "netstandard.dll")
+                && !System.IO.File.Exists(managed + "Newtonsoft.Json.dll"))
+                doorstop = doorstop.Append("DOORSTOP_MONO_DLL_SEARCH_PATH_OVERRIDE=" + legacy).ToArray();
+        }
         string[] words;
         if (steam) words = new[] { os == RelaunchOs.Mac ? "open" : "xdg-open", SteamUrl };
         else if (os == RelaunchOs.Mac)

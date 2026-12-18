@@ -272,6 +272,14 @@ done
 
 target_assembly="$(abs_path "$target_assembly")"
 
+# ADOFAI 1.16.0 ships neither the netstandard facade nor Newtonsoft.Json.
+# Let Mono find the facade before Doorstop resolves the entry point.
+managed="$BASEDIR/ADanceOfFireAndIce.app/Contents/Resources/Data/Managed"
+if [ -z "$dll_search_path_override" ] && [ ! -f "$managed/netstandard.dll" ] &&
+   [ ! -f "$managed/Newtonsoft.Json.dll" ] && [ -f "$BASEDIR/celestine/legacy/netstandard.dll" ]; then
+    dll_search_path_override="$BASEDIR/celestine/legacy"
+fi
+
 # Move variables to environment
 export DOORSTOP_ENABLED="$enabled"
 export DOORSTOP_TARGET_ASSEMBLY="$target_assembly"
