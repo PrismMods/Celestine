@@ -301,7 +301,8 @@ internal sealed class MenuStyles
         if (_regular == null) return;
         if (on && _typing == null)
         {
-            _typing = Font.CreateDynamicFontFromOSFont(new[] { "Helvetica Neue", "Apple SD Gothic Neo", "PingFang SC", "Hiragino Sans", "Arial", "Arial Unicode MS" }, 16);
+            _typing = Font.CreateDynamicFontFromOSFont(new[] { "Helvetica Neue", "Apple SD Gothic Neo", "PingFang SC", "Hiragino Sans", "Arial", "Arial Unicode MS",
+                "Noto Sans", "Noto Sans CJK KR", "Noto Sans CJK SC", "DejaVu Sans", "Liberation Sans" }, 16);
             _typing.hideFlags = HideFlags.HideAndDontSave;
         }
         var f = on ? _typing : _regular;

@@ -1,12 +1,13 @@
 #!/bin/bash
 # Checks install.sh and uninstall.sh against fake games in a temp folder, with curl, pgrep and pbcopy stubbed:
 # nothing is downloaded and no real game or clipboard is touched.
-# Run ./build.sh && ./pack.sh macos first.
+# On macOS or Linux, for that system's pack: run ./build.sh && ./pack.sh macos|linux first.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export ZIP="$repo/dist/celestine-macos.zip"
+case "$(uname -s)" in Darwin) export OS=macos ;; *) export OS=linux ;; esac
+export ZIP="$repo/dist/celestine-$OS.zip"
 fail() { echo "FAIL: $*" >&2; exit 1; }
-[ -f "$ZIP" ] || fail "$ZIP missing (run ./pack.sh macos)"
+[ -f "$ZIP" ] || fail "$ZIP missing (run ./pack.sh $OS)"
 
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
@@ -16,16 +17,26 @@ cat > "$T/bin/curl" <<'STUB'
 #!/bin/bash
 [ "${NONET:-}" = 1 ] && exit 22
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; https://*) url="$1" ;; esac; shift; done
-[ "$url" = https://github.com/PrismMods/Celestine/releases/latest/download/celestine-macos.zip ] || exit 3
+[ "$url" = "https://github.com/PrismMods/Celestine/releases/latest/download/celestine-$OS.zip" ] || exit 3
 if [ "${BROKEN:-}" = 1 ]; then head -c 1000 "$ZIP" > "$out"; else cp "$ZIP" "$out"; fi
 STUB
 printf '#!/bin/bash\n[ "${RUNNING:-}" = 1 ]\n' > "$T/bin/pgrep"
 printf '#!/bin/bash\ncat > "$CLIP"\n' > "$T/bin/pbcopy"
+cp "$T/bin/pbcopy" "$T/bin/wl-copy"
 chmod +x "$T/bin/"*
 export PATH="$T/bin:$PATH" HOME="$T/home"
 
-G="$HOME/Library/Application Support/Steam/steamapps/common/A Dance of Fire and Ice"
-new_game() { rm -rf "$G"; mkdir -p "$G/ADanceOfFireAndIce.app/Contents" "$G/Mods/A"; }
+if [ "$OS" = macos ]; then
+    G="$HOME/Library/Application Support/Steam/steamapps/common/A Dance of Fire and Ice"
+    new_game() { rm -rf "$G"; mkdir -p "$G/ADanceOfFireAndIce.app/Contents" "$G/Mods/A"; }
+    managed=ADanceOfFireAndIce.app/Contents/Resources/Data/Managed; doorstop=libdoorstop.dylib; offline="Play without Steam.command"
+else
+    G="$HOME/.local/share/Steam/steamapps/common/A Dance of Fire and Ice"
+    new_game() { rm -rf "$G"; mkdir -p "$G/ADanceOfFireAndIce_Data/Managed" "$G/Mods/A"; printf '#!/bin/sh\n' > "$G/ADanceOfFireAndIce"; chmod +x "$G/ADanceOfFireAndIce"; }
+    managed=ADanceOfFireAndIce_Data/Managed; doorstop=libdoorstop.so; offline="Play without Steam.sh"
+fi
+# What the game itself is, to tell apart from what Celestine leaves after an uninstall.
+game_files() { (cd "$G" && find . -type f ! -path ./ADanceOfFireAndIce | LC_ALL=C sort); }
 # $1: words the message must have; the rest: the command, which must fail and leave the game without Celestine.
 refuses() {
     local want="$1" out; shift
@@ -39,7 +50,7 @@ new_game
 refuses "Quit the game" env RUNNING=1 bash "$repo/install.sh"
 refuses "Couldn't download" env NONET=1 bash "$repo/install.sh"
 refuses "damaged" env BROKEN=1 bash "$repo/install.sh"
-for other in MelonLoader UnityModManager ADanceOfFireAndIce.app/Contents/Resources/Data/Managed/UnityModManager; do
+for other in MelonLoader UnityModManager "$managed/UnityModManager"; do
     mkdir -p "$G/$other"
     refuses "another mod loader" bash "$repo/install.sh"
     rm -r "$G/$other"
@@ -47,7 +58,7 @@ done
 
 # Read from a pipe, as the README has it.
 out="$(bash < "$repo/install.sh")" || fail "install: $out"
-[ -x "$G/run.sh" ] && [ -x "$G/Play without Steam.command" ] && [ -f "$G/celestine/Celestine.Core.dll" ] || fail "files missing"
+[ -x "$G/run.sh" ] && [ -x "$G/$offline" ] && [ -f "$G/$doorstop" ] && [ -f "$G/celestine/Celestine.Core.dll" ] || fail "files missing"
 [ "$(cat "$CLIP")" = "\"$G/run.sh\" %command%" ] || fail "clipboard: $(cat "$CLIP")"
 case "$out" in *"\"$G/run.sh\" %command%"*) ;; *) fail "launch options not shown: $out" ;; esac
 
@@ -66,17 +77,17 @@ off" ] || fail "settings lost"
 if RUNNING=1 bash "$repo/uninstall.sh" >/dev/null 2>&1; then fail "uninstalled while the game runs"; fi
 [ -f "$G/run.sh" ] || fail "uninstall changed a running game"
 bash "$repo/uninstall.sh" >/dev/null || fail "uninstall"
-[ "$(cd "$G" && find . -type f | LC_ALL=C sort)" = "./celestine/Settings/a.json
-./celestine/mods-off.json" ] || fail "after uninstall: $(cd "$G" && find . -type f)"
+[ "$(game_files)" = "./celestine/Settings/a.json
+./celestine/mods-off.json" ] || fail "after uninstall: $(game_files)"
 [ -d "$G/Mods/A" ] || fail "mods gone"
 if bash "$repo/uninstall.sh" >/dev/null 2>&1; then fail "uninstalled twice"; fi
 
 # A run.sh of another loader (NeoUMM uses the same names) is not ours to take.
-echo theirs > "$G/run.sh"; echo theirs > "$G/libdoorstop.dylib"; echo x > "$G/celestine/Celestine.Core.dll"
+echo theirs > "$G/run.sh"; echo theirs > "$G/$doorstop"; echo x > "$G/celestine/Celestine.Core.dll"
 bash "$repo/uninstall.sh" >/dev/null || fail "uninstall beside another loader"
-[ -f "$G/run.sh" ] && [ -f "$G/libdoorstop.dylib" ] || fail "took another loader's files"
+[ -f "$G/run.sh" ] && [ -f "$G/$doorstop" ] || fail "took another loader's files"
 
 # The game in another Steam library.
 mv "$G" "$T/other library"
 bash "$repo/install.sh" "$T/other library" >/dev/null 2>&1 && [ -f "$T/other library/celestine/Celestine.Core.dll" ] || fail "game folder as an argument"
-echo "PASS install_test: install, update, refusals and uninstall"
+echo "PASS install_test ($OS): install, update, refusals and uninstall"

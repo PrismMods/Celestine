@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using HarmonyLib;
 using MonoMod.RuntimeDetour;
 using NUnit.Framework;
@@ -27,16 +28,20 @@ public class PatchingTests
         Assert.That(One(), Is.EqualTo(1), "unpatched");
     }
 
+    // The JIT helper is for macOS on Apple Silicon only; elsewhere (Intel Macs, Linux) stock MonoMod patches.
+    static bool MacArm64 => RuntimeInformation.IsOSPlatform(OSPlatform.OSX) && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+    static string HostBackend => MacArm64 ? "arm64-jit" : "stock";
+
     [Test]
-    public void Init_is_idempotent_and_picks_arm64_jit_here()
+    public void Init_is_idempotent_and_picks_the_hosts_backend()
     {
         Patching.Init(new ListLog());
-        Assert.That(Patching.Backend, Is.EqualTo("arm64-jit"));
+        Assert.That(Patching.Backend, Is.EqualTo(HostBackend));
         var native = DetourHelper.Native;
 
         var again = new ListLog();
         Patching.Init(again);
-        Assert.That(Patching.Backend, Is.EqualTo("arm64-jit"));
+        Assert.That(Patching.Backend, Is.EqualTo(HostBackend));
         Assert.That(DetourHelper.Native, Is.SameAs(native));
         Assert.That(again.Lines, Is.Empty);
     }
@@ -51,7 +56,8 @@ public class PatchingTests
             d.DoCallBack(InitWithMissingHelper);
             Assert.That(d.GetData("backend"), Is.EqualTo("stock"));
             var lines = (string[])d.GetData("lines");
-            Assert.That(lines, Has.Some.StartsWith("ERROR").And.Contains(MissingHelper).And.Contains("no such file"));
+            if (MacArm64) Assert.That(lines, Has.Some.StartsWith("ERROR").And.Contains(MissingHelper).And.Contains("no such file"));
+            else Assert.That(lines, Has.None.StartsWith("ERROR"), "the helper is never looked for off Apple Silicon");
             Assert.That(lines, Has.Some.StartsWith("INFO").And.Contains("stock"));
         }
         finally { AppDomain.Unload(d); }

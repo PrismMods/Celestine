@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using Celestine;
 using Mono.Cecil;
 using NUnit.Framework;
@@ -9,19 +10,25 @@ namespace Celestine.Tests;
 [TestFixture]
 public class NativeLibrariesTests
 {
+    // build.sh puts a library exporting celestine_region_prot beside the tests: the macOS JIT helper, or on Linux a
+    // stand-in (tests/native/twin.c).
+    static readonly bool Mac = RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
+    static string Ext => Mac ? ".dylib" : ".so";
+
     // A mod is loaded from bytes, so Mono has no folder to look for its library in.
     [TestCase("twin")]
     [TestCase("libtwin")]
-    [TestCase("libtwin.dylib")]
+    [TestCase("libtwin+ext")]
     public void A_mods_library_is_found_beside_its_dll(string import)
     {
-        var helper = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "libcelestine_jit.dylib");
-        if (!File.Exists(helper) || Environment.OSVersion.Platform != PlatformID.Unix) Assert.Ignore("needs the macOS helper library");
+        import = import.Replace("+ext", Ext);
+        var helper = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Mac ? "libcelestine_jit.dylib" : "libcelestine_twin.so");
+        if (!File.Exists(helper) || Environment.OSVersion.Platform != PlatformID.Unix) Assert.Ignore("needs the helper library build.sh makes");
         var dir = Path.Combine(Path.GetTempPath(), "cel-native-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
-            File.Copy(helper, Path.Combine(dir, "libtwin.dylib"));
+            File.Copy(helper, Path.Combine(dir, "libtwin" + Ext));
             var dll = Path.Combine(dir, "Importer.dll");
             WriteImporter(dll, import);
             ModAssemblies.Init(Path.Combine(dir, "Cache"), new ListLog());

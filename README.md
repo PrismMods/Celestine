@@ -17,14 +17,14 @@ Celestine mods side by side from the game's `Mods/` folder.
 | Update information | Indicates mods with a newer release and mods that do not fit the installed game version, using data from [Celestine Client](https://github.com/PrismMods/CelestineClient). |
 | Loading screen | Shows loading progress for each mod while the game starts. |
 | Workshop levels without Steam | See [Playing without Steam](#playing-without-steam). |
-| Platforms | macOS 12 or later, on Apple Silicon and Intel. Tested on Apple Silicon only so far. Windows support is in progress. Linux support is planned. |
+| Platforms | macOS 12 or later, on Apple Silicon and Intel, and Linux x64. Tested on Apple Silicon and on Arch Linux so far. Windows support is in progress. |
 
 ## Installation
 
 The simplest way is [Celestine Client](https://github.com/PrismMods/CelestineClient), which installs and updates
 Celestine and manages your mods.
 
-To install or update it from Terminal, uninstall any other mod loader, quit the game and run:
+To install or update it from a terminal, uninstall any other mod loader, quit the game and run:
 
 ```bash
 curl -fsSL https://github.com/PrismMods/Celestine/releases/latest/download/install.sh | bash
@@ -37,13 +37,14 @@ Celestine and keeps your mods and their settings. If the game isn't in Steam's d
 To install it by hand:
 
 1. Quit the game and Steam, and uninstall any other mod loader.
-2. Download `celestine-macos.zip` from the [latest release](https://github.com/PrismMods/Celestine/releases/latest) and
-   extract its contents into the game's folder, next to `ADanceOfFireAndIce.app`.
+2. Download `celestine-macos.zip` (macOS) or `celestine-linux.zip` (Linux) from the
+   [latest release](https://github.com/PrismMods/Celestine/releases/latest) and extract its contents into the game's
+   folder, next to `ADanceOfFireAndIce.app` on macOS or the `ADanceOfFireAndIce` program on Linux.
 3. In Steam, open the game's Properties and set the launch options to `"<game folder>/run.sh" %command%`.
 4. Put mods in the game's `Mods/` folder.
 
 To uninstall it, clear the launch options and delete `celestine/`, `run.sh`, `libdoorstop.dylib` and
-`Play without Steam.command` from the game's folder.
+`Play without Steam.command` (on Linux: `libdoorstop.so` and `Play without Steam.sh`) from the game's folder.
 
 ## Comparison with other loaders
 
@@ -77,13 +78,15 @@ Checked in December 2026 against each project's code, releases and documentation
 When Steam is closed, Workshop levels that Steam has already downloaded remain available on ADOFAI 3.4.0 and later.
 Downloading new levels, updating levels and unsubscribing require Steam.
 
-Open **Play without Steam** in the game's folder. Opening the game directly starts it without Celestine. A Terminal
-window opens briefly and closes once the game has started. To use asynchronous input, allow **ADanceOfFireAndIce** under
-System Settings > Privacy & Security > Input Monitoring, even if it already works through Steam, then restart the game.
+Open **Play without Steam** in the game's folder. Opening the game directly starts it without Celestine. On macOS, a
+Terminal window opens briefly and closes once the game has started. To use asynchronous input, allow
+**ADanceOfFireAndIce** under System Settings > Privacy & Security > Input Monitoring, even if it already works through
+Steam, then restart the game. On Linux, run `Play without Steam.sh`.
 
 ## Building
 
-Build and run the tests with `./build.sh`, and package with `./pack.sh macos`. Third-party components are
+Build and run the tests with `./build.sh`, and package with `./pack.sh macos` or `./pack.sh linux`; `tests/install_test.sh`
+and `tests/pack_test.sh` (macOS) or `tests/pack_test_linux.sh` (Linux) check the package. Third-party components are
 listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Notes
