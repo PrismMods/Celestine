@@ -50,6 +50,19 @@ internal sealed class ModSession
     readonly Dictionary<string, bool> _startable = new(Cmp);
     readonly Dictionary<string, string?> _kindReasons = new(Cmp);
     bool _memo; // WriteSwitches is asking: use and fill the two above
+    // A mod can register its toggle after launch, so check live flags even on idle polls.
+    readonly List<(bool On, bool Running, bool Toggle)> _switchState = new();
+    bool SwitchStateChanged()
+    {
+        if (_switchState.Count != _plan.Count) return true;
+        for (int i = 0; i < _plan.Count; i++)
+        {
+            var id = _plan[i].Mod.Id;
+            if (_switchState[i] != (IsOn(id), Running(id), OwnToggle(id))) return true;
+        }
+        return false;
+    }
+
     string? _switches; // what switches.json holds
 
     /// <param name="umm">The factory LoadAll got (Startup passes the same cached host to both), so a reload uses the launch's host.</param>
@@ -144,6 +157,7 @@ internal sealed class ModSession
     /// </summary>
     public void WriteSwitches()
     {
+        if (_switches != null && !SwitchStateChanged() && File.Exists(_paths.SwitchesPath)) return;
         string json;
         _memo = true;
         try
@@ -154,11 +168,16 @@ internal sealed class ModSession
             }, Formatting.Indented);
         }
         finally { _memo = false; }
+        _switchState.Clear();
+        foreach (var p in _plan)
+        {
+            var id = p.Mod.Id;
+            _switchState.Add((IsOn(id), Running(id), OwnToggle(id)));
+        }
         // Also when it went missing: Celestine Client reads it to know what switches live.
         if (json == _switches && File.Exists(_paths.SwitchesPath)) return;
-        _switches = json;
-        try { AtomicFile.WriteAllText(_paths.SwitchesPath, json); }
-        catch (Exception e) { _log.Error("writing " + _paths.SwitchesPath + " failed", e); }
+        try { AtomicFile.WriteAllText(_paths.SwitchesPath, json); _switches = json; }
+        catch (Exception e) { _switches = null; _log.Error("writing " + _paths.SwitchesPath + " failed", e); }
     }
 
     /// <summary>What <see cref="Switch"/> would change; changes nothing.</summary>
@@ -264,7 +283,7 @@ internal sealed class ModSession
     // Loads each of <set> (load order) fresh under this run's .r<N> names and starts it as at launch; the report and rows follow.
     ReloadOutcome StartSet(IReadOnlyList<Planned> set)
     {
-        _startable.Clear(); _kindReasons.Clear();
+        _startable.Clear(); _kindReasons.Clear(); _switchState.Clear();
         // One map for the whole reload: every copy reloaded earlier under its current name, this reload's set under its new one.
         var n = ++_reloads;
         var renames = new Dictionary<string, string>(_names, Cmp);
@@ -351,7 +370,7 @@ internal sealed class ModSession
     // Reload spec steps 1-3: save, shut down, undo what Celestine routed. Each step is isolated; none needs the mod's cooperation.
     void Teardown(ModCandidate m)
     {
-        _startable.Clear(); _kindReasons.Clear();
+        _startable.Clear(); _kindReasons.Clear(); _switchState.Clear();
         Restart(m.Id);
         Assembly? asm = null;
         if (_native.TryGetValue(m.Id, out var lm))
