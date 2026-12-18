@@ -14,7 +14,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 [ -f "$zip" ] || fail "$zip missing (run ./pack.sh macos)"
 
-# Exactly these, in sorted order; never Newtonsoft.Json (the game ships it).
+# Exactly these, in sorted order. Newtonsoft.Json only under legacy/: the game ships it from 2.x on, and
+# run.sh puts legacy/ on the search path only for a 1.16.0 game that lacks it.
 expected="$(LC_ALL=C sort <<'EOF'
 Play without Steam.command
 celestine/0Harmony.dll
@@ -37,6 +38,10 @@ celestine/UnityModManager.dll
 celestine/dnlib.dll
 celestine/libcelestine_jit.dylib
 celestine/libcelestine_screen.dylib
+celestine/legacy/Mono-LICENSE
+celestine/legacy/Newtonsoft-LICENSE.md
+celestine/legacy/Newtonsoft.Json.dll
+celestine/legacy/netstandard.dll
 libdoorstop.dylib
 run.sh
 EOF
@@ -51,7 +56,9 @@ unzip -q "$zip" -d "$root"
 [ -x "$root/run.sh" ] || fail "run.sh is not executable after unzip"
 [ -x "$root/Play without Steam.command" ] || fail "Play without Steam.command is not executable after unzip"
 
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Data/Managed"
+# A current game: it ships Newtonsoft.Json, so run.sh leaves out the 1.16.0 legacy/ search path.
+: > "$app/Contents/Resources/Data/Managed/Newtonsoft.Json.dll"
 cat > "$app/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
