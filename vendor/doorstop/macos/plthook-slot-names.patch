@@ -1,0 +1,97 @@
+Celestine's change to Unity Doorstop 4.6.0 (LGPL-2.1): libdoorstop.dylib here is built from
+https://github.com/NeighTools/UnityDoorstop/archive/refs/tags/v4.6.0.tar.gz with this patch.
+
+Stock 4.6.0 matched each UnityPlayer import to its __got slot by calling dladdr on every slot,
+for every import: ~6 s before the game's main on an M3 Pro. Each slot is now named once.
+
+Rebuild, from the unpacked UnityDoorstop-4.6.0 folder:
+  patch -p1 < <this file>
+  clang -arch arm64 -arch arm64e -arch x86_64 -mmacosx-version-min=11.0 -dynamiclib -Os \
+    -install_name @rpath/libdoorstop.dylib -o libdoorstop.dylib \
+    src/nix/*.c src/nix/plthook/plthook_osx.c src/*.c src/config/*.c src/util/*.c src/runtimes/*.c -ldl
+  strip -x libdoorstop.dylib
+
+--- a/src/nix/plthook/plthook_osx.c
++++ b/src/nix/plthook/plthook_osx.c
+@@ -619,18 +619,36 @@
+ /* Chained fixups bind every slot before the image runs, so a slot can be
+    identified by what it holds. The import list order is not the __got layout
+    order, so index arithmetic picks the wrong slot. */
+-static void **chained_slot_for(data_t *d, const char *name, uint32_t index)
++/* Celestine: dladdr scans the owning image's symbols, so calling it on every
++   slot for every import took ~6 s in UnityPlayer (imports x slots calls).
++   Each slot is named once here; chained_slot_for matches the same names. */
++static const char **chained_slot_names(data_t *d)
+ {
+     size_t nslots = d->got_size / sizeof(void *);
+-    const char *sym = (name[0] == '_') ? name + 1 : name;
++    const char **names = calloc(nslots ? nslots : 1, sizeof(const char *));
+     size_t i;
+ 
+-    for (i = 0; i < nslots; i++) {
+-        void **slot = (void **)(d->got_addr + i * sizeof(void *));
++    if (names == NULL) {
++        return NULL;
++    }
++    for (i = 0; i < nslots; i++) {
+         Dl_info info;
+-        if (dladdr(*slot, &info) && info.dli_sname != NULL
+-            && strcmp(info.dli_sname, sym) == 0) {
+-            return slot;
++        if (dladdr(*(void **)(d->got_addr + i * sizeof(void *)), &info)) {
++            names[i] = info.dli_sname;
++        }
++    }
++    return names;
++}
++
++static void **chained_slot_for(data_t *d, const char **names, const char *name, uint32_t index)
++{
++    size_t nslots = d->got_size / sizeof(void *);
++    const char *sym = (name[0] == '_') ? name + 1 : name;
++    size_t i;
++
++    for (i = 0; i < nslots; i++) {
++        if (names[i] != NULL && strcmp(names[i], sym) == 0) {
++            return (void **)(d->got_addr + i * sizeof(void *));
+         }
+     }
+     /* Not bound to a named symbol; fall back to the old arithmetic. */
+@@ -652,6 +670,7 @@
+     int rv = PLTHOOK_INTERNAL_ERROR;
+     size_t size;
+     uint32_t i;
++    const char **slot_names = NULL;
+ #ifdef PLTHOOK_DEBUG_FIXUPS
+     const struct dyld_chained_starts_in_image *starts = (const struct dyld_chained_starts_in_image *)(ptr + header->starts_offset);
+     FILE *fp = NULL;
+@@ -709,6 +728,12 @@
+         goto cleanup;
+     }
+ 
++    slot_names = chained_slot_names(d);
++    if (slot_names == NULL) {
++        set_errmsg("failed to allocate memory for __got slot names");
++        rv = PLTHOOK_OUT_OF_MEMORY;
++        goto cleanup;
++    }
+     for (i = 0; i < header->imports_count; i++) {
+         struct dyld_chained_import_addend64 imp;
+         switch (header->imports_format) {
+@@ -739,7 +764,7 @@
+         DEBUG_FIXUPS("  lib_ordinal %u, weak_import %u, name_offset %u (%s), addend %llu\n",
+                      imp.lib_ordinal, imp.weak_import, imp.name_offset, name, imp.addend);
+         d->plthook->entries[i].name = name;
+-        d->plthook->entries[i].addr = chained_slot_for(d, name, i);
++        d->plthook->entries[i].addr = chained_slot_for(d, slot_names, name, i);
+     }
+ 
+ #ifdef PLTHOOK_DEBUG_FIXUPS
+@@ -985,6 +1010,7 @@
+         fclose(fp);
+     }
+ #endif
++    free(slot_names);
+     if (rv != 0 && d->plthook) {
+         free(d->plthook);
+         d->plthook = NULL;
