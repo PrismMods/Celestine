@@ -152,7 +152,7 @@ sealed class SmoothScroll
     }
 }
 
-/// <summary>The mod list's status dot: green, yellow (needs the player: skipped, or an error), red, grey (off this session), blue (an update; FINAL will report them).</summary>
+/// <summary>The mod list's status dot: green, yellow (needs the player: skipped, or an error), red, grey (off this session), blue (an update; Celestine Client reports them).</summary>
 internal enum MenuDot { Ok, Attention, Failed, Off, Update }
 
 static class MenuModel

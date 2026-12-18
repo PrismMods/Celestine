@@ -28,7 +28,7 @@ session showed the gap: a patch on `scrHitErrorMeter.UpdateLayout` read a field 
 - Fixing or patching around broken mods; swallowing their exceptions (approach 3, rejected).
 - Attributing a native crash that happens during play (not during a mod's load/start). v1 only knows "the game
   died while ‹mod› was starting".
-- Checking for updates or downloading them (that is FINAL's job, project 3). "Update" here means: say the mod needs
+- Checking for updates or downloading them (that is Celestine Client's job, project 3). "Update" here means: say the mod needs
   a newer version and, when its manifest has a link (UMM `HomePage`, Melon `DownloadLink`), open it.
 - Reports for mod authors (export, upload).
 

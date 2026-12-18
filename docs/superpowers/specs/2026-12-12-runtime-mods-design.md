@@ -1,6 +1,6 @@
 # Turning mods on and off while the game runs
 
-Approved direction: owner, 2026-12-12. Project 1 of 3 (then: mod manager in the game menu, then profiles; FINAL becomes the installer and launcher in project 3).
+Approved direction: owner, 2026-12-12. Project 1 of 3 (then: mod manager in the game menu, then profiles; Celestine Client becomes the installer and launcher in project 3).
 
 ## Why
 
@@ -18,7 +18,7 @@ The owner wants Celestine to be the place mods are managed, without the round tr
 
 - Mods added to or removed from `Mods/` while the game runs (project 2 installs mods and will call this project's "turn on").
 - Profiles (project 3).
-- FINAL as the launcher (project 3): when FINAL started the game it will do the relaunch; this project's restart works however the game was started.
+- Celestine Client as the launcher (project 3): when Celestine Client started the game it will do the relaunch; this project's restart works however the game was started.
 
 ## Anti-goals
 
@@ -92,7 +92,7 @@ A change covers a group: the mod plus the mods it takes along (its dependents wh
 ## Calls made without the owner (from the builder check)
 
 - Own toggle before unload; groups apply all or nothing; UMM mods off at launch checked from the DLL with Cecil; skipped mods start next launch; every row gets a switch; Restart confirms in the level editor; relaunch goes ahead after 60 s.
-- Mods turned off in other managers (UMM's own settings, NeoUMM) are not imported into the off list: project 3 decides that with FINAL.
+- Mods turned off in other managers (UMM's own settings, NeoUMM) are not imported into the off list: project 3 decides that with Celestine Client.
 
 ## Left to the builder
 

@@ -8,7 +8,7 @@ using Object = UnityEngine.Object;
 namespace Celestine;
 
 /// <summary>
-/// The menu's look: FINAL's dark palette (app/web/app.css in FINAL), made quiet. Tonal fills and space part things
+/// The menu's look: Celestine Client's dark palette (app/web/app.css there), made quiet. Tonal fills and space part things
 /// instead of hairlines: soft rounded controls a step lighter than the window, fields a step darker, the chosen row a
 /// filled pill, one accent. No shadows or gradients. Every style is built here,
 /// sized for one UI scale, so the game's skin never shows through and text is rasterised at its real size
@@ -16,7 +16,7 @@ namespace Celestine;
 /// </summary>
 internal sealed class MenuStyles
 {
-    // FINAL's dark palette.
+    // Celestine Client's dark palette.
     public static readonly Color Bg = Hex(0x1c1c1c), Panel = Hex(0x252525), Line = Hex(0x383838),
         Text = Hex(0xe6e6e6), Dim = Hex(0x9a9a9a), Acc = Hex(0x4a8cf0), AccFill = Hex(0x2f6fe2),
         Bad = Hex(0xef6a50), Ok = Hex(0x5fb36a), Sel = Hex(0x2b2b2b),

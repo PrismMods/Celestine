@@ -8,7 +8,7 @@ UMM and ML mods draw their own settings with IMGUI. They now get a dark skin (co
 - long nested checklists in one scroll;
 - each mod's own colour editor.
 
-The owner wants these pages to look and read like the rest of Celestine and FINAL.
+The owner wants these pages to look and read like the rest of Celestine and Celestine Client.
 
 ## Goals
 1. **The mod list loses its on/off dots.** The status text ("Loaded", "Off", "Failed", "Unsupported") already says it (owner). A mod's on/off switch moves to its page header, beside its name.
@@ -116,7 +116,7 @@ They are installed the first time a mod page draws, and do nothing unless a "dra
   - an editable hex field (native fields get it too);
   - an RGB-only mode for 6-digit hex and for runs without `A`.
 
-### The look (matches FINAL and the rest of the menu)
+### The look (matches Celestine Client and the rest of the menu)
 - **Switch:** a small pill track with a round knob; accent fill when on, line colour when off. It replaces checkboxes and the dot `FieldDot` in native fields *(my call)*.
 - **Section row:** the full-width row style the mod list uses (Panel fill, hairline). Title in the Name style, `›` in Dim, the whole row hover-highlighted.
 - **Chevron rows** for deeper arrows: `▸`/`▾` in Dim before the title, the row clickable.

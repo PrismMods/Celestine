@@ -42,7 +42,7 @@ internal sealed class CelestineSettings
 public sealed class MenuBehaviour : MonoBehaviour
 {
     static readonly char[] Newlines = { '\r', '\n' };
-    static readonly string[] StateNames = Enum.GetNames(typeof(ModState)); // Loaded, Failed, ... as FINAL's tags read
+    static readonly string[] StateNames = Enum.GetNames(typeof(ModState)); // Loaded, Failed, ... as Celestine Client's tags read
     static GUIContent? _close, _fieldOn, _fieldOff;
 
     enum Drag { None, Move, Resize, Split }
@@ -539,7 +539,7 @@ public sealed class MenuBehaviour : MonoBehaviour
         _rect = Clamped(s); // also after the game window shrinks
     }
 
-    // ---- layout (FINAL's window: a bar; the mods on the left, the chosen one's pane on the right; a footer) ----
+    // ---- layout (Celestine Client's window: a bar; the mods on the left, the chosen one's pane on the right; a footer) ----
     void DrawMenu(bool offscreen)
     {
         if (_relang && Event.current.type == EventType.Layout) Relang();

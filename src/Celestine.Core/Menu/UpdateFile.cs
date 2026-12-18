@@ -10,7 +10,7 @@ namespace Celestine;
 /// (<see cref="UpdateGame"/>) would fix it.</summary>
 internal sealed record UpdateHint(string? Update, string? Game, string? Branch, bool Switch, bool UpdateGame = false);
 
-/// <summary>Reads <c>celestine/updates.json</c>, which Celestine Client (FINAL before) writes. Celestine stays offline and never writes it.</summary>
+/// <summary>Reads <c>celestine/updates.json</c>, which Celestine Client writes. Celestine stays offline and never writes it.</summary>
 internal static class UpdateFile
 {
     /// <summary>Per mod id (any case). A missing, half-written or garbled file is empty: no dots, no hints;

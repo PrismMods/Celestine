@@ -11,7 +11,7 @@
 
 **Tech Stack:** C# (LangVersion 12), Mono.Cecil 0.11.4, HarmonyX 2.10.2, MonoMod.RuntimeDetour 22.7.31.1, Lib.Harmony 2.4.3 (renamed), tests on Mono (net472).
 
-**Spec:** `/Users/preluminance/Coding/UMMInstall/.claude/worktrees/final-app/docs/superpowers/specs/2026-12-10-custom-loader-design.md`. Sections 2, 6 and 7, Phases item 2, and Testing.
+**Spec:** `/Users/preluminance/Coding/UMMInstall/.claude/worktrees/main/docs/superpowers/specs/2026-12-10-custom-loader-design.md`. Sections 2, 6 and 7, Phases item 2, and Testing.
 
 **Prior art:** `/Users/preluminance/Coding/UMMBridge` (MIT, © 2026 HitMargin). Port from it; don't re-derive.
 - `README.md`: the design, read first.
@@ -104,7 +104,7 @@
   - It must list at least what the controller found on 2026-12-11 (copied under "Seed" at the end of this plan).
 - [ ] **Step 6: Run the catalog inventory (owner-gated).**
   - `tools/fetch-catalog.sh <catalog.json> .dev/catalog` downloads each entry's `url` into its own folder and unzips it there.
-  - `catalog.json` is FINAL's `mods.json` shape (`id`, `url`). For the full 178-entry catalog, the owner exports it from FINAL.
+  - `catalog.json` is Celestine Client's `mods.json` shape (`id`, `url`). For the full 178-entry catalog, the owner exports it from Celestine Client.
   - Ask the owner before downloading (list count and total size). Then rerun the inventory over `.dev/catalog` and commit the updated report.
   - The report's "Harmony 1" section decides whether `Harmony12` support is needed (spec §2). If any catalog mod needs it, add a task after Task 7 and record the ruling.
 

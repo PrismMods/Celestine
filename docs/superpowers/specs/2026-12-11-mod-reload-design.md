@@ -17,7 +17,7 @@ UMM can reload a mod in-game: replace its DLL, press Reload, and the new code ru
 ## Non-goals
 
 - Reloading automatically when a file changes. The button is the trigger, as in UMM.
-- FINAL triggering a reload after it installs an update. FINAL keeps telling the player to restart.
+- Celestine Client triggering a reload after it installs an update. Celestine Client keeps telling the player to restart.
 - Freeing the old code. The game's Mono can't unload an assembly, so each reload leaves the old copy in memory until the game quits, as UMM's Reload does.
 - Reloading Celestine itself, 0Harmony_UMM, or the UMM/ML facades.
 
@@ -81,7 +81,7 @@ Game objects and components the mod created, handlers it attached to game or Uni
 - Nothing about a failed reload touches other mods.
 
 ### Load report
-`load-report.json` is updated after a reload, so FINAL's failed-mods alert sees a mod that failed on reload.
+`load-report.json` is updated after a reload, so Celestine Client's failed-mods alert sees a mod that failed on reload.
 
 ## Testing
 

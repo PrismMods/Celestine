@@ -18,7 +18,7 @@ internal static class NoticeText
         return (title, KindLine(n.Kind, n.Detail, hint) + "\n" + Advice(n.Kind, hint));
     }
 
-    /// <summary>What kind of failure it is, in plain words; <paramref name="detail"/> names the missing thing, and FINAL's
+    /// <summary>What kind of failure it is, in plain words; <paramref name="detail"/> names the missing thing, and Celestine Client's
     /// <paramref name="hint"/> names the game build a game-version problem's mod was made for.</summary>
     public static string KindLine(ProblemKind kind, string detail, UpdateHint? hint = null) => kind switch
     {

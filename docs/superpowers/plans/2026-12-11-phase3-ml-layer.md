@@ -12,7 +12,7 @@
 **Tech Stack:** C# (LangVersion 12), Mono.Cecil 0.11.4, HarmonyX 2.10.2, MonoMod.RuntimeDetour 22.7.31.1, Tomlet (MIT, the version ML 0.7.3 ships), tests on Mono (net472).
 
 **Spec:**
-- `/Users/preluminance/Coding/UMMInstall/.claude/worktrees/final-app/docs/superpowers/specs/2026-12-10-custom-loader-design.md`: sections 3, 4, 6 and 8, Phases item 3, and Testing.
+- `/Users/preluminance/Coding/UMMInstall/.claude/worktrees/main/docs/superpowers/specs/2026-12-10-custom-loader-design.md`: sections 3, 4, 6 and 8, Phases item 3, and Testing.
 - `docs/superpowers/specs/2026-12-11-mod-reload-design.md` (approved 2026-12-11): all of it.
 
 **Reference:** the game's real ML 0.7.3 at `<game>/MelonLoader/net35/MelonLoader.dll` (with `MelonLoader.xml` docs). Read names and signatures with `monodis --typedef/--fielddef/--method`. ML is Apache-2.0, so porting its code is allowed with a `THIRD_PARTY_NOTICES.md` entry.
@@ -92,7 +92,7 @@
   - Attributes: custom attributes on the assembly, types, methods, fields and properties whose attribute type's scope is `MelonLoader`.
 - [ ] **Step 4: Run it.** Expected: PASS.
 - [ ] **Step 5: Write `tools/fetch-catalog.sh <list.tsv> <outdir>`.** Each line is `<id>\t<url>`. It downloads into `<outdir>/<id>/` (fresh folder each) and unzips zips there; it never runs anything.
-  - The ML list is: FINAL's `mods.json` entries with `urlMelon`, plus modlist.org mods with a `melonloader` file (`https://modlist.org/api/mods?game=adofai`; how FINAL builds a file's download URL is in `/Users/preluminance/Coding/UMMInstall/.claude/worktrees/final-app/core/lib/src/modlist.dart`).
+  - The ML list is: Celestine Client's `mods.json` entries with `urlMelon`, plus modlist.org mods with a `melonloader` file (`https://modlist.org/api/mods?game=adofai`; how Celestine Client builds a file's download URL is in `/Users/preluminance/Coding/UMMInstall/.claude/worktrees/final-app/core/lib/src/modlist.dart`).
   - Entries with no loader on modlist.org are listed too; the inventory shows whether they are Melons.
 - [ ] **Step 6: Owner gate.** Tell the owner the count and total size, and ask before downloading. Then run the inventory over `.dev/catalog` plus the local Quartz ML builds (`~/Coding/PrismMods/dev-builds-2026-11-17/Quartz-ML-04a46b7.zip`, `QuartzKeyViewer-ML-04a46b7.zip`), and commit `docs/ml-inventory.md`.
 - [ ] **Step 7: Record rulings in the ledger from the report:**
@@ -296,4 +296,4 @@
 - Members: `MelonLogger.{Msg, Warning, Error}`, `MelonMod::.ctor`, `Utils.MelonEnvironment.{get_ModsDirectory, get_UserDataDirectory, get_UserLibsDirectory}`.
 - The current inventory tool misses overrides and attributes (Task 1 adds them).
 - The game has ML 0.7.3 installed (`MelonLoader/net35/`, with Tomlet, HarmonyX `0Harmony`, MonoMod) and a live `UserData/MelonPreferences.cfg`.
-- modlist.org lists these ADOFAI mods with a `melonloader` file: overlayer, quartz, adofai-renderer, ummcompat, ummcompatrevival, antichatter, mcp. FINAL's `mods.json` adds `urlMelon` for Quartz and EnhancedEffectRemover. Fourteen modlist.org mods have no loader listed.
+- modlist.org lists these ADOFAI mods with a `melonloader` file: overlayer, quartz, adofai-renderer, ummcompat, ummcompatrevival, antichatter, mcp. Celestine Client's `mods.json` adds `urlMelon` for Quartz and EnhancedEffectRemover. Fourteen modlist.org mods have no loader listed.
