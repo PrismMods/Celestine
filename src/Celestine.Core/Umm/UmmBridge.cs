@@ -865,7 +865,8 @@ public static class UmmBridge
         internal Type? Find(string name)
         {
             if (_found.TryGetValue(name, out var found)) return found;
-            return _found[name] = name.Length == 0 || name.IndexOfAny(NotPlain) >= 0 ? null : ByFullName(name) ?? ByShortName(name);
+            // A dotted name can't be a short name (Type.Name has no dot): skip the 0.9 s listing for a namespaced type that isn't loaded.
+            return _found[name] = name.Length == 0 || name.IndexOfAny(NotPlain) >= 0 ? null : ByFullName(name) ?? (name.IndexOf('.') >= 0 ? null : ByShortName(name));
         }
 
         Type? ByFullName(string name)

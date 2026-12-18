@@ -31,9 +31,10 @@ internal static class SettingsWhileOff
     public static void Install(Harmony h, ILog log)
     {
         _log = log;
+        var types = new UmmBridge.LoadedTypes(); // not TypeByName: it lists all 30,000 game types for each mod that isn't installed
         foreach (var (typeName, method, getter) in Targets)
         {
-            var type = AccessTools.TypeByName(typeName);
+            var type = types.Find(typeName);
             var target = type == null ? null : AccessTools.DeclaredMethod(type, method);
             if (target == null) continue;
             try { h.Patch(target, transpiler: new HarmonyMethod(typeof(SettingsWhileOff), nameof(Transpile)), finalizer: new HarmonyMethod(typeof(SettingsWhileOff), nameof(Finalizer))); }

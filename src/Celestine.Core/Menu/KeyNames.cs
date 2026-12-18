@@ -20,15 +20,18 @@ internal static class KeyNames
     public static void Install(Harmony h, ILog log)
     {
         // AdofaiTweaks names an async key only once it is pressed this session, and "Unknown" until then.
-        if (AccessTools.Method("AdofaiTweaks.Utils.SkyHookUtils:GetLabel") is { } at)
+        // Not AccessTools.Method("Type:Name"): it lists all 30,000 game types when the mod isn't installed.
+        var types = new UmmBridge.LoadedTypes();
+        MethodInfo? Method(string type, string name) => types.Find(type) is { } t ? AccessTools.Method(t, name) : null;
+        if (Method("AdofaiTweaks.Utils.SkyHookUtils", "GetLabel") is { } at)
             try { h.Patch(at, postfix: new HarmonyMethod(typeof(KeyNames), nameof(AtLabel))); }
             catch (Exception e) { log.Error("menu: could not fix AdofaiTweaks' key names", e); }
-        var init = AccessTools.Method("KeyboardChatterBlocker.Main:InitializeKeyLabelDict");
+        var init = Method("KeyboardChatterBlocker.Main", "InitializeKeyLabelDict");
         if (init == null) return;
         try
         {
             h.Patch(init, postfix: new HarmonyMethod(typeof(KeyNames), nameof(Refill)));
-            if (AccessTools.Method("KeyboardChatterBlocker.Main:OnGUI") is { } gui) h.Patch(gui, transpiler: new HarmonyMethod(typeof(KeyNames), nameof(NameOnly)));
+            if (Method("KeyboardChatterBlocker.Main", "OnGUI") is { } gui) h.Patch(gui, transpiler: new HarmonyMethod(typeof(KeyNames), nameof(NameOnly)));
             Refill(); // it already ran when the mod loaded
         }
         catch (Exception e) { log.Error("menu: could not fix KeyboardChatterBlocker's key names", e); }
