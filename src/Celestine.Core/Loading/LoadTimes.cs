@@ -6,9 +6,15 @@ using System.Linq;
 
 namespace Celestine;
 
-/// <summary>How long each mod took to load last launch, for the loading bar's pace. One "seconds id" line per mod.</summary>
+/// <summary>
+/// How long each mod took to load last launch, and the two steps after the mods, for the loading bar's pace.
+/// One "seconds id" line each.
+/// </summary>
 internal static class LoadTimes
 {
+    // Not a mod id: a mod id has no angle brackets.
+    internal const string MenuStep = "<menu>", OpeningStep = "<opening>";
+
     const float Unknown = 0.4f;  // the first launch: about a mod's average
     const float Least = 0.01f;   // a mod that is off still moves the bar a little
 
@@ -30,9 +36,10 @@ internal static class LoadTimes
         return ids.Select(i => last.TryGetValue(i, out var s) ? s : other).ToList();
     }
 
-    internal static void Write(string path, IEnumerable<ModOutcome> outcomes)
+    internal static void Write(string path, IEnumerable<ModOutcome> outcomes, params (string Id, float Seconds)[] steps)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        AtomicFile.WriteAllText(path, string.Concat(outcomes.Select(o => o.Seconds.ToString("0.000", CultureInfo.InvariantCulture) + " " + o.Mod.Id + "\n")));
+        AtomicFile.WriteAllText(path, string.Concat(outcomes.Select(o => (o.Mod.Id, (float)o.Seconds)).Concat(steps)
+            .Select(x => x.Item2.ToString("0.000", CultureInfo.InvariantCulture) + " " + x.Item1 + "\n")));
     }
 }

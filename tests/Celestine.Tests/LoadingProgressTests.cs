@@ -22,7 +22,7 @@ public class LoadingProgressTests
         p.Done(O("OldMod", ModState.Skipped, "needs ADOFAI r160 or later")); p.Done(O("JALib", ModState.Loaded));
         Assert.That(p.Line, Is.EqualTo("Loading BetterCalibration · 5 of 8 mods"));
         Assert.That(p.Current, Is.EqualTo("BetterCalibration"));
-        Assert.That(p.Fraction, Is.EqualTo(5 / 9f).Within(1e-6));
+        Assert.That(p.Fraction, Is.EqualTo(5 / 11f).Within(1e-6), "startup and 4 mods of startup, 8 mods, the menu and the opening");
         Assert.That(p.Tone, Is.EqualTo(BarTone.Acc));
         Assert.That(p.ForceDetails, Is.True);
     }
@@ -83,7 +83,7 @@ public class LoadingProgressTests
     {
         var p = Make(0);
         p.Phase = LoadPhase.Opening; p.Target = Scene.LevelSelect;
-        Assert.That(p.Fraction, Is.EqualTo(1));
+        Assert.That(p.Fraction, Is.EqualTo(2 / 3f).Within(1e-6), "startup and the menu done, the opening still to go");
         Assert.That(p.Line, Is.EqualTo("No mods · Opening level select"));
         Assert.That(p.Problem, Is.False);
     }
@@ -200,11 +200,26 @@ public class LoadingProgressTests
         try
         {
             Assert.That(LoadTimes.Expect(path, Names), Is.All.EqualTo(0.4f), "the first launch");
-            LoadTimes.Write(path, new[] { O("A b", ModState.Loaded) with { Seconds = 3 }, O("C", ModState.Loaded) with { Seconds = 1 } });
+            LoadTimes.Write(path, new[] { O("A b", ModState.Loaded) with { Seconds = 3 }, O("C", ModState.Loaded) with { Seconds = 1 } },
+                (LoadTimes.MenuStep, 0.5f), (LoadTimes.OpeningStep, 1.5f));
             var s = LoadTimes.Expect(path, new[] { "C", "A b", "new" });
-            Assert.That(s, Is.EqualTo(new[] { 1f, 3f, 2f }));
-            var p = new LoadingProgress(new[] { ("C", "1"), ("A b", "1"), ("new", "1") }, null, "0.1.0", null, true, null, s);
-            Assert.That(new[] { p.FractionAt(0), p.FractionAt(1), p.FractionAt(2), p.FractionAt(3) }, Is.EqualTo(new[] { 2 / 8f, 3 / 8f, 6 / 8f, 1f }).Within(1e-5f));
+            Assert.That(s, Is.EqualTo(new[] { 1f, 3f, 2f }), "the steps after the mods don't count towards a new mod's guess");
+            var steps = LoadTimes.Expect(path, new[] { LoadTimes.MenuStep, LoadTimes.OpeningStep });
+            Assert.That(steps, Is.EqualTo(new[] { 0.5f, 1.5f }));
+            var p = new LoadingProgress(new[] { ("C", "1"), ("A b", "1"), ("new", "1") }, null, "0.1.0", null, true, null, s.Concat(steps).ToList());
+            // Startup 2 (an average mod), the mods 6, the menu 0.5, the opening 1.5: 10 in all.
+            Assert.That(Enumerable.Range(0, 6).Select(p.FractionAt), Is.EqualTo(new[] { 2 / 10f, 3 / 10f, 6 / 10f, 8 / 10f, 8.5f / 10f, 1f }).Within(1e-5f));
+            p.Done(O("C", ModState.Loaded));
+            p.Phase = LoadPhase.Preparing;
+            Assert.That(p.Fraction, Is.EqualTo(0.8f).Within(1e-5f), "loading ended early: the menu's stretch all the same");
+            p.Phase = LoadPhase.Loading;
+            p.Done(O("A b", ModState.Loaded)); p.Done(O("new", ModState.Loaded));
+            Assert.That((p.Fraction, p.Expected), Is.EqualTo((0.8f, 0.5f)).Using<(float, float)>((a, b) => Math.Abs(a.Item1 - b.Item1) < 1e-5f && a.Item2 == b.Item2),
+                "after the last mod, the bar sets off across the menu's stretch");
+            p.Phase = LoadPhase.Opening;
+            Assert.That(p.Fraction, Is.EqualTo(0.85f).Within(1e-5f)); Assert.That(p.Expected, Is.EqualTo(1.5f));
+            p.Phase = LoadPhase.Done;
+            Assert.That(p.Fraction, Is.EqualTo(1f)); Assert.That(p.Expected, Is.EqualTo(0f));
             System.IO.File.WriteAllText(path, "junk\nNaN C\n-1 C\n");
             Assert.That(LoadTimes.Expect(path, new[] { "C" }), Is.EqualTo(new[] { 0.4f }));
         }

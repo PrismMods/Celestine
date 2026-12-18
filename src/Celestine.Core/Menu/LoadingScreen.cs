@@ -44,7 +44,12 @@ internal sealed class LoadingScreen : MonoBehaviour
         InputBlock.Screen = true;
         var (branch, isPublic) = Branch();
         IReadOnlyList<float>? times = null;
-        try { times = LoadTimes.Expect(LoadTimes.PathIn(Startup.Paths), run.Plan.Select(x => x.Mod.Id).ToList()); }
+        try
+        {
+            var path = LoadTimes.PathIn(Startup.Paths);
+            _steps = LoadTimes.Expect(path, new[] { LoadTimes.MenuStep, LoadTimes.OpeningStep }).ToArray();
+            times = LoadTimes.Expect(path, run.Plan.Select(x => x.Mod.Id).ToList()).Concat(_steps).ToList();
+        }
         catch (Exception e) { Startup.Fail("reading the last load times", e); }
         _p = new LoadingProgress(run.Plan.Select(x => (x.Mod.Name, x.Mod.Shown)).ToList(), LoadingProgress.GameLabel(run.GameVersion, Release()),
             LoaderInfo.Version.ToString(), branch, isPublic, GameStartupLog.Current, times);
@@ -88,14 +93,19 @@ internal sealed class LoadingScreen : MonoBehaviour
             frame.Restart();
         }
 
+        var step = Stopwatch.StartNew();
         _p.Phase = LoadPhase.Preparing;
+        MoveBar();
         yield return null; // show "Preparing menu" before the menu's build
         if (!_native) yield return null;
         FinishOnce();
         // The menu's offscreen first draw (one long frame) happens under the screen.
         for (int i = 0; i < 600 && MenuBehaviour.Current?.WarmingUp == true; i++) yield return null;
+        _steps[0] = (float)step.Elapsed.TotalSeconds;
 
+        step.Restart();
         _p.Phase = LoadPhase.Opening;
+        MoveBar();
         SceneManager.sceneLoaded += OnSceneLoaded;
         try { SplashGate.Release(GoToMenu); } catch (Exception e) { Startup.Fail("releasing the splash", e); }
         for (float t = 0; !_sceneLoaded && t < SceneWaitMax; t += Time.unscaledDeltaTime) { _p.Target = SplashGate.Target; yield return null; }
@@ -103,10 +113,13 @@ internal sealed class LoadingScreen : MonoBehaviour
         _p.Target = SplashGate.Target;
         yield return null; // the next scene's first frame
         yield return null;
+        _steps[1] = (float)step.Elapsed.TotalSeconds;
+        SaveTimes();
 
+        _p.Phase = _p.Problem ? LoadPhase.Waiting : LoadPhase.Done;
+        MoveBar(); // the rest of the way
         if (_p.Problem)
         {
-            _p.Phase = LoadPhase.Waiting;
             _anyKey = false;
             for (_waitLeft = ProblemWait; _waitLeft > 0 && !_anyKey; _waitLeft -= Time.unscaledDeltaTime) yield return null;
         }
@@ -118,11 +131,10 @@ internal sealed class LoadingScreen : MonoBehaviour
     bool _native; // macOS draws the screen (NativeScreen), also while a mod holds the main thread
     static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
-    // The bar sets off across the stretch of the mod loading next, or to the end after the last.
+    // The bar sets off across the stretch of the step running now: the mod loading next, the menu, the opening.
     void MoveBar()
     {
-        var n = _p.Outcomes.Count;
-        _motion.Go(Now, _p.Fraction, _p.FractionAt(n + 1), _p.Expected);
+        _motion.Go(Now, _p.Fraction, _p.FractionAt(_p.StepsDone + 1), _p.Expected);
         if (_native) NativeScreen.Play(_motion);
     }
 
@@ -141,8 +153,17 @@ internal sealed class LoadingScreen : MonoBehaviour
     {
         if (_finished) return;
         _finished = true;
-        try { LoadTimes.Write(LoadTimes.PathIn(Startup.Paths), _p.Outcomes); } catch (Exception e) { Startup.Fail("writing the load times", e); }
+        SaveTimes(); // the steps' times from last launch until this one's are known
         try { Startup.Finish(_run); } catch (Exception e) { Startup.Fail("finishing the load", e); }
+    }
+
+    // Seconds the menu and the opening took (LoadTimes.MenuStep, OpeningStep); last launch's until measured.
+    float[] _steps = { 0.4f, 0.4f };
+
+    void SaveTimes()
+    {
+        try { LoadTimes.Write(LoadTimes.PathIn(Startup.Paths), _p.Outcomes, (LoadTimes.MenuStep, _steps[0]), (LoadTimes.OpeningStep, _steps[1])); }
+        catch (Exception e) { Startup.Fail("writing the load times", e); }
     }
 
     void OnSceneLoaded(UnityEngine.SceneManagement.Scene s, LoadSceneMode m) => _sceneLoaded = true;
