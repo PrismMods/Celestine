@@ -523,7 +523,7 @@ internal sealed class LoadingScreen : MonoBehaviour
 
     GUIStyle? _whyBad;
     static GUIStyle Colored(GUIStyle from, Color c) { var st = new GUIStyle(from); st.normal.textColor = c; return st; }
-    static string FirstLine(string text) { var k = text.IndexOf('\n'); return k < 0 ? text : text.Substring(0, k).TrimEnd('\r'); }
+    static string FirstLine(string text) { var k = text.IndexOf('\n'); return k < 0 ? text : text.Substring(0, k).TrimEnd(new[] { '\r' }); }
 
     // "150": the game's release number (Releases.releaseNumber, a constant); null if not found.
     internal static string? Release()

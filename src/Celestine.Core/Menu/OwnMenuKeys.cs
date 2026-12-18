@@ -33,7 +33,7 @@ internal sealed class OwnMenuKeys
         {
             if (!File.Exists(file)) return;
             foreach (var line in File.ReadAllLines(file))
-                if (line.Split('\t') is { Length: 2 or 3 } p && p[0].Length > 0 && p[1].Length > 0)
+                if (line.Split(new[] { '\t' }) is { Length: 2 or 3 } p && p[0].Length > 0 && p[1].Length > 0)
                 {
                     _learned[p[0]] = p[1];
                     if (p.Length == 3 && p[2].Length > 0) _canvasNames[p[0]] = p[2];
@@ -97,14 +97,13 @@ internal sealed class OwnMenuKeys
     public static string? Owner<T>(T start, Func<T, string?> modOf, Func<T, IEnumerable<T>> loadedBy) where T : notnull
     {
         var seen = new HashSet<T>();
-        var todo = new Queue<T>();
-        todo.Enqueue(start);
-        while (todo.Count > 0)
+        var todo = new List<T> { start }; // not Queue: see Diagnosis._notices
+        for (int i = 0; i < todo.Count; i++)
         {
-            var a = todo.Dequeue();
+            var a = todo[i];
             if (!seen.Add(a)) continue;
             if (modOf(a) is { } id) return id;
-            foreach (var p in loadedBy(a)) todo.Enqueue(p);
+            todo.AddRange(loadedBy(a));
         }
         return null;
     }

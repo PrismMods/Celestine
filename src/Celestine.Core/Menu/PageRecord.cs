@@ -28,12 +28,12 @@ internal static class PageRecord
     public static List<PageItem> Parse(string text)
     {
         var list = new List<PageItem>();
-        foreach (var line in text.Split('\n'))
+        foreach (var line in text.Split(new[] { '\n' }))
         {
             if (line.Length == 0) continue;
-            var f = line.Split('\t');
+            var f = line.Split(new[] { '\t' });
             if (f.Length != 7) continue;
-            list.Add(new PageItem(Enum.Parse<PageControl>(f[0]), Unesc(f[1]), Unesc(f[2]), int.Parse(f[3], Inv),
+            list.Add(new PageItem((PageControl)Enum.Parse(typeof(PageControl), f[0]), Unesc(f[1]), Unesc(f[2]), int.Parse(f[3], Inv),
                 float.Parse(f[4], Inv), float.Parse(f[5], Inv), float.Parse(f[6], Inv)));
         }
         return list;

@@ -319,7 +319,7 @@ internal sealed class ModPage
         if (buttons.Count < 2) return false;
         var l = " " + (label ?? "").Trim().TrimEnd(':', '：').Trim().ToLowerInvariant() + " ";
         if (LanguageWords.Any(w => w[0] > 0x2E80 ? l.Contains(w) : l.Contains(" " + w + " "))) return true;
-        int named = buttons.Count(b => Endonyms.Contains(Plain(b).TrimEnd('*').Trim()));
+        int named = buttons.Count(b => Endonyms.Contains(Plain(b).TrimEnd(new[] { '*' }).Trim()));
         return named >= 2 && named * 2 >= buttons.Count;
     }
 
@@ -337,7 +337,7 @@ internal sealed class ModPage
         [16] = new[] { "Ελληνικά" }, [1] = new[] { "العربية" },
     };
 
-    static string Bare(string option) => Plain(option).TrimEnd('*').Trim();
+    static string Bare(string option) => Plain(option).TrimEnd(new[] { '*' }).Trim();
 
     /// <summary>The option of a language strip that names ADOFAI's language (<paramref name="systemLanguage"/>, a SystemLanguage), or -1.</summary>
     internal static int GameOption(IReadOnlyList<string> options, int systemLanguage)
@@ -474,10 +474,10 @@ internal sealed class ModPage
         if (run.Hex >= 0 && (typed || run.Sliders.Length == 0 && changed >= 0))
         {
             var mod = items[run.Hex].Value.Trim();
-            var digits8 = mod.Length == 0 ? run.Alpha : mod.TrimStart('#').Length == 8;
+            var digits8 = mod.Length == 0 ? run.Alpha : mod.TrimStart(new[] { '#' }).Length == 8;
             d[run.Hex] = new PageDecision(PageAct.Override, ColorControl.Hex(now, digits8, mod.StartsWith("#", StringComparison.Ordinal), !ColorControl.HasLower(mod)));
             // A 6-digit mod field can't carry typed alpha (JRP: Hex FFFFFF beside an A slider): the A slider takes it.
-            if (!digits8 && run.Sliders.Length == 4 && hexText.Trim().TrimStart('#').Length == 8)
+            if (!digits8 && run.Sliders.Length == 4 && hexText.Trim().TrimStart(new[] { '#' }).Length == 8)
                 d[run.Sliders[3]] = new PageDecision(PageAct.Override, (now.a * run.Max).ToString("R", Inv));
         }
         return d;
@@ -704,7 +704,7 @@ internal sealed class ModPage
             h = (same ? h.Text : ColorControl.Hex(c, run.Alpha, h.Text.StartsWith("#", StringComparison.Ordinal), !ColorControl.HasLower(h.Text)), c);
         }
         var text = h.Text;
-        if (run.Title >= 0) GUILayout.Label(_planned[run.Title].Text.Trim().TrimEnd(':').Trim(), _s!.Name, GUILayout.Height(_s.ControlH));
+        if (run.Title >= 0) GUILayout.Label(_planned[run.Title].Text.Trim().TrimEnd(new[] { ':' }).Trim(), _s!.Name, GUILayout.Height(_s.ControlH));
         GUILayout.BeginHorizontal();
         var (now, changed, typed) = ColorControl.Draw(_s!, c, run.Alpha, ref text);
         GUILayout.EndHorizontal();

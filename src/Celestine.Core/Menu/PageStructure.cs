@@ -345,7 +345,7 @@ internal sealed class PageStructure
             if (used[k] || rows[k].Ch != 'H') continue;
             var v = items[rows[k].Field].Value;
             if (!HexValue.IsMatch(v)) continue;
-            found.Add((rows[k].Begin, rows[k].Col, new ColorRun(Array.Empty<int>(), Array.Empty<int>(), rows[k].Field, 0, v.TrimStart('#').Length == 8)));
+            found.Add((rows[k].Begin, rows[k].Col, new ColorRun(Array.Empty<int>(), Array.Empty<int>(), rows[k].Field, 0, v.TrimStart(new[] { '#' }).Length == 8)));
         }
         return found.OrderBy(f => f.At).ThenBy(f => f.Col).Select(f => f.Run).ToList();
     }
@@ -370,7 +370,7 @@ internal sealed class PageStructure
 
     static bool Channel(string text, out char ch)
     {
-        var name = text.Trim().TrimEnd(':').Trim();
+        var name = text.Trim().TrimEnd(new[] { ':' }).Trim();
         ch = name.Length == 1 && "RGBA".IndexOf(char.ToUpperInvariant(name[0])) >= 0 ? char.ToUpperInvariant(name[0])
             : name.EndsWith("Hex", StringComparison.OrdinalIgnoreCase) ? 'H' : '\0';
         return ch != '\0';

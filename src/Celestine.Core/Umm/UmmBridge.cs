@@ -911,5 +911,5 @@ public static class UmmBridge
 
     /// <summary>A [JAPatch] class-name target; null when it is not loaded.</summary>
     internal static Type? ResolveClaimType(string name, LoadedTypes types)
-        => types.Find(name) ?? (name.Contains(',') ? Type.GetType(name, false) : null);
+        => types.Find(name) ?? (name.IndexOf(',') >= 0 ? Type.GetType(name, false) : null);
 }

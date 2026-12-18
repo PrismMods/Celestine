@@ -65,7 +65,7 @@ public sealed class CelestineHost : IForeignHost
         try
         {
             var info = File.ReadAllText(Path.Combine(mod.Path, "Info.json")).FromJson<ModInfo>();
-            entry = new ModEntry(info, mod.Path.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar);
+            entry = new ModEntry(info, mod.Path.TrimEnd(new[] { Path.DirectorySeparatorChar }) + Path.DirectorySeparatorChar);
         }
         catch (Exception e) { return (ModState.Failed, "reading Info.json: " + e.Message, null); }
         if (_enabled.TryGetValue(entry.Info.Id!, out var on)) { entry.Enabled = on; _enabled.Remove(entry.Info.Id!); }
