@@ -717,7 +717,9 @@ public sealed class MenuBehaviour : MonoBehaviour
         var (dot, tip) = Dot(row);
         var dotStyle = s.DotFor(dot, 0);
         GUILayout.BeginHorizontal(rowStyle);
-        GUILayout.Label(row.Name, s.Name);
+        // Allow space for descenders in the clipped dynamic-font label without widening the sidebar.
+        if (MenuStyles.UsesSystemFont) GUILayout.Label(row.Name, s.Name, GUILayout.Height(s.Px(18)));
+        else GUILayout.Label(row.Name, s.Name);
         GUILayout.Space(dotStyle.fixedWidth);
         GUILayout.EndHorizontal();
         // The dot goes on the laid-out row's middle: measuring the name (lineHeight, CalcSize) reads the game skin's
