@@ -602,7 +602,9 @@ public sealed class MenuBehaviour : MonoBehaviour
                     _paneScroll.Got(GUILayout.BeginScrollView(_paneScroll.Pos, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none));
                     try
                     {
-                        GUILayout.BeginVertical(s.Pane);
+                        // Bound the pane to the visible scroll view, even if a mod requests wider controls.
+                        float paneWidth = Mathf.Max(1f, area.width - s.Window.padding.horizontal - listW);
+                        GUILayout.BeginVertical(s.Pane, GUILayout.Width(paneWidth));
                         // Another mod chosen: its pane fades in, sliding from the side of the list it lies on (ModPage.Motion).
                         if (Event.current.type == EventType.Layout && _selected != _shownSel)
                         {
@@ -622,7 +624,7 @@ public sealed class MenuBehaviour : MonoBehaviour
                             // The warm-up draws the overview and every mod's settings, so each is compiled before the first open.
                             if (offscreen || _selected == OverviewId) DrawOverview(s);
                             foreach (var row in _rows)
-                                if (offscreen || row.Id == _selected) DrawPane(s, row);
+                                if (offscreen || row.Id == _selected) DrawPane(s, row, paneWidth - s.Pane.padding.horizontal);
                         }
                         finally { GUI.matrix = paneMatrix; GUI.color = paneColor; GUILayout.EndVertical(); }
                         if (Event.current.type == EventType.Repaint)
@@ -1256,9 +1258,10 @@ public sealed class MenuBehaviour : MonoBehaviour
     }
 
     // ---- the pane: the chosen mod's name, what happened to it, and its settings ----
-    void DrawPane(MenuStyles s, MenuRow row)
+    void DrawPane(MenuStyles s, MenuRow row, float width)
     {
-        GUILayout.BeginHorizontal();
+        // Anchor the power button to the viewport independently of the mod's content width.
+        GUILayout.BeginHorizontal(GUILayout.Width(Mathf.Max(1f, width)));
         // One height for the row, so the text sits level with the power button.
         var h = GUILayout.Height(s.ControlH);
         var deep = DrawPath(s, row, h);

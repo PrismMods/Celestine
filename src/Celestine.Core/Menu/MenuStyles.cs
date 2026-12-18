@@ -521,7 +521,8 @@ internal sealed class MenuStyles
         k.horizontalSlider.normal.background = Slider.normal.background;
         k.horizontalSlider.fixedHeight = Slider.fixedHeight;
         k.horizontalSlider.border = new RectOffset();
-        k.horizontalSlider.margin = Offsets(0, Px(6), Px(4), Px(4));
+        // Centred in one pitch like a label beside it, so a row of label, slider and value lines up (was 4 above, 3.5 high).
+        k.horizontalSlider.margin = Offsets(0, Px(6), Mathf.Floor((ControlH - Slider.fixedHeight) / 2), Mathf.Ceil((ControlH - Slider.fixedHeight) / 2));
         k.horizontalSlider.padding = new RectOffset();
         k.horizontalSliderThumb.normal.background = Thumb.normal.background;
         k.horizontalSliderThumb.hover.background = k.horizontalSliderThumb.active.background = Thumb.hover.background;
