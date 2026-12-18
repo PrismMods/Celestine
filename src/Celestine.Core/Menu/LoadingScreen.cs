@@ -147,7 +147,7 @@ internal sealed class LoadingScreen : MonoBehaviour
 
     void OnSceneLoaded(UnityEngine.SceneManagement.Scene s, LoadSceneMode m) => _sceneLoaded = true;
 
-    static void GoToMenu(object splash) => splash.GetType().GetMethod("GoToMenu",
+    internal static void GoToMenu(object splash) => splash.GetType().GetMethod("GoToMenu",
         System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)!.Invoke(splash, null);
 
     // Taken down (destroyed, or its object deactivated, which stops the coroutine) before the end: unless the game is
