@@ -8,6 +8,15 @@ namespace Celestine.Tests;
 
 public class MenuModelTests
 {
+    [Test]
+    public void Jamod_settings_status_tracks_the_live_bootstrap_name()
+    {
+        const string prefix = "JipperResourcePack<color=red> ";
+        Assert.That(CelestineHost.BootstrapStatus(prefix + "[Waiting Install JALib]</color>"), Does.StartWith("Waiting"));
+        Assert.That(CelestineHost.BootstrapStatus(prefix + "[JALib Install Failed]</color>"), Does.Contain("Install or enable JALib"));
+        Assert.That(CelestineHost.BootstrapStatus("JipperResourcePack"), Is.Null);
+    }
+
     sealed class S { [Toggle("On")] public bool on = true; [Slider("Vol", 0, 1, 0.1f)] public float vol = 0.5f; public int notAField = 0; }
 
     class Plain : Mod { }

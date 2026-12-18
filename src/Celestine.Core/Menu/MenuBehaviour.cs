@@ -1366,7 +1366,9 @@ public sealed class MenuBehaviour : MonoBehaviour
         }
         if (!hasFields && !row.HasCustomSection)
         {
-            if (own == null) GUILayout.Label(MenuText.T("No settings here. If it has its own menu, open and close that menu with its shortcut; the shortcut then shows here."), s.Note);
+            if (row.Foreign is ISettingsBootstrap bootstrap && bootstrap.SettingsStatus is { } status)
+                GUILayout.Label(MenuText.T(status), s.Note);
+            else if (own == null) GUILayout.Label(MenuText.T("No settings here. If it has its own menu, open and close that menu with its shortcut; the shortcut then shows here."), s.Note);
             return;
         }
         GUILayout.Space(s.Px(14));

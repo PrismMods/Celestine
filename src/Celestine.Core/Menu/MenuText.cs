@@ -76,6 +76,10 @@ public static class MenuText
         ["Settings hidden after an error; see celestine/Logs/latest.log"] = ("오류로 설정을 숨겼습니다. celestine/Logs/latest.log를 확인하세요", "设置出错后已隐藏；请查看 celestine/Logs/latest.log"),
         ["Opens its own menu with {0}."] = ("{0}(으)로 자체 메뉴를 엽니다.", "按 {0} 打开其自带菜单。"),
         ["Open menu"] = ("메뉴 열기", "打开菜单"),
+        ["Settings unavailable. Install or enable JALib and restart the game."] =
+            ("설정을 불러올 수 없습니다. JALib을 설치하거나 활성화한 후 게임을 다시 시작하세요.", "无法加载设置。请安装或启用 JALib，然后重新启动游戏。"),
+        ["Waiting for JALib to finish loading settings."] =
+            ("JALib이 설정을 불러오는 중입니다.", "正在等待 JALib 加载设置。"),
         ["No settings here. If it has its own menu, open and close that menu with its shortcut; the shortcut then shows here."] =
             ("여기에는 설정이 없습니다. 자체 메뉴가 있다면 단축키로 한 번 열었다 닫아 주세요. 그러면 단축키가 여기에 표시됩니다.", "此处没有设置。如果它有自带菜单，请用快捷键打开再关闭一次，快捷键随后会显示在这里。"),
         ["The old copy stays in memory until the game quits."] = ("이전 버전은 게임을 끌 때까지 메모리에 남습니다.", "旧版本会留在内存中，直到游戏退出。"),
