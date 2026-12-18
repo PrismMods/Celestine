@@ -1,7 +1,8 @@
 #!/bin/bash
 # Usage: ./pack.sh macos|linux|windows   (after ./build.sh)
-# Writes dist/celestine-<os>.zip, to unzip into the game folder: celestine/ plus Doorstop's loader and launcher.
-# Deterministic: sorted entries, fixed modes and timestamps, no extra attributes, no .DS_Store or __MACOSX.
+# Writes dist/celestine-<os>.zip (dist/celestine-linux.tar.gz for Linux), to extract into the game folder:
+# celestine/ plus Doorstop's loader and launcher.
+# Deterministic: sorted entries, fixed modes, owners and timestamps, no extra attributes, no .DS_Store or __MACOSX.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
@@ -63,7 +64,15 @@ if [ -n "$offline" ]; then chmod 755 "$stage/run.sh" "$stage/$offline"; fi
 TZ=UTC find "$stage" -exec touch -t 202601010000 {} +
 
 mkdir -p dist
-out="$PWD/dist/celestine-$os.zip"
-rm -f "$out"
-(cd "$stage" && find . -type f ! -name .DS_Store | sed 's|^\./||' | LC_ALL=C sort | TZ=UTC zip -q -X -D "$out" -@)
+files="$(cd "$stage" && find . -type f ! -name .DS_Store | sed 's|^\./||' | LC_ALL=C sort)"
+if [ "$os" = linux ]; then
+    # A tarball on Linux, which keeps run.sh's mode. ustar stores no xattrs; gzip -n no name or time.
+    out="$PWD/dist/celestine-$os.tar.gz"
+    rm -f "$out"
+    (cd "$stage" && printf '%s\n' "$files" | COPYFILE_DISABLE=1 tar --format=ustar --owner=0 --group=0 --numeric-owner -cf - -T - | gzip -9n > "$out")
+else
+    out="$PWD/dist/celestine-$os.zip"
+    rm -f "$out"
+    (cd "$stage" && printf '%s\n' "$files" | TZ=UTC zip -q -X -D "$out" -@)
+fi
 echo "$out"

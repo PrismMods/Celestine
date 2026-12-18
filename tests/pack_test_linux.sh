@@ -1,11 +1,11 @@
 #!/bin/bash
-# Checks dist/celestine-linux.zip: its exact file list, then a launch through its run.sh like Steam's
+# Checks dist/celestine-linux.tar.gz: its exact file list, then a launch through its run.sh like Steam's
 # `run.sh %command%`, from a game root with a space and Hangul, against a stub game executable that prints its env
 # and argv; then "Play without Steam.sh". Run ./build.sh && ./pack.sh linux first. Touches only a temp folder.
 # libdoorstop.so does load into the stub's /bin/sh, and does nothing there: it acts only in a Unity player.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-zip="$repo/dist/celestine-linux.zip"
+zip="$repo/dist/celestine-linux.tar.gz"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$zip" ] || fail "$zip missing (run ./pack.sh linux)"
 
@@ -38,14 +38,14 @@ libdoorstop.so
 run.sh
 EOF
 )"
-actual="$(zipinfo -1 "$zip")"
-[ "$actual" = "$expected" ] || fail "zip entries differ (< expected, > actual):
+actual="$(tar -tzf "$zip")"
+[ "$actual" = "$expected" ] || fail "archive entries differ (< expected, > actual):
 $(diff <(echo "$expected") <(echo "$actual") || true)"
 
 mkdir -p "$root"
-unzip -q "$zip" -d "$root"
-[ -x "$root/run.sh" ] || fail "run.sh is not executable after unzip"
-[ -x "$root/Play without Steam.sh" ] || fail "Play without Steam.sh is not executable after unzip"
+tar -xzf "$zip" -C "$root"
+[ -x "$root/run.sh" ] || fail "run.sh is not executable after extracting"
+[ -x "$root/Play without Steam.sh" ] || fail "Play without Steam.sh is not executable after extracting"
 cmp -s "$root/libdoorstop.so" "$repo/vendor/doorstop/linux/libdoorstop.so" || fail "libdoorstop.so is not the vendored one"
 
 # The stub game prints its environment and argv; run.sh's `file` check reads a script as "shell script" and takes it for x64.
@@ -90,4 +90,4 @@ mv "$exe" "$exe.away"
 if out="$("$root/Play without Steam.sh" 2>&1 </dev/null)"; then fail "Play without Steam.sh succeeded without a game"; fi
 case "$out" in *"isn't in this folder"*) ;; *) fail "no clear message without a game: $out" ;; esac
 
-echo "PASS pack_test_linux: zip entries, DOORSTOP_TARGET_ASSEMBLY, LD_PRELOAD, argv and Play without Steam"
+echo "PASS pack_test_linux: archive entries, DOORSTOP_TARGET_ASSEMBLY, LD_PRELOAD, argv and Play without Steam"

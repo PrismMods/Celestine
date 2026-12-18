@@ -41,7 +41,7 @@ Celestine and keeps your mods and their settings. If the game isn't in Steam's d
 To install it by hand:
 
 1. Quit the game and Steam, and uninstall any other mod loader.
-2. Download `celestine-macos.zip` (macOS) or `celestine-linux.zip` (Linux) from the
+2. Download `celestine-macos.zip` (macOS) or `celestine-linux.tar.gz` (Linux) from the
    [latest release](https://github.com/PrismMods/Celestine/releases/latest) and extract its contents into the game's
    folder, next to `ADanceOfFireAndIce.app` on macOS or the `ADanceOfFireAndIce` program on Linux.
 3. In Steam, open the game's Properties and set the launch options to `"<game folder>/run.sh" %command%`.

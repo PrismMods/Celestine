@@ -14,16 +14,18 @@ game_running() {
 
 # A function, so a download that breaks off runs nothing.
 main() {
-    local os game exe managed
+    local os pkg game exe managed
     case "$(uname -s)" in
         Darwin)
             os=macos
+            pkg=celestine-macos.zip
             game="${1:-$HOME/Library/Application Support/Steam/steamapps/common/A Dance of Fire and Ice}"
             exe=ADanceOfFireAndIce.app
             managed=ADanceOfFireAndIce.app/Contents/Resources/Data/Managed
             ;;
         Linux)
             os=linux
+            pkg=celestine-linux.tar.gz
             [ "$(uname -m)" = x86_64 ] || fail "Celestine for Linux is x64 only, as the game is."
             game="${1:-$HOME/.local/share/Steam/steamapps/common/A Dance of Fire and Ice}"
             exe=ADanceOfFireAndIce
@@ -42,14 +44,19 @@ main() {
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' EXIT
     echo "Downloading Celestine…"
-    curl -fLsS -o "$tmp/celestine.zip" \
-        "https://github.com/PrismMods/Celestine/releases/latest/download/celestine-$os.zip" ||
+    curl -fLsS -o "$tmp/$pkg" "https://github.com/PrismMods/Celestine/releases/latest/download/$pkg" ||
         fail "Couldn't download Celestine. Nothing was changed."
-    unzip -tq "$tmp/celestine.zip" >/dev/null 2>&1 || fail "The download is damaged. Nothing was changed."
+    case "$pkg" in
+        *.zip) unzip -tq "$tmp/$pkg" ;;
+        *) tar -tzf "$tmp/$pkg" ;;
+    esac >/dev/null 2>&1 || fail "The download is damaged. Nothing was changed."
 
     # Libraries the new version may no longer have. Settings stay.
     rm -f "$game/celestine/"*.dll "$game/celestine/"*.dylib "$game/celestine/"*.so
-    unzip -oq "$tmp/celestine.zip" -d "$game"
+    case "$pkg" in
+        *.zip) unzip -oq "$tmp/$pkg" -d "$game" ;;
+        *) tar -xzf "$tmp/$pkg" -C "$game" ;;
+    esac
     # zip keeps no modes when unzip runs without them; run.sh and the offline launcher must stay runnable.
     chmod +x "$game/run.sh" "$game/Play without Steam."* 2>/dev/null || true
 

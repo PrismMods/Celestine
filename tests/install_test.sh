@@ -4,8 +4,8 @@
 # On macOS or Linux, for that system's pack: run ./build.sh && ./pack.sh macos|linux first.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-case "$(uname -s)" in Darwin) export OS=macos ;; *) export OS=linux ;; esac
-export ZIP="$repo/dist/celestine-$OS.zip"
+case "$(uname -s)" in Darwin) export OS=macos PKG=celestine-macos.zip ;; *) export OS=linux PKG=celestine-linux.tar.gz ;; esac
+export ZIP="$repo/dist/$PKG"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$ZIP" ] || fail "$ZIP missing (run ./pack.sh $OS)"
 
@@ -17,7 +17,7 @@ cat > "$T/bin/curl" <<'STUB'
 #!/bin/bash
 [ "${NONET:-}" = 1 ] && exit 22
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; https://*) url="$1" ;; esac; shift; done
-[ "$url" = "https://github.com/PrismMods/Celestine/releases/latest/download/celestine-$OS.zip" ] || exit 3
+[ "$url" = "https://github.com/PrismMods/Celestine/releases/latest/download/$PKG" ] || exit 3
 if [ "${BROKEN:-}" = 1 ]; then head -c 1000 "$ZIP" > "$out"; else cp "$ZIP" "$out"; fi
 STUB
 printf '#!/bin/bash\n[ "${RUNNING:-}" = 1 ]\n' > "$T/bin/pgrep"
