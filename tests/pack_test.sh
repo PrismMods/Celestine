@@ -55,6 +55,8 @@ mkdir -p "$root"
 unzip -q "$zip" -d "$root"
 [ -x "$root/run.sh" ] || fail "run.sh is not executable after unzip"
 [ -x "$root/Play without Steam.command" ] || fail "Play without Steam.command is not executable after unzip"
+# Read, not run (see above). With it dyld would load a mod's second copy of a library from the game folder.
+if grep -v '^ *#' "$root/run.sh" | grep -q DYLD_LIBRARY_PATH; then fail "run.sh sets DYLD_LIBRARY_PATH"; fi
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Data/Managed"
 # A current game: it ships Newtonsoft.Json, so run.sh leaves out the 1.16.0 legacy/ search path.

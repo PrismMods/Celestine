@@ -309,7 +309,8 @@ case ${os_type} in
     ;;
     Darwin*)
         # celestine: absolute insert path, so it is always the libdoorstop.dylib next to this script
-        dyld_library_path="${doorstop_directory}:${DYLD_LIBRARY_PATH}"
+        # celestine: no DYLD_LIBRARY_PATH, which stock Doorstop sets to this folder. dyld would take any library from here
+        # before the path a mod asks for: Overlayer puts a copy of its V8 here, and V8 aborts the game when loaded twice.
 
         # This script runs under /bin/sh, which is a platform binary, so a
         # DYLD_INSERT_LIBRARIES that Steam sets for the game (its loader and
@@ -332,7 +333,6 @@ case ${os_type} in
         # its environment before it runs. Never export these: pass them to the
         # game on the exec instead.
         exec arch \
-            -e DYLD_LIBRARY_PATH="${dyld_library_path}" \
             -e DYLD_INSERT_LIBRARIES="${dyld_insert_libraries}" \
             "$executable_path" "$@"
     ;;
