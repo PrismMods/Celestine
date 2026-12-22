@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using Newtonsoft.Json;
@@ -12,6 +13,7 @@ public sealed class SettingsStore
 {
     readonly string _dir;
     readonly ILog _log;
+    readonly HashSet<string> _unread = new(); // ids whose file could not be opened: a save would replace settings nobody has seen
 
     public event Action<string, object>? Changed;
 
@@ -34,8 +36,15 @@ public sealed class SettingsStore
         {
             using var reader = new JsonTextReader(new StringReader(File.ReadAllText(path))) { DateParseHandling = DateParseHandling.None };
             root = JObject.Load(reader);
+            _unread.Remove(id);
         }
-        catch (Exception e) when (e is JsonException || e is IOException || e is UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) // in use or no rights: the file itself may be fine
+        {
+            _unread.Add(id);
+            _log.Warn($"settings {id}: can't open {Path.GetFileName(path)} ({e.Message}); using defaults, and changes are not saved until the next start");
+            return obj;
+        }
+        catch (JsonException e)
         {
             var moved = "kept as " + Path.GetFileName(path) + ".bad";
             try
@@ -67,6 +76,7 @@ public sealed class SettingsStore
     /// <summary>Writes every attributed member, defaults included, so the file is complete for hand editing.</summary>
     public bool Save(string id, object settings)
     {
+        if (_unread.Contains(id)) return false;
         var o = new JObject();
         foreach (var f in SettingsModel.Of(settings.GetType()))
         {

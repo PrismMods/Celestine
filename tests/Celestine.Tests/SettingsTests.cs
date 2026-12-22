@@ -169,6 +169,28 @@ public class SettingsTests
     }
 
     [Test]
+    public void A_file_in_use_is_neither_moved_nor_overwritten()
+    {
+        var dir = TempDir();
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "m.json");
+            File.WriteAllText(path, "{\"Name\":\"kept\"}");
+            var store = new SettingsStore(dir, new ListLog());
+            Sample r;
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) r = store.Load<Sample>("m");
+            Assert.That(r.Name, Is.EqualTo("bob"));
+            Assert.That(store.Save("m", r), Is.False);
+            Assert.That(File.Exists(path + ".bad"), Is.False);
+            Assert.That(File.ReadAllText(path), Does.Contain("kept"));
+            store.Load<Sample>("m");
+            Assert.That(store.Save("m", r), Is.True, "readable again: saved again");
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Test]
     public void Slider_clamps_and_snaps()
     {
         var dir = TempDir();
