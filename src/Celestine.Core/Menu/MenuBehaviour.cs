@@ -303,7 +303,9 @@ public sealed class MenuBehaviour : MonoBehaviour
         catch (Exception ex) when (ex is not ExitGUIException)
         {
             _log.Error("menu: drawing failed; closing the menu", ex);
+            var shown = _visible || _hidePending;
             _visible = _warmup = false; _slide = 0; useGUILayout = false; InputBlock.On = false;
+            if (shown) { FlushDirty(); NotifyHidden(); } // mods save in OnSaveGUI, as when it is closed by hand
             return;
         }
         finally { GUI.matrix = keepMatrix; GUI.color = keepColor; typing?.TypingFont(false); if (timed) _drawTime.Stop(); }
