@@ -146,11 +146,7 @@ public static class MelonPreferences
             }
         }
         if (_noSave) return; // the document still has the values, for a reloaded mod to read back
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        var tmp = FilePath + ".tmp";
-        File.WriteAllText(tmp, doc.SerializedValue);
-        if (File.Exists(FilePath)) File.Delete(FilePath);
-        File.Move(tmp, FilePath);
+        Celestine.AtomicFile.WriteAllText(FilePath, doc.SerializedValue); // every ML mod's settings share this file
         Dirty = false;
     }
 
