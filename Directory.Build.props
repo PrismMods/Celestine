@@ -8,6 +8,8 @@
     <!-- UMM in the game folder, or (Linux, UMMBridge) in the data folder's Managed/. -->
     <UmmDll Condition="'$(UmmDll)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and Exists('$(GameManaged)UnityModManager/UnityModManager.dll')">$(GameManaged)UnityModManager/UnityModManager.dll</UmmDll>
     <UmmDll Condition="'$(UmmDll)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">$(GameManaged)../../UnityModManager/UnityModManager.dll</UmmDll>
+    <!-- macOS: the game Celestine Client set aside still has the real UMM. -->
+    <UmmDll Condition="'$(UmmDll)' == '' and Exists('$(GameManaged)../../../../../.celestine-version/current/ADanceOfFireAndIce.app/Contents/Resources/Data/Managed/UnityModManager/UnityModManager.dll')">$(GameManaged)../../../../../.celestine-version/current/ADanceOfFireAndIce.app/Contents/Resources/Data/Managed/UnityModManager/UnityModManager.dll</UmmDll>
     <UmmDll Condition="'$(UmmDll)' == ''">$(GameManaged)../../../../../UnityModManager/UnityModManager.dll</UmmDll>
     <!-- HarmonyX renamed by tools/HarmonyUmm, which build.sh runs before it builds the rest. -->
     <HarmonyXDir>$(MSBuildThisFileDirectory)dist/harmonyx/</HarmonyXDir>
