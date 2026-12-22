@@ -402,7 +402,7 @@ public sealed class MenuBehaviour : MonoBehaviour
             _openOwn = null;
         }
         if (_openPrism is { } prism) { _openPrism = null; OpenPrism(prism); }
-        try { _ownKeys?.Tick(OwnMenuMods); }
+        try { _ownKeys?.Tick(_ownMenuMods ??= OwnMenuMods); }
         catch (Exception e) { _log.Error("menu: watching for mods' own menu keys failed; stopped", e); _ownKeys = null; }
     }
 
@@ -439,6 +439,8 @@ public sealed class MenuBehaviour : MonoBehaviour
         catch (Exception e) { _log.Error($"menu: could not open {row.Id}'s own menu", LoadedMod.Unwrap(e)); }
         if (_s != null) Select(_s, row.Id);
     }
+
+    Func<IReadOnlyDictionary<Assembly, string>>? _ownMenuMods; // kept: a new delegate every frame is garbage
 
     IReadOnlyDictionary<Assembly, string> OwnMenuMods()
     {

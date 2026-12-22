@@ -46,10 +46,21 @@ internal sealed class OwnMenuKeys
 
     public void KeyDown(string key, int frame) { _key = key; _keyFrame = frame; }
 
+    // The press as read, named only if a canvas follows it: most presses are hits, and a name is garbage.
+    (KeyCode Key, bool Ctrl, bool Alt, bool Shift, bool Cmd) _press;
+
+    void KeyDown(KeyCode key, bool alt, int frame)
+    {
+        _press = (key, Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl), alt,
+            Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift), Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand));
+        _key = null;
+        _keyFrame = frame;
+    }
+
     /// <summary>Canvas <paramref name="canvas"/> of mod <paramref name="modId"/> turned on or off in <paramref name="frame"/>.</summary>
     public void Changed(int canvas, string modId, int frame, string? canvasName = null)
     {
-        var key = frame - _keyFrame <= Window ? _key : null;
+        var key = frame - _keyFrame <= Window ? _key ??= Describe(_press.Key, _press.Ctrl, _press.Alt, _press.Shift, _press.Cmd, Mac) : null;
         var pair = key != null && _lastKey.TryGetValue(canvas, out var before) && before == key;
         _lastKey[canvas] = pair ? null : key; // a pair is used up: two more presses confirm again
         if (!pair) return;
@@ -140,25 +151,18 @@ internal sealed class OwnMenuKeys
     float _nextScan;
 
     /// <summary>
-    /// Once a frame. Scans for new canvases every two seconds; a root canvas belongs to the mod whose assembly owns a
+    /// Once a frame. Scans for new canvases every ten seconds; a root canvas belongs to the mod whose assembly owns a
     /// component on it, above it or under it.
     /// </summary>
     public void Tick(Func<IReadOnlyDictionary<Assembly, string>> mods)
     {
         int frame = Time.frameCount;
+        if (Time.unscaledTime >= _nextScan) { _nextScan = Time.unscaledTime + 10f; Scan(mods()); }
+        if (_canvases.Count == 0) return; // no mod window for a key to open
         if (Input.anyKeyDown)
             foreach (var k in Watched)
-                if (Input.GetKeyDown(k))
-                {
-                    KeyDown(Describe(k, Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl),
-                        Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt), Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift),
-                        Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand), Mac), frame);
-                    break;
-                }
-        if (MacOptionKey() is { } mk)
-            KeyDown(Describe(mk, Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl), true,
-                Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift), Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand), Mac), frame);
-        if (Time.unscaledTime >= _nextScan) { _nextScan = Time.unscaledTime + 2f; Scan(mods()); }
+                if (Input.GetKeyDown(k)) { KeyDown(k, Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt), frame); break; }
+        if (MacOptionKey() is { } mk) KeyDown(mk, true, frame);
         for (int i = _canvases.Count - 1; i >= 0; i--)
         {
             var c = _canvases[i];
@@ -228,8 +232,8 @@ internal sealed class OwnMenuKeys
         var canvases = ModernSearch ? ModernCanvases() : Resources.FindObjectsOfTypeAll<Canvas>();
         foreach (var c in canvases)
         {
-            if (!c.gameObject.scene.IsValid()) continue; // an asset, not in a scene
             if (!_checked.Add(c.GetInstanceID())) continue;
+            if (!c.gameObject.scene.IsValid()) continue; // an asset, not in a scene
             var up = c.transform.parent;
             if (up != null && up.GetComponentsInParent<Canvas>(true).Length > 0) continue; // a nested canvas: its root shows it
             string? mod = null;
