@@ -174,11 +174,14 @@ internal sealed class OwnMenuKeys
         }
     }
 
+    static readonly Dictionary<Assembly, bool> SharedCache = new();
+
     // The game's and Unity's own: loaded once while some mod's code ran, they still belong to no mod.
     static bool Shared(Assembly a)
     {
+        if (SharedCache.TryGetValue(a, out var known)) return known;
         var n = a.GetName().Name ?? "";
-        return n.StartsWith("UnityEngine", StringComparison.Ordinal) || n.StartsWith("Unity.", StringComparison.Ordinal)
+        return SharedCache[a] = n.StartsWith("UnityEngine", StringComparison.Ordinal) || n.StartsWith("Unity.", StringComparison.Ordinal)
             || n.StartsWith("System", StringComparison.Ordinal) || n.StartsWith("Mono.", StringComparison.Ordinal)
             || n is "mscorlib" or "netstandard" or "Assembly-CSharp" or "Assembly-CSharp-firstpass";
     }
@@ -230,6 +233,8 @@ internal sealed class OwnMenuKeys
         if (mods.Count == 0) return;
         // Without FindObjectsByType, search everything loaded and keep what is in a scene: FindObjectsOfType(bool) is Unity 2020+.
         var canvases = ModernSearch ? ModernCanvases() : Resources.FindObjectsOfTypeAll<Canvas>();
+        // Asked per component, thousands of times after a scene load, and that can be in the middle of a level.
+        var owners = new Dictionary<Assembly, string?>();
         foreach (var c in canvases)
         {
             if (!_checked.Add(c.GetInstanceID())) continue;
@@ -238,7 +243,13 @@ internal sealed class OwnMenuKeys
             if (up != null && up.GetComponentsInParent<Canvas>(true).Length > 0) continue; // a nested canvas: its root shows it
             string? mod = null;
             foreach (var b in c.GetComponentsInParent<MonoBehaviour>(true).Concat(c.GetComponentsInChildren<MonoBehaviour>(true)))
-                if (b != null && !Shared(b.GetType().Assembly) && (mod = Owner(b.GetType().Assembly, a => mods.TryGetValue(a, out var id) ? id : null, Parents)) != null) break;
+            {
+                if (b == null) continue;
+                var from = b.GetType().Assembly;
+                if (Shared(from)) continue;
+                if (!owners.TryGetValue(from, out mod)) owners[from] = mod = Owner(from, a => mods.TryGetValue(a, out var id) ? id : null, Parents);
+                if (mod != null) break;
+            }
             if (mod != null) _canvases.Add((c, c.GetInstanceID(), mod, c.isActiveAndEnabled));
         }
     }
