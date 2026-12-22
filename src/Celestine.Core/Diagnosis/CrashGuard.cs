@@ -21,7 +21,12 @@ internal static class CrashGuard
     public static IDisposable Enter(GamePaths paths, string modId)
     {
         _current = modId;
-        try { AtomicFile.WriteAllText(paths.StartingPath, JsonConvert.SerializeObject(new { mod = modId })); }
+        // A plain write: it has to outlive the game, not the computer, and a flush to disk per mod slows the start.
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(paths.StartingPath)!);
+            File.WriteAllText(paths.StartingPath, JsonConvert.SerializeObject(new { mod = modId }));
+        }
         catch { } // no marker then, so a crash in this mod goes unnoticed; the load matters more
         return new Guard(paths.StartingPath);
     }
